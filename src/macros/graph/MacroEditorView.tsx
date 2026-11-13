@@ -12,10 +12,9 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { confirmAction, confirmChoice } from "../../ui";
 import {
   InspectorPanel,
-  InspectorSection,
   useToast,
 } from "../../ui/shell";
-import { Box, SlidersHorizontal, Zap } from "lucide-react";
+import { Box, Zap } from "lucide-react";
 import {
   ActionList,
   hasActionClipboard,
@@ -24,7 +23,6 @@ import {
   writeActionClipboard,
 } from "../ActionList";
 import { ActionProps } from "../ActionProps";
-import { ControlFlowAdvancedProps } from "../ControlFlowAdvancedProps";
 import { buildActionAddMenu, makeAction } from "../actionFactory";
 import { MacroMetaBar } from "../MacroMetaBar";
 import { MacroSettingsPanel } from "../MacroSettingsPanel";
@@ -201,11 +199,11 @@ export function MacroEditorView({
   const [propsWidth, setPropsWidth] = useState(() => {
     try {
       const n = Number(localStorage.getItem("caster-macro-props-w"));
-      if (Number.isFinite(n)) return Math.max(280, Math.min(320, Math.round(n)));
+      if (Number.isFinite(n)) return Math.max(190, Math.min(360, Math.round(n)));
     } catch {
       /* ignore */
     }
-    return 300;
+    return 250;
   });
   const propsWidthRef = useRef(propsWidth);
   propsWidthRef.current = propsWidth;
@@ -219,6 +217,7 @@ export function MacroEditorView({
         startX: e.clientX,
         startW: propsWidthRef.current,
       };
+      document.body.classList.add("is-inspector-resizing");
     },
     [],
   );
@@ -228,8 +227,8 @@ export function MacroEditorView({
       const drag = propsDragRef.current;
       if (!drag) return;
       const next = Math.max(
-        280,
-        Math.min(320, Math.round(drag.startW + (drag.startX - e.clientX))),
+        190,
+        Math.min(360, Math.round(drag.startW + (drag.startX - e.clientX))),
       );
       propsWidthRef.current = next;
       setPropsWidth(next);
@@ -241,6 +240,7 @@ export function MacroEditorView({
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (!propsDragRef.current) return;
       propsDragRef.current = null;
+      document.body.classList.remove("is-inspector-resizing");
       try {
         (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
       } catch {
@@ -1207,6 +1207,19 @@ export function MacroEditorView({
   const titleBarPortal = useTitleBarSlot(
     doc.name || macroId,
     <MacroTitleBarTools
+      meta={
+        <MacroMetaBar
+          doc={doc}
+          locked={editorLocked || loading}
+          dirty={dirty}
+          onChange={updateDoc}
+          onNameCommit={(name) => void commitRename(name)}
+          onFocusTrigger={() => {
+            setSelectedPath(null);
+            setInspectorMode("macro");
+          }}
+        />
+      }
       onBack={onBack}
       locked={locked}
       onLockChange={(nextLocked) => {
@@ -1269,24 +1282,7 @@ export function MacroEditorView({
         );
       }}
     />,
-    {
-      active,
-      chrome: (
-        <>
-          <MacroMetaBar
-            doc={doc}
-            locked={editorLocked || loading}
-            onChange={updateDoc}
-            onNameCommit={(name) => void commitRename(name)}
-          />
-          {dirty ? (
-            <span className="caster-dirty-pill caster-dirty-pill--compact">
-              {t("shell.dirty")}
-            </span>
-          ) : null}
-        </>
-      ),
-    },
+    { active },
   );
 
   return (
@@ -1440,7 +1436,6 @@ export function MacroEditorView({
               }
             >
               {inspectorMode === "step" && selectedAction ? (
-                <>
                   <ActionProps
                     action={selectedAction}
                     disabled={editorLocked}
@@ -1457,31 +1452,6 @@ export function MacroEditorView({
                     }}
                     onOpenScript={onOpenScript}
                   />
-                  {selectedAction.type === "control.while" ||
-                  selectedAction.type === "control.if" ? (
-                    <InspectorSection
-                      title={t("macros.inspector.advanced")}
-                      icon={<SlidersHorizontal size={15} />}
-                      defaultOpen={false}
-                    >
-                      <ControlFlowAdvancedProps
-                        action={selectedAction}
-                        disabled={editorLocked}
-                        onChange={(a) => {
-                          if (!selectedPath) return;
-                          updateDoc({
-                            ...doc,
-                            actions: updateAtPath(
-                              doc.actions,
-                              selectedPath,
-                              a,
-                            ),
-                          });
-                        }}
-                      />
-                    </InspectorSection>
-                  ) : null}
-                </>
               ) : inspectorMode === "step" && !selectedAction ? (
                 <div className="caster-macro-tab-empty">
                   <strong>{t("macros.inspector.empty")}</strong>

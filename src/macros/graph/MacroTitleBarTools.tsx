@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -29,9 +29,14 @@ import {
   findMenuItem,
   useContextMenuState,
 } from "../../ui/shell";
-import type { ActionPickerEntry, MenuItemDef } from "../../ui/shell";
+import type {
+  ActionPickerEntry,
+  MenuItemDef,
+} from "../../ui/shell";
 
 type Props = {
+  /** Nom / identité — rendu dans la toolbar chrome (même portail que les outils). */
+  meta?: ReactNode;
   onBack?: () => void;
   locked: boolean;
   onLockChange?: (locked: boolean) => void;
@@ -71,6 +76,7 @@ type Props = {
 };
 
 export function MacroTitleBarTools({
+  meta,
   onBack,
   locked,
   onLockChange,
@@ -179,6 +185,15 @@ export function MacroTitleBarTools({
       },
       { id: "sep-io", label: "", separator: true },
       {
+        id: "lock",
+        label: locked
+          ? t("macros.toolbar.unlockTitle")
+          : t("macros.toolbar.lockTitle"),
+        icon: locked ? <LockOpen size={14} /> : <Lock size={14} />,
+        disabled: loading || !onLockChange,
+        onSelect: () => onLockChange?.(!locked),
+      },
+      {
         id: "import",
         label: t("macros.menu.more.import"),
         icon: <Upload size={14} />,
@@ -222,17 +237,21 @@ export function MacroTitleBarTools({
       onPlay,
       onImport,
       onExport,
+      onLockChange,
       onBack,
     ],
   );
 
   return (
-    <>
+    <div className="caster-titlebar-toolbar-root">
       <EditorToolbar
         className="caster-editor-toolbar--macro"
         onContextMenu={toolbarCtx.openFromEvent}
         start={
           <>
+            {meta ? (
+              <div className="caster-toolbar-meta">{meta}</div>
+            ) : null}
             {onBack ? (
               <Tooltip side="bottom" content={t("macros.toolbar.back")}>
                 <button
@@ -333,7 +352,10 @@ export function MacroTitleBarTools({
                 </button>
               </Tooltip>
             </div>
-            <div className="caster-toolbar-group">
+            <div
+              className="caster-toolbar-group"
+              data-priority="secondary"
+            >
               <Tooltip side="bottom" content={t("macros.toolbar.moveUpTitle")}>
                 <button
                   type="button"
@@ -544,6 +566,6 @@ export function MacroTitleBarTools({
         onSelect={(id) => findMenuItem(contextItems, id)?.onSelect?.()}
         ariaLabel={t("macros.toolbar.moreActions")}
       />
-    </>
+    </div>
   );
 }

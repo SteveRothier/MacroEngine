@@ -7,7 +7,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { useTitleBarDispatch } from "./TitleBarContext";
 
 const LIB_MIN = 190;
 const LIB_MAX = 360;
@@ -48,13 +47,6 @@ export function AppShell({
   libraryWidth,
   onLibraryWidthChange,
 }: Props) {
-  const titleBarDispatch = useTitleBarDispatch();
-  const toolbarHostRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      titleBarDispatch?.setSubToolbarHost(el);
-    },
-    [titleBarDispatch],
-  );
   const [width, setWidth] = useState(() =>
     clampLib(libraryWidth ?? LIB_DEFAULT),
   );
@@ -149,6 +141,7 @@ export function AppShell({
         } as CSSProperties
       }
     >
+      <div className="caster-chrome-top">{titleBar}</div>
       {hasLibrary ? (
         <>
           <aside className="caster-library-pane">{library}</aside>
@@ -176,28 +169,26 @@ export function AppShell({
                 const next = clampLib(width + 8);
                 widthRef.current = next;
                 setWidth(next);
+                onLibraryWidthChange?.(next);
               }
             }}
           />
         </>
       ) : null}
       <div className="caster-content">
-        <div className="caster-titlebar-shell">{titleBar}</div>
-        <div
-          className="caster-editor-toolbar-strip"
-          ref={toolbarHostRef}
-        />
         <div className="caster-main">
           <div className="caster-stage">{children}</div>
-          {execBar ? (
-            <div className="caster-exec-bar-host">{execBar}</div>
-          ) : null}
-          {consolePanel ? (
-            <div className="caster-console-host">{consolePanel}</div>
-          ) : null}
-          {statusBar ? (
-            <div className="caster-status-bar-host">{statusBar}</div>
-          ) : null}
+          <div className="caster-dock">
+            {execBar ? (
+              <div className="caster-exec-bar-host">{execBar}</div>
+            ) : null}
+            {consolePanel ? (
+              <div className="caster-console-host">{consolePanel}</div>
+            ) : null}
+            {statusBar ? (
+              <div className="caster-status-bar-host">{statusBar}</div>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>

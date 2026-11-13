@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { Select } from "../ui/shell";
 import type { CompareOp, Condition, Operand } from "./types";
@@ -13,25 +14,55 @@ type Props = {
   condition: Condition;
   disabled?: boolean;
   onChange: (condition: Condition) => void;
+  /** `stack` = inspecteur Étape ; `inline` = barre compacte. */
+  layout?: "inline" | "stack";
 };
+
+function ConditionField({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="caster-condition-field">
+      <span className="caster-condition-field-label">{label}</span>
+      {children}
+    </label>
+  );
+}
 
 function OperandField({
   value,
   disabled,
   ariaLabel,
+  stack,
   onChange,
 }: {
   value: Operand;
   disabled?: boolean;
   ariaLabel: string;
+  stack?: boolean;
   onChange: (next: Operand) => void;
 }) {
   const t = useT();
   const mode = operandMode(value);
   return (
-    <span className="caster-condition-operand">
+    <span
+      className={[
+        "caster-condition-operand",
+        stack ? "caster-condition-operand--stack" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <Select
-        className="action-cell-select caster-condition-mode"
+        className={
+          stack
+            ? "caster-select caster-condition-mode"
+            : "action-cell-select caster-condition-mode"
+        }
         disabled={disabled}
         value={mode}
         ariaLabel={ariaLabel}
@@ -59,12 +90,66 @@ function OperandField({
   );
 }
 
-/** Compact one-line condition editor: [Var|Lit][value] [op] [Var|Lit][value]. */
-export function ConditionEditor({ condition, disabled, onChange }: Props) {
+/** Compare editor: compact one-line or stacked inspector fields. */
+export function ConditionEditor({
+  condition,
+  disabled,
+  onChange,
+  layout = "inline",
+}: Props) {
   const t = useT();
+  const stack = layout === "stack";
   const hideRight = condition.op === "empty";
+
+  if (stack) {
+    return (
+      <div
+        className="caster-condition-editor caster-condition-editor--stack"
+        role="group"
+        aria-label={t("macros.params.ifOperator")}
+      >
+        <ConditionField label={t("macros.params.ifLeft")}>
+          <OperandField
+            value={condition.left}
+            disabled={disabled}
+            ariaLabel={t("macros.params.ifLeft")}
+            stack
+            onChange={(left) => onChange({ ...condition, left })}
+          />
+        </ConditionField>
+        <ConditionField label={t("macros.params.ifOperator")}>
+          <Select
+            className="caster-select caster-condition-op"
+            disabled={disabled}
+            value={condition.op}
+            ariaLabel={t("macros.params.ifOperator")}
+            options={COMPARE_OP_OPTS}
+            onChange={(op) =>
+              onChange({ ...condition, op: op as CompareOp })
+            }
+          />
+        </ConditionField>
+        {hideRight ? null : (
+          <ConditionField label={t("macros.params.ifRight")}>
+            <OperandField
+              value={condition.right}
+              disabled={disabled}
+              ariaLabel={t("macros.params.ifRight")}
+              stack
+              onChange={(right) => onChange({ ...condition, right })}
+            />
+          </ConditionField>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="caster-condition-editor" role="group" aria-label={t("macros.params.ifOperator")}>
+    <div
+      className="caster-condition-editor"
+      role="group"
+      aria-label={t("macros.params.ifOperator")}
+    >
       <OperandField
         value={condition.left}
         disabled={disabled}

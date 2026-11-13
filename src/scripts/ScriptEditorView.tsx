@@ -723,6 +723,19 @@ export function ScriptEditorView({
             }
           : undefined
       }
+      meta={
+        <input
+          className="caster-titlebar-name-input caster-titlebar-name-input--wide"
+          value={draft?.name ?? scriptId}
+          disabled={scriptEditDisabled}
+          placeholder={t("scripts.toolbar.namePlaceholder")}
+          aria-label={t("scripts.toolbar.nameAria")}
+          onChange={(e) => patch({ name: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+      }
       name={draft?.name ?? scriptId}
       onNameChange={(name) => patch({ name })}
       language={
@@ -853,22 +866,7 @@ export function ScriptEditorView({
         void persistProcessFilterPresets(next);
       }}
     />,
-    {
-      active,
-      chrome: (
-        <input
-          className="caster-titlebar-name-input caster-titlebar-name-input--wide"
-          value={draft?.name ?? scriptId}
-          disabled={scriptEditDisabled}
-          placeholder={t("scripts.toolbar.namePlaceholder")}
-          aria-label={t("scripts.toolbar.nameAria")}
-          onChange={(e) => patch({ name: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-        />
-      ),
-    },
+    { active },
   );
 
   if (!draft) {

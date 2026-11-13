@@ -6,7 +6,8 @@ import {
   type ReactNode,
 } from "react";
 
-const COMPACT_WIDTH_PX = 780;
+/* Titlebar-fused host — bascule tôt pour garder Tester / Exécuter lisibles. */
+const COMPACT_WIDTH_PX = 680;
 
 type Props = {
   /** Leading controls (back, title, dirty). */
@@ -77,7 +78,11 @@ export function EditorToolbar({
       {center ? (
         <div className="caster-editor-toolbar-center">{center}</div>
       ) : (
-        <div className="caster-editor-toolbar-spacer" aria-hidden />
+        <div
+          className="caster-editor-toolbar-spacer"
+          aria-hidden
+          data-tauri-drag-region
+        />
       )}
       {end ? <div className="caster-editor-toolbar-end">{end}</div> : null}
     </div>

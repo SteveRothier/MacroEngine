@@ -1,4 +1,4 @@
-﻿import {
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -1038,13 +1038,6 @@ export function WorkspaceLibrary({
       onContextMenu={openEmptyMenu}
       onPointerDown={onLibraryPointerDown}
     >
-      <header className="caster-lib-brand">
-        <span className="caster-lib-brand-mark" aria-hidden>
-          C
-        </span>
-        <span className="caster-lib-brand-name">Caster</span>
-      </header>
-
       <div className="caster-lib-chrome">
         <label className="caster-lib-search caster-lib-search--full">
           <Search size={12} aria-hidden className="caster-lib-search-icon" />

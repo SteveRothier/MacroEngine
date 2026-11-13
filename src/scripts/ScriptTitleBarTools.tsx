@@ -1,11 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   ArrowLeft,
+  Footprints,
   Lock,
   LockOpen,
-  MoreHorizontal,
+  Package,
   Play,
   Square,
+  TestTube2,
 } from "lucide-react";
 import { useT, type TFunction } from "../i18n";
 import {
@@ -17,14 +19,13 @@ import {
 } from "../process";
 import {
   ContextMenu,
-  DropdownMenu,
   EditorToolbar,
   Select,
   Tooltip,
   findMenuItem,
   useContextMenuState,
 } from "../ui/shell";
-import type { DropdownEntry, MenuItemDef } from "../ui/shell";
+import type { MenuItemDef } from "../ui/shell";
 import {
   ScriptPermissionsMenu,
   type ScriptPermissions,
@@ -35,7 +36,9 @@ export type EngineBusyKind = "macro" | "clicker" | "record" | "script";
 
 type Props = {
   onBack?: () => void;
-  /** Kept for call-site compatibility; name lives in the chrome slot. */
+  /** Nom — rendu dans la toolbar chrome. */
+  meta?: ReactNode;
+  /** Kept for call-site compatibility. */
   name?: string;
   onNameChange?: (name: string) => void;
   language: ScriptLanguage;
@@ -87,6 +90,7 @@ function busyTooltip(kind: EngineBusyKind, t: TFunction): string {
 
 export function ScriptTitleBarTools({
   onBack,
+  meta,
   name: _name,
   onNameChange: _onNameChange,
   language,
@@ -152,7 +156,7 @@ export function ScriptTitleBarTools({
     },
   ];
 
-  const moreItems: DropdownEntry[] = useMemo(
+  const contextItems: MenuItemDef[] = useMemo(
     () => [
       ...(onLockChange
         ? ([
@@ -166,14 +170,13 @@ export function ScriptTitleBarTools({
               onSelect: () => onLockChange(!locked),
             },
             { id: "sep-lock", label: "", separator: true },
-          ] satisfies DropdownEntry[])
+          ] satisfies MenuItemDef[])
         : []),
       {
         id: "module",
         label: isModule
           ? t("scripts.toolbar.optionsModuleOn")
           : t("scripts.toolbar.optionsModuleOff"),
-        description: t("scripts.module.tip"),
         disabled: editDisabled,
         onSelect: () => onIsModuleChange(!isModule),
       },
@@ -182,7 +185,6 @@ export function ScriptTitleBarTools({
         label: dryRun
           ? t("scripts.toolbar.optionsDryRunOn")
           : t("scripts.toolbar.optionsDryRunOff"),
-        description: t("scripts.toolbar.dryRunTip"),
         disabled: running || !onDryRunChange,
         onSelect: () => onDryRunChange?.(!dryRun),
       },
@@ -191,30 +193,9 @@ export function ScriptTitleBarTools({
         label: stepMode
           ? t("scripts.toolbar.optionsStepOn")
           : t("scripts.toolbar.optionsStepOff"),
-        description: t("scripts.toolbar.stepTip"),
         disabled: running || !onStepModeChange,
         onSelect: () => onStepModeChange?.(!stepMode),
       },
-    ],
-    [
-      onLockChange,
-      locked,
-      t,
-      loading,
-      isModule,
-      editDisabled,
-      onIsModuleChange,
-      dryRun,
-      running,
-      onDryRunChange,
-      stepMode,
-      onStepModeChange,
-    ],
-  );
-
-  const contextItems: MenuItemDef[] = useMemo(
-    () => [
-      ...(moreItems as MenuItemDef[]),
       ...(onConvertToMacro
         ? ([
             { id: "sep-ctx-convert", label: "", separator: true },
@@ -248,11 +229,19 @@ export function ScriptTitleBarTools({
         : []),
     ],
     [
-      moreItems,
-      onConvertToMacro,
+      onLockChange,
+      locked,
       t,
+      loading,
+      isModule,
       editDisabled,
+      onIsModuleChange,
+      dryRun,
       running,
+      onDryRunChange,
+      stepMode,
+      onStepModeChange,
+      onConvertToMacro,
       runBlocked,
       onStop,
       onRun,
@@ -261,12 +250,13 @@ export function ScriptTitleBarTools({
   );
 
   return (
-    <>
+    <div className="caster-titlebar-toolbar-root">
       <EditorToolbar
         className="caster-script-toolbar"
         onContextMenu={toolbarCtx.openFromEvent}
         start={
           <>
+            {meta ? <div className="caster-toolbar-meta">{meta}</div> : null}
             {onBack ? (
               <Tooltip content={t("scripts.toolbar.back")}>
                 <button
@@ -309,30 +299,52 @@ export function ScriptTitleBarTools({
                 )
               }
             />
-            <DropdownMenu
-              label={t("scripts.toolbar.options")}
-              ariaLabel={t("scripts.toolbar.optionsAria")}
-              align="start"
-              disabled={running && editDisabled}
-              triggerClassName={[
-                "caster-titlebar-btn",
-                "caster-btn",
-                "caster-btn-ghost",
-                locked ? "caster-clicker-lock" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              items={moreItems}
-            >
-              <MoreHorizontal size={14} aria-hidden />
-            </DropdownMenu>
-            {dryRun ? (
-              <Tooltip content={t("scripts.toolbar.dryRunTip")}>
-                <span className="caster-script-perm-chip" tabIndex={0}>
-                  {t("scripts.toolbar.dryRunBadge")}
-                </span>
+            <div className="caster-toolbar-group">
+              <Tooltip content={t("scripts.module.tip")}>
+                <button
+                  type="button"
+                  className={[
+                    "caster-titlebar-btn",
+                    "caster-titlebar-icon-btn",
+                    isModule ? "is-active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  disabled={editDisabled}
+                  aria-label={
+                    isModule
+                      ? t("scripts.toolbar.optionsModuleOn")
+                      : t("scripts.toolbar.optionsModuleOff")
+                  }
+                  aria-pressed={isModule}
+                  onClick={() => onIsModuleChange(!isModule)}
+                >
+                  <Package size={14} aria-hidden />
+                </button>
               </Tooltip>
-            ) : null}
+              <Tooltip content={t("scripts.toolbar.stepTip")}>
+                <button
+                  type="button"
+                  className={[
+                    "caster-titlebar-btn",
+                    "caster-titlebar-icon-btn",
+                    stepMode ? "is-active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  disabled={running || !onStepModeChange}
+                  aria-label={
+                    stepMode
+                      ? t("scripts.toolbar.optionsStepOn")
+                      : t("scripts.toolbar.optionsStepOff")
+                  }
+                  aria-pressed={stepMode}
+                  onClick={() => onStepModeChange?.(!stepMode)}
+                >
+                  <Footprints size={14} aria-hidden />
+                </button>
+              </Tooltip>
+            </div>
             {stepPausedMethod ? (
               <button
                 type="button"
@@ -386,6 +398,62 @@ export function ScriptTitleBarTools({
               </>
             ) : null}
             <div className="caster-toolbar-group">
+              {onLockChange ? (
+                <Tooltip
+                  content={
+                    locked
+                      ? t("scripts.toolbar.unlockTitle")
+                      : t("scripts.toolbar.lockTitle")
+                  }
+                >
+                  <button
+                    type="button"
+                    className={[
+                      "caster-titlebar-btn",
+                      "caster-titlebar-icon-btn",
+                      locked ? "is-active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    disabled={loading}
+                    aria-label={
+                      locked
+                        ? t("scripts.toolbar.unlockTitle")
+                        : t("scripts.toolbar.lockTitle")
+                    }
+                    aria-pressed={locked}
+                    onClick={() => onLockChange(!locked)}
+                  >
+                    {locked ? (
+                      <Lock size={14} aria-hidden />
+                    ) : (
+                      <LockOpen size={14} aria-hidden />
+                    )}
+                  </button>
+                </Tooltip>
+              ) : null}
+            </div>
+            <Tooltip content={t("scripts.toolbar.dryRunTip")}>
+              <button
+                type="button"
+                className={[
+                  "caster-toolbar-dry-run",
+                  dryRun ? "is-on" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                disabled={running || !onDryRunChange}
+                aria-label={t("macros.toolbar.dryRun")}
+                aria-pressed={dryRun}
+                onClick={() => onDryRunChange?.(!dryRun)}
+              >
+                <TestTube2 size={14} aria-hidden />
+                <span className="caster-toolbar-dry-run-label">
+                  {t("macros.toolbar.dryRun")}
+                </span>
+              </button>
+            </Tooltip>
+            <div className="caster-toolbar-group">
               {running ? (
                 <Tooltip content={t("scripts.toolbar.stopTip")}>
                   <button
@@ -437,6 +505,6 @@ export function ScriptTitleBarTools({
         onSelect={(id) => findMenuItem(contextItems, id)?.onSelect?.()}
         ariaLabel={t("scripts.toolbar.optionsAria")}
       />
-    </>
+    </div>
   );
 }

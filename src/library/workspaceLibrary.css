@@ -112,8 +112,9 @@
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
-  padding: 0 10px 8px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--caster-border-subtle);
+  background: var(--caster-bg-secondary);
 }
 
 .caster-lib-footer {
@@ -611,9 +612,8 @@ body.is-lib-dragging * {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  /* Reserve scrollbar space on both edges so content stays centered
-     and does not jump when the thumb appears. */
-  scrollbar-gutter: stable both-edges;
+  /* Gutter à droite seulement — both-edges créait une bande vide vs le stage. */
+  scrollbar-gutter: stable;
   padding: 0 4px 10px;
 }
 

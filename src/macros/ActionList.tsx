@@ -293,6 +293,13 @@ function findLastUnderPrefix(rows: FlatRow[], prefix: ActionPath): number {
   return last;
 }
 
+function findFirstUnderPrefix(rows: FlatRow[], prefix: ActionPath): number {
+  for (let i = 0; i < rows.length; i++) {
+    if (pathHasPrefix(rows[i]!.path, prefix)) return i;
+  }
+  return -1;
+}
+
 function makeSlot(
   parentPath: ActionPath,
   branch: BranchKey,
@@ -310,15 +317,21 @@ function makeSlot(
 }
 
 /**
- * Always show Boucle / Alors / Sinon + at the bottom of each branch.
+ * Section headers (Alors / Sinon / Boucle) before each branch’s children.
  * Drag indices stay on FlatRow only — slots are display-only (but droppable).
  */
 function buildDisplayItems(
   _actions: MacroAction[],
   rows: FlatRow[],
 ): DisplayItem[] {
+  const before = new Map<number, BranchSlotItem[]>();
   const after = new Map<number, BranchSlotItem[]>();
 
+  const pushBefore = (flatIndex: number, slot: BranchSlotItem) => {
+    const list = before.get(flatIndex) ?? [];
+    list.push(slot);
+    before.set(flatIndex, list);
+  };
   const pushAfter = (flatIndex: number, slot: BranchSlotItem) => {
     const list = after.get(flatIndex) ?? [];
     list.push(slot);
@@ -332,21 +345,22 @@ function buildDisplayItems(
     if (row.action.type === "control.if") {
       const thenLen = row.action.then?.length ?? 0;
       const elseLen = row.action.else?.length ?? 0;
-      const lastThen =
-        thenLen > 0 ? findLastUnderPrefix(rows, [...row.path, 0]) : -1;
-      const lastElse =
-        elseLen > 0 ? findLastUnderPrefix(rows, [...row.path, 1]) : -1;
+      const firstThen =
+        thenLen > 0 ? findFirstUnderPrefix(rows, [...row.path, 0]) : -1;
+      const firstElse =
+        elseLen > 0 ? findFirstUnderPrefix(rows, [...row.path, 1]) : -1;
 
-      // Then footer: after last then action, or right after Si if empty.
-      pushAfter(
-        lastThen >= 0 ? lastThen : i,
-        makeSlot(row.path, "then", depth, thenLen),
-      );
-
-      // Else footer: after last else action; if empty, after then footer anchor.
-      if (lastElse >= 0) {
-        pushAfter(lastElse, makeSlot(row.path, "else", depth, elseLen));
+      if (firstThen >= 0) {
+        pushBefore(firstThen, makeSlot(row.path, "then", depth, thenLen));
       } else {
+        pushAfter(i, makeSlot(row.path, "then", depth, 0));
+      }
+
+      if (firstElse >= 0) {
+        pushBefore(firstElse, makeSlot(row.path, "else", depth, elseLen));
+      } else {
+        const lastThen =
+          thenLen > 0 ? findLastUnderPrefix(rows, [...row.path, 0]) : -1;
         pushAfter(
           lastThen >= 0 ? lastThen : i,
           makeSlot(row.path, "else", depth, 0),
@@ -354,17 +368,21 @@ function buildDisplayItems(
       }
     } else if (row.action.type === "control.while") {
       const bodyLen = row.action.body?.length ?? 0;
-      const lastBody =
-        bodyLen > 0 ? findLastUnderPrefix(rows, [...row.path, 0]) : -1;
-      pushAfter(
-        lastBody >= 0 ? lastBody : i,
-        makeSlot(row.path, "body", depth, bodyLen),
-      );
+      const firstBody =
+        bodyLen > 0 ? findFirstUnderPrefix(rows, [...row.path, 0]) : -1;
+      if (firstBody >= 0) {
+        pushBefore(firstBody, makeSlot(row.path, "body", depth, bodyLen));
+      } else {
+        pushAfter(i, makeSlot(row.path, "body", depth, 0));
+      }
     }
   }
 
   const items: DisplayItem[] = [];
   for (let i = 0; i < rows.length; i++) {
+    for (const slot of before.get(i) ?? []) {
+      items.push(slot);
+    }
     items.push({ kind: "action", row: rows[i]!, flatIndex: i });
     for (const slot of after.get(i) ?? []) {
       items.push(slot);
@@ -1642,8 +1660,11 @@ export function ActionList({
                     : undefined
                 }
               >
-                <span className="idx">
+                <span className="action-list-branch-header">
                   <em className="branch-tag">{label}</em>
+                  {item.count > 0 ? (
+                    <span className="action-list-branch-count">{item.count}</span>
+                  ) : null}
                   {onAddToBranch ? (
                     <span
                       className={
@@ -1667,10 +1688,6 @@ export function ActionList({
                     </span>
                   ) : null}
                 </span>
-                <span className="lbl" />
-                <div className="act-params" />
-                <span className="act-offset" />
-                <span />
               </li>
             );
           }
@@ -1870,29 +1887,55 @@ export function ActionList({
             <div className="caster-empty-state action-list-empty-state">
               <strong>{t("macros.empty.noStepsTitle")}</strong>
               <p>{t("macros.empty.noStepsLead")}</p>
-              {!readOnly && addMenuItems ? (
-                <ActionPickerMenu
-                  label={t("macros.empty.noStepsCta")}
-                  disabled={locked}
-                  items={addMenuItems}
-                  triggerClassName="caster-btn caster-btn-primary"
-                  triggerContent={
-                    <>
+              {!readOnly ? (
+                <div className="action-list-empty-actions">
+                  {addMenuItems ? (
+                    <ActionPickerMenu
+                      label={t("macros.empty.noStepsCta")}
+                      disabled={locked}
+                      items={addMenuItems}
+                      triggerClassName="caster-btn caster-btn-primary"
+                      triggerContent={
+                        <>
+                          <Plus size={14} aria-hidden />
+                          {t("macros.empty.noStepsCta")}
+                        </>
+                      }
+                    />
+                  ) : onEmptyAdd ? (
+                    <button
+                      type="button"
+                      className="caster-btn caster-btn-primary"
+                      disabled={locked}
+                      onClick={onEmptyAdd}
+                    >
                       <Plus size={14} aria-hidden />
                       {t("macros.empty.noStepsCta")}
-                    </>
-                  }
-                />
-              ) : onEmptyAdd && !readOnly ? (
-                <button
-                  type="button"
-                  className="caster-btn caster-btn-primary"
-                  disabled={locked}
-                  onClick={onEmptyAdd}
-                >
-                  <Plus size={14} aria-hidden />
-                  {t("macros.empty.noStepsCta")}
-                </button>
+                    </button>
+                  ) : null}
+                  {onStartRecord ? (
+                    <button
+                      type="button"
+                      className="caster-btn caster-btn-ghost"
+                      disabled={locked}
+                      onClick={onStartRecord}
+                    >
+                      <CircleDot size={14} aria-hidden />
+                      {t("macros.menu.empty.record")}
+                    </button>
+                  ) : null}
+                  {onApplyPreset ? (
+                    <button
+                      type="button"
+                      className="caster-btn caster-btn-ghost"
+                      disabled={locked}
+                      onClick={() => onApplyPreset("click-delay")}
+                    >
+                      <LayoutTemplate size={14} aria-hidden />
+                      {t("macros.menu.empty.presetClickDelay")}
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </li>
@@ -1922,20 +1965,6 @@ export function ActionList({
           </li>
         ) : null}
       </ul>
-
-      {rows.length > 0 ? (
-        <p
-          className={[
-            "action-list-kbd-hint",
-            readOnly ? "is-inert" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          aria-hidden={readOnly ? true : undefined}
-        >
-          {t("macros.menu.list.kbdHint")}
-        </p>
-      ) : null}
 
       {!readOnly && !locked && multiKeys.size > 1 ? (
         <div className="action-list-bulk" role="toolbar" aria-label={t("macros.bulk.aria")}>

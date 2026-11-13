@@ -32,6 +32,10 @@ type Props = {
   hotkeyHint?: string | null;
   timerLabel?: string | null;
   message?: string | null;
+  /** When set (e.g. macro editor open), prefer this filter. */
+  preferredFilter?: Filter;
+  /** Substring to highlight matching journal lines (macro name / step). */
+  highlightNeedle?: string | null;
 };
 
 const JOURNAL_H_KEY = "caster-journal-h";
@@ -79,10 +83,12 @@ export function RunJournalDock({
   hotkeyHint,
   timerLabel,
   message,
+  preferredFilter,
+  highlightNeedle,
 }: Props) {
   const t = useT();
   const toast = useToast();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(preferredFilter ?? "all");
   const [query, setQuery] = useState("");
   const [follow, setFollow] = useState(true);
   const [height, setHeight] = useState(readJournalH);
@@ -92,6 +98,10 @@ export function RunJournalDock({
   const heightRef = useRef(height);
   heightRef.current = height;
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
+
+  useEffect(() => {
+    if (preferredFilter) setFilter(preferredFilter);
+  }, [preferredFilter]);
 
   useEffect(() => {
     if (!open) return;
@@ -375,6 +385,12 @@ export function RunJournalDock({
                         : "",
                       line.level === "error" ? "caster-journal-line--error" : "",
                       line.level === "warn" ? "caster-journal-line--warn" : "",
+                      highlightNeedle &&
+                      line.text
+                        .toLowerCase()
+                        .includes(highlightNeedle.toLowerCase())
+                        ? "is-highlight"
+                        : "",
                     ]
                       .filter(Boolean)
                       .join(" ")}

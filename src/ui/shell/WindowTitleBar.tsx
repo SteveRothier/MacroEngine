@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type MouseEvent } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import { useT } from "../../i18n";
 import { WindowControls } from "../WindowControls";
 import {
@@ -6,7 +6,10 @@ import {
   type BarContextAction,
 } from "./DocumentTabBar";
 import { ContextMenu } from "./ContextMenu";
-import { useTitleBarDispatch } from "./TitleBarContext";
+import {
+  TitleBarChromeOutlet,
+  TitleBarToolbarOutlet,
+} from "./TitleBarContext";
 
 type Props = {
   onBarContextAction?: (action: BarContextAction) => void;
@@ -14,18 +17,10 @@ type Props = {
 
 export function WindowTitleBar({ onBarContextAction }: Props) {
   const t = useT();
-  const dispatch = useTitleBarDispatch();
   const [dragMenu, setDragMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
   const barItems = useMemo(() => buildBarContextItems(t), [t]);
-
-  const chromeHostRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      dispatch?.setChromeHost(el);
-    },
-    [dispatch],
-  );
 
   const openDragMenu = (e: MouseEvent) => {
     if (!onBarContextAction) return;
@@ -34,16 +29,29 @@ export function WindowTitleBar({ onBarContextAction }: Props) {
   };
 
   return (
-    <div className="caster-titlebar">
-      <div
-        className="caster-titlebar-start caster-titlebar-chrome-host"
-        ref={chromeHostRef}
-      />
-      <div
-        className="caster-titlebar-drag"
-        data-tauri-drag-region
-        onContextMenu={openDragMenu}
-      />
+    <div className="caster-titlebar" data-tauri-drag-region>
+      <div className="caster-titlebar-brand-slot" data-tauri-drag-region>
+        <div className="caster-titlebar-brand" aria-label="Caster">
+          <span className="caster-titlebar-brand-mark" aria-hidden>
+            C
+          </span>
+          <span className="caster-titlebar-brand-name">Caster</span>
+        </div>
+      </div>
+      <div className="caster-titlebar-main" data-tauri-drag-region>
+        <div className="caster-titlebar-toolbar-host" data-tauri-drag-region>
+          <TitleBarToolbarOutlet />
+        </div>
+        <div
+          className="caster-titlebar-drag"
+          data-tauri-drag-region
+          onContextMenu={openDragMenu}
+        />
+        {/* Host legacy (clicker/script chrome) — conservé pour compat. */}
+        <div className="caster-titlebar-start caster-titlebar-chrome-host" hidden>
+          <TitleBarChromeOutlet />
+        </div>
+      </div>
       <div className="caster-titlebar-actions">
         <WindowControls className="caster-titlebar-controls" />
       </div>

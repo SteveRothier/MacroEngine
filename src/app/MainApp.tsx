@@ -801,6 +801,20 @@ function MainAppInner({
                 ? formatSessionTimer(sessionElapsedMs)
                 : "00:00:00"
             }
+            preferredFilter={
+              activeDoc?.kind === "macro"
+                ? "macro"
+                : activeDoc?.kind === "clicker"
+                  ? "clicker"
+                  : activeDoc?.kind === "script"
+                    ? "script"
+                    : undefined
+            }
+            highlightNeedle={
+              activeDoc?.kind === "macro"
+                ? (status.sessionName ?? activeDoc.label ?? activeDoc.resourceId)
+                : null
+            }
             emptyCta={{
               label: t("runs.emptyCta"),
               onClick: () => {

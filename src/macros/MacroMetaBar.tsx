@@ -5,29 +5,39 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { Pencil } from "lucide-react";
+import { Keyboard, Lock } from "lucide-react";
 import { useT } from "../i18n";
-import { Tooltip } from "../ui/shell";
-import type { MacroDocument } from "./types";
+import { triggerHotkeyLabel, type MacroDocument } from "./types";
 
 type NameProps = {
   doc: MacroDocument;
   locked: boolean;
+  dirty?: boolean;
   onChange: (next: MacroDocument) => void;
   onNameCommit?: (name: string) => void;
+  onFocusTrigger?: () => void;
 };
 
-/** Name — in-place rename; same DOM when editing to avoid layout jump. */
+/** Document identity: name · hotkey · dirty/lock — single chrome line. */
 export function MacroMetaBar({
   doc,
   locked,
+  dirty = false,
   onChange,
   onNameCommit,
+  onFocusTrigger,
 }: NameProps) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const labelRef = useRef<HTMLSpanElement>(null);
   const doneRef = useRef(false);
+
+  const hotkeyLabel =
+    doc.trigger &&
+    typeof doc.trigger === "object" &&
+    doc.trigger.type === "hotkey"
+      ? triggerHotkeyLabel(doc.trigger)
+      : null;
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -126,19 +136,34 @@ export function MacroMetaBar({
             {editing ? null : doc.name}
           </span>
         </span>
-        {!locked ? (
-          <Tooltip content={t("macros.toolbar.metaName")}>
-            <button
-              type="button"
-              className="caster-macro-meta-name-edit"
-              tabIndex={editing ? -1 : 0}
-              aria-hidden={editing || undefined}
-              aria-label={t("macros.toolbar.metaName")}
-              onClick={startEditing}
-            >
-              <Pencil size={13} aria-hidden strokeWidth={2} />
-            </button>
-          </Tooltip>
+      </div>
+      <div className="caster-macro-meta-identity">
+        {hotkeyLabel ? (
+          <button
+            type="button"
+            className="caster-macro-meta-chip"
+            disabled={!onFocusTrigger}
+            aria-label={t("macros.params.hotkeyValue", {
+              label: hotkeyLabel,
+            })}
+            onClick={() => onFocusTrigger?.()}
+          >
+            <Keyboard size={12} aria-hidden />
+            <span>{hotkeyLabel}</span>
+          </button>
+        ) : null}
+        {dirty ? (
+          <span className="caster-dirty-pill caster-dirty-pill--compact">
+            {t("shell.dirty")}
+          </span>
+        ) : null}
+        {locked ? (
+          <span
+            className="caster-macro-meta-chip caster-macro-meta-chip--lock"
+            title={t("macros.toolbar.lockTitle")}
+          >
+            <Lock size={12} aria-hidden />
+          </span>
         ) : null}
       </div>
     </div>

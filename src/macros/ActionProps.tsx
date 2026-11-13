@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Crosshair,
   Database,
   FileCode2,
+  Filter,
   Globe,
   Keyboard,
   Settings2,
@@ -11,7 +12,7 @@ import {
   Target,
   Timer,
 } from "lucide-react";
-import { Segmented } from "../ui";
+import { Segmented, Switch } from "../ui";
 import {
   DropdownMenu,
   InspectorSection,
@@ -22,12 +23,21 @@ import {
 import type { DropdownEntry } from "../ui/shell";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import {
+  cancelScreenPick,
   pickScreenPointDetailed,
   type PixelPickPreview,
 } from "../pick";
 import { PixelPickBanner } from "../ui/PixelPickBanner";
 import type { KeyMods, MacroAction } from "./types";
-import { parseLit } from "./conditionOps";
+import {
+  CONDITION_FAMILY_OPTS,
+  conditionFamily,
+  parseLit,
+  setConditionFamily,
+  type ConditionFamily,
+} from "./conditionOps";
+import { ConditionEditor } from "./ConditionEditor";
+import { ConditionInlineFields } from "./ConditionInlineFields";
 import type { ScriptDoc } from "../scripts/types";
 import { ScriptParamsFields } from "../scripts/ScriptParamsFields";
 import { activePermissionLabels } from "../scripts/ScriptPermissionsMenu";
@@ -164,7 +174,11 @@ function PointFields({
     optional && x == null && y == null ? "cursor" : "position";
 
   async function onPickScreen() {
-    if (disabled || picking) return;
+    if (disabled) return;
+    if (picking) {
+      void cancelScreenPick();
+      return;
+    }
     setPicking(true);
     setPickPreview(null);
     try {
@@ -189,30 +203,25 @@ function PointFields({
   );
 
   const pickButton = (
-    <button
-      type="button"
-      className={[
-        "caster-btn",
-        "caster-btn-ghost",
-        "action-props-pick-btn",
-        picking ? "is-capturing" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      disabled={disabled || picking}
-      title={
-        picking ? t("macros.params.pickOverlay") : t("macros.params.pickScreen")
-      }
-      aria-label={
-        picking ? t("macros.params.pickOverlay") : t("macros.params.pickScreen")
-      }
-      onClick={() => void onPickScreen()}
-    >
-      <span aria-hidden>⌖</span>
-      {picking
-        ? t("macros.params.pickOverlay")
-        : t("macros.params.pickScreen")}
-    </button>
+    <Tooltip side="top" content={t("macros.params.pickScreen")}>
+      <button
+        type="button"
+        className={[
+          "caster-btn",
+          "caster-btn-ghost",
+          "action-props-pick-btn",
+          picking ? "is-capturing" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        disabled={disabled}
+        aria-label={t("macros.params.pickScreen")}
+        aria-pressed={picking}
+        onClick={() => void onPickScreen()}
+      >
+        <span aria-hidden>⌖</span>
+      </button>
+    </Tooltip>
   );
 
   if (optional) {
@@ -237,7 +246,6 @@ function PointFields({
                 }
               }}
             />
-            {mode === "cursor" ? pickButton : null}
           </div>
           {mode === "position" ? (
             <div className="action-props-xy-row">
@@ -297,6 +305,154 @@ function PointFields({
         </div>
       </div>
     </>
+  );
+}
+
+type KeyAction = Extract<
+  MacroAction,
+  { type: "key.tap" | "key.down" | "key.up" }
+>;
+
+function KeyActionProps({
+  action,
+  disabled,
+  onChange,
+}: {
+  action: KeyAction;
+  disabled?: boolean;
+  onChange: (action: MacroAction) => void;
+}) {
+  const t = useT();
+  const mods = modsOf(action);
+  const [capturing, setCapturing] = useState(false);
+  const captureBtnRef = useRef<HTMLButtonElement>(null);
+  const actionRef = useRef(action);
+  actionRef.current = action;
+
+  const keyTitle =
+    action.type === "key.down"
+      ? t("macros.menu.add.keyDown")
+      : action.type === "key.up"
+        ? t("macros.menu.add.keyUp")
+        : t("macros.params.key");
+
+  useEffect(() => {
+    if (!capturing || disabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setCapturing(false);
+        return;
+      }
+      const label = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      setCapturing(false);
+      onChange({
+        ...actionRef.current,
+        key: label,
+        mods: {
+          ctrl: e.ctrlKey || e.metaKey,
+          alt: e.altKey,
+          shift: e.shiftKey,
+        },
+      });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [capturing, disabled, onChange]);
+
+  useEffect(() => {
+    if (disabled) setCapturing(false);
+  }, [disabled]);
+
+  useEffect(() => {
+    if (!capturing) return;
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (captureBtnRef.current?.contains(target)) return;
+      setCapturing(false);
+    }
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () =>
+      window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [capturing]);
+
+  return (
+    <InspectorSection
+      title={t("macros.inspector.key")}
+      icon={<Keyboard size={15} />}
+    >
+      <div className="props-grid action-props">
+        <label className="caster-field" style={{ gridColumn: "1 / -1" }}>
+          <span>
+            {keyTitle} {t("macros.params.keyVarOk")}
+          </span>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.key}
+            onChange={(e) => onChange({ ...action, key: e.target.value })}
+          />
+        </label>
+        <div
+          className="action-props-key-mods"
+          style={{ gridColumn: "1 / -1" }}
+        >
+          <Switch
+            checked={!!mods.ctrl}
+            disabled={disabled}
+            label="Ctrl"
+            onChange={(checked) =>
+              onChange({ ...action, mods: { ...mods, ctrl: checked } })
+            }
+          />
+          <Switch
+            checked={!!mods.alt}
+            disabled={disabled}
+            label="Alt"
+            onChange={(checked) =>
+              onChange({ ...action, mods: { ...mods, alt: checked } })
+            }
+          />
+          <Switch
+            checked={!!mods.shift}
+            disabled={disabled}
+            label="Shift"
+            onChange={(checked) =>
+              onChange({ ...action, mods: { ...mods, shift: checked } })
+            }
+          />
+        </div>
+        <button
+          ref={captureBtnRef}
+          type="button"
+          className={[
+            "caster-macro-settings-hotkey",
+            "action-props-key-capture",
+            capturing ? "is-capturing" : "",
+            !action.key && !capturing ? "is-empty" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          disabled={disabled}
+          aria-label={
+            capturing
+              ? t("macros.params.hotkeyCapturing")
+              : t("macros.params.captureKey")
+          }
+          style={{ gridColumn: "1 / -1" }}
+          onClick={() => setCapturing((v) => !v)}
+        >
+          <Keyboard size={14} aria-hidden />
+          <span>
+            {capturing
+              ? t("macros.params.hotkeyCapturing")
+              : t("macros.params.captureKey")}
+          </span>
+        </button>
+      </div>
+    </InspectorSection>
   );
 }
 
@@ -604,17 +760,21 @@ export function ActionProps({
                 onValueChange={(n) => onChange({ ...action, timeoutMs: n })}
               />
             </label>
-            <label className="caster-field">
-              <span>{t("macros.params.httpFailOn4xx")}</span>
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={!!action.failOnStatus}
-                onChange={(e) =>
-                  onChange({ ...action, failOnStatus: e.target.checked })
-                }
-              />
-            </label>
+            <div className="caster-settings-row">
+              <div className="caster-settings-row-label">
+                <span>{t("macros.params.httpFailOn4xx")}</span>
+              </div>
+              <div className="caster-settings-row-control">
+                <Switch
+                  checked={!!action.failOnStatus}
+                  disabled={disabled}
+                  aria-label={t("macros.params.httpFailOn4xx")}
+                  onChange={(checked) =>
+                    onChange({ ...action, failOnStatus: checked })
+                  }
+                />
+              </div>
+            </div>
             <label className="caster-field">
               <span>{t("macros.params.httpStatusVar")}</span>
               <input
@@ -746,101 +906,12 @@ export function ActionProps({
     action.type === "key.down" ||
     action.type === "key.up"
   ) {
-    const mods = modsOf(action);
-    const keyTitle =
-      action.type === "key.down"
-        ? t("macros.menu.add.keyDown")
-        : action.type === "key.up"
-          ? t("macros.menu.add.keyUp")
-          : t("macros.params.key");
     return (
-      <InspectorSection
-        title={t("macros.inspector.key")}
-        icon={<Keyboard size={15} />}
-      >
-        <div className="props-grid">
-          <label className="caster-field">
-            <span>
-              {keyTitle} {t("macros.params.keyVarOk")}
-            </span>
-            <input
-              type="text"
-              disabled={disabled}
-              value={action.key}
-              onChange={(e) => onChange({ ...action, key: e.target.value })}
-            />
-          </label>
-          <label className="caster-field">
-            <span>Ctrl</span>
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={!!mods.ctrl}
-              onChange={(e) =>
-                onChange({
-                  ...action,
-                  mods: { ...mods, ctrl: e.target.checked },
-                })
-              }
-            />
-          </label>
-          <label className="caster-field">
-            <span>Alt</span>
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={!!mods.alt}
-              onChange={(e) =>
-                onChange({
-                  ...action,
-                  mods: { ...mods, alt: e.target.checked },
-                })
-              }
-            />
-          </label>
-          <label className="caster-field">
-            <span>Shift</span>
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={!!mods.shift}
-              onChange={(e) =>
-                onChange({
-                  ...action,
-                  mods: { ...mods, shift: e.target.checked },
-                })
-              }
-            />
-          </label>
-          <button
-            type="button"
-            className="ghost"
-            disabled={disabled}
-            onClick={() => {
-              const onKey = (e: KeyboardEvent) => {
-                e.preventDefault();
-                e.stopPropagation();
-                window.removeEventListener("keydown", onKey, true);
-                if (e.key === "Escape") return;
-                const label =
-                  e.key.length === 1 ? e.key.toUpperCase() : e.key;
-                onChange({
-                  ...action,
-                  key: label,
-                  mods: {
-                    ctrl: e.ctrlKey,
-                    alt: e.altKey,
-                    shift: e.shiftKey,
-                  },
-                });
-              };
-              window.addEventListener("keydown", onKey, true);
-            }}
-          >
-            {t("macros.params.captureKey")}
-          </button>
-        </div>
-      </InspectorSection>
+      <KeyActionProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+      />
     );
   }
 
@@ -858,7 +929,6 @@ export function ActionProps({
             value={action.text}
             onChange={(e) => onChange({ ...action, text: e.target.value })}
           />
-          <p className="hint">{t("macros.params.clipboardSetHint")}</p>
         </label>
       </InspectorSection>
     );
@@ -878,7 +948,6 @@ export function ActionProps({
             value={action.name}
             onChange={(e) => onChange({ ...action, name: e.target.value })}
           />
-          <p className="hint">{t("macros.params.clipboardGetHint")}</p>
         </label>
       </InspectorSection>
     );
@@ -917,6 +986,82 @@ export function ActionProps({
           </label>
         </div>
       </InspectorSection>
+    );
+  }
+
+  if (action.type === "control.if" || action.type === "control.while") {
+    const family = conditionFamily(action.condition);
+    const familyOpts = CONDITION_FAMILY_OPTS.map((o) => ({
+      value: o.value,
+      label: t(o.labelKey),
+    }));
+    return (
+      <>
+        <InspectorSection
+          title={t("macros.inspector.condition")}
+          icon={<Filter size={15} />}
+        >
+          <div className="caster-condition-panel">
+            <label className="caster-field">
+              <span>{t("macros.params.conditionMode")}</span>
+              <Select
+                className="caster-select"
+                disabled={disabled}
+                value={family}
+                ariaLabel={t("macros.params.conditionMode")}
+                options={familyOpts}
+                onChange={(v) =>
+                  onChange({
+                    ...action,
+                    condition: setConditionFamily(
+                      action.condition,
+                      v as ConditionFamily,
+                    ),
+                  })
+                }
+              />
+            </label>
+            {family === "compare" ? (
+              <ConditionEditor
+                condition={action.condition}
+                disabled={disabled}
+                layout="stack"
+                onChange={(condition) => onChange({ ...action, condition })}
+              />
+            ) : (
+              <ConditionInlineFields
+                condition={action.condition}
+                disabled={disabled}
+                layout="stack"
+                onChange={(condition) => onChange({ ...action, condition })}
+              />
+            )}
+          </div>
+        </InspectorSection>
+        {action.type === "control.while" ? (
+          <InspectorSection
+            title={t("macros.inspector.options")}
+            icon={<SlidersHorizontal size={15} />}
+          >
+            <label className="caster-field">
+              <span>{t("macros.params.maxIterations")}</span>
+              <WheelNumberInput
+                disabled={disabled}
+                min={1}
+                value={action.maxIterations ?? 10000}
+                onValueChange={(n) =>
+                  onChange({
+                    ...action,
+                    maxIterations: Number.isFinite(n)
+                      ? Math.max(1, Math.floor(n))
+                      : 10000,
+                  })
+                }
+              />
+            </label>
+          </InspectorSection>
+        ) : null}
+      </>
     );
   }
 

@@ -29,7 +29,14 @@ export { StatusBar, type StatusBarState } from "./StatusBar";
 export { RecentMenu, type RecentMenuItem } from "./RecentMenu";
 export { Sidebar, type SidebarItem } from "./Sidebar";
 export { WindowTitleBar } from "./WindowTitleBar";
-export { TitleBarProvider, useTitleBarContext, useTitleBarSlot, useTitleBarDispatch } from "./TitleBarContext";
+export {
+  TitleBarProvider,
+  TitleBarToolbarOutlet,
+  TitleBarChromeOutlet,
+  useTitleBarContext,
+  useTitleBarSlot,
+  useTitleBarDispatch,
+} from "./TitleBarContext";
 export { DataTable, type Column } from "./DataTable";
 export { StatusPill, type StatusKind } from "./StatusPill";
 export { InspectorPanel, InspectorSection } from "./InspectorPanel";

@@ -76,15 +76,13 @@ export function ClickerStudio({
     editor.presetName || presetId,
     <ClickerTitleBarTools
       editor={editor}
+      meta={<ClickerMetaBar editor={editor} />}
       onBack={onBack}
       hotkeys={hotkeys}
       onSavedAsNew={onSavedAsNew}
       onOpenProcessSettings={onOpenProcessSettings}
     />,
-    {
-      active,
-      chrome: <ClickerMetaBar editor={editor} />,
-    },
+    { active },
   );
 
   const onTabKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {

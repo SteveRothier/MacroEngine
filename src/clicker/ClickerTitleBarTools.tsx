@@ -54,6 +54,8 @@ import { ProcessFilterTool } from "../process";
 
 type Props = {
   editor: ClickerEditor;
+  /** Nom / identité — dans la toolbar chrome (comme MacroMetaBar). */
+  meta?: ReactNode;
   onBack?: () => void;
   hotkeys: HotkeyBindings;
   /** Called with the new preset id after « Sauver comme nouveau preset ». */
@@ -72,6 +74,7 @@ function displayOptionLabel(d: DisplayDto, primarySuffix: string): string {
 
 export function ClickerTitleBarTools({
   editor,
+  meta,
   onBack,
   hotkeys,
   onSavedAsNew,
@@ -264,44 +267,22 @@ export function ClickerTitleBarTools({
     })();
   };
 
-  const moreItems: DropdownEntry[] = [
-    ...(editor.selectedPreset
-      ? ([
-          {
-            id: "lock-toggle",
-            label: editor.locked
-              ? t("clicker.toolbar.unlockTitle")
-              : t("clicker.toolbar.lockTitle"),
-            icon: editor.locked ? (
-              <LockOpen size={14} />
-            ) : (
-              <Lock size={14} />
-            ),
-            onSelect: toggleLock,
-          },
-          { id: "sep-lock", label: "", separator: true },
-        ] satisfies DropdownEntry[])
-      : []),
-    {
-      id: "save-now",
-      label: t("clicker.toolbar.saveNow"),
-      icon: <Save size={14} />,
-      disabled: mutateDisabled,
-      onSelect: () => {
-        void editor.onSavePreset().then(
-          () => toast.success(t("clicker.toasts.presetSaved")),
-          (e: unknown) => {
-            const msg =
-              typeof e === "string"
-                ? e
-                : e && typeof e === "object" && "message" in e
-                  ? String((e as { message?: unknown }).message)
-                  : t("clicker.toasts.saveFailed");
-            toast.error(msg);
-          },
-        );
+  const onSaveNow = () => {
+    void editor.onSavePreset().then(
+      () => toast.success(t("clicker.toasts.presetSaved")),
+      (e: unknown) => {
+        const msg =
+          typeof e === "string"
+            ? e
+            : e && typeof e === "object" && "message" in e
+              ? String((e as { message?: unknown }).message)
+              : t("clicker.toasts.saveFailed");
+        toast.error(msg);
       },
-    },
+    );
+  };
+
+  const moreItems: DropdownEntry[] = [
     {
       id: "save-as-new",
       label: t("clicker.toolbar.saveAsNew"),
@@ -315,24 +296,6 @@ export function ClickerTitleBarTools({
       icon: <LayoutTemplate size={14} />,
       disabled: mutateDisabled,
       submenu: templateItems,
-    },
-    { id: "sep-io", label: "", separator: true },
-    {
-      id: "import",
-      label: t("clicker.toolbar.import"),
-      icon: <Upload size={14} />,
-      disabled: mutateDisabled,
-      onSelect: () => {
-        void editor.onImportPreset().then((id) => {
-          if (id) onSavedAsNew?.(id);
-        });
-      },
-    },
-    {
-      id: "export",
-      label: t("clicker.toolbar.export"),
-      icon: <Download size={14} />,
-      onSelect: () => void editor.onExportPreset(),
     },
     { id: "sep-stats", label: "", separator: true },
     {
@@ -365,6 +328,44 @@ export function ClickerTitleBarTools({
   ];
 
   const contextItems: MenuItemDef[] = [
+    ...(editor.selectedPreset
+      ? ([
+          {
+            id: "lock-toggle",
+            label: editor.locked
+              ? t("clicker.toolbar.unlockTitle")
+              : t("clicker.toolbar.lockTitle"),
+            icon: editor.locked ? <LockOpen size={14} /> : <Lock size={14} />,
+            onSelect: toggleLock,
+          },
+          { id: "sep-lock", label: "", separator: true },
+        ] satisfies MenuItemDef[])
+      : []),
+    {
+      id: "save-now",
+      label: t("clicker.toolbar.saveNow"),
+      icon: <Save size={14} />,
+      disabled: mutateDisabled,
+      onSelect: onSaveNow,
+    },
+    {
+      id: "import",
+      label: t("clicker.toolbar.import"),
+      icon: <Upload size={14} />,
+      disabled: mutateDisabled,
+      onSelect: () => {
+        void editor.onImportPreset().then((id) => {
+          if (id) onSavedAsNew?.(id);
+        });
+      },
+    },
+    {
+      id: "export",
+      label: t("clicker.toolbar.export"),
+      icon: <Download size={14} />,
+      onSelect: () => void editor.onExportPreset(),
+    },
+    { id: "sep-more", label: "", separator: true },
     ...(moreItems as MenuItemDef[]),
     { id: "sep-ctx-run", label: "", separator: true },
     {
@@ -387,22 +388,50 @@ export function ClickerTitleBarTools({
   ];
 
   return (
-    <>
+    <div className="caster-titlebar-toolbar-root">
     <EditorToolbar
+      className="caster-editor-toolbar--clicker"
       onContextMenu={toolbarCtx.openFromEvent}
       start={
-        onBack ? (
-          <Tooltip content={t("clicker.toolbar.back")}>
-            <button
-              type="button"
-              className="caster-titlebar-btn caster-titlebar-icon-btn"
-              onClick={onBack}
-              aria-label={t("clicker.toolbar.back")}
-            >
-              <ArrowLeft size={14} aria-hidden />
-            </button>
-          </Tooltip>
-        ) : undefined
+        <>
+          {meta ? <div className="caster-toolbar-meta">{meta}</div> : null}
+          {onBack ? (
+            <Tooltip content={t("clicker.toolbar.back")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                onClick={onBack}
+                aria-label={t("clicker.toolbar.back")}
+              >
+                <ArrowLeft size={14} aria-hidden />
+              </button>
+            </Tooltip>
+          ) : null}
+          <div className="caster-toolbar-group">
+            <Tooltip content={t("clicker.toolbar.undoTitle")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                disabled={!editor.canUndo || editor.editDisabled}
+                aria-label={t("clicker.toolbar.undo")}
+                onClick={() => editor.undoConfig()}
+              >
+                <Undo2 size={14} aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("clicker.toolbar.redoTitle")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                disabled={!editor.canRedo || editor.editDisabled}
+                aria-label={t("clicker.toolbar.redo")}
+                onClick={() => editor.redoConfig()}
+              >
+                <Redo2 size={14} aria-hidden />
+              </button>
+            </Tooltip>
+          </div>
+        </>
       }
       end={
         <>
@@ -529,31 +558,6 @@ export function ClickerTitleBarTools({
           </div>
           <span className="caster-toolbar-sep" aria-hidden />
           <div className="caster-toolbar-group">
-            <Tooltip content={t("clicker.toolbar.undoTitle")}>
-              <button
-                type="button"
-                className="caster-titlebar-btn caster-titlebar-icon-btn"
-                disabled={!editor.canUndo || editor.editDisabled}
-                aria-label={t("clicker.toolbar.undo")}
-                onClick={() => editor.undoConfig()}
-              >
-                <Undo2 size={14} aria-hidden />
-              </button>
-            </Tooltip>
-            <Tooltip content={t("clicker.toolbar.redoTitle")}>
-              <button
-                type="button"
-                className="caster-titlebar-btn caster-titlebar-icon-btn"
-                disabled={!editor.canRedo || editor.editDisabled}
-                aria-label={t("clicker.toolbar.redo")}
-                onClick={() => editor.redoConfig()}
-              >
-                <Redo2 size={14} aria-hidden />
-              </button>
-            </Tooltip>
-          </div>
-          <span className="caster-toolbar-sep" aria-hidden />
-          <div className="caster-toolbar-group">
             {!editor.running ? (
               <Tooltip content={hotkeyHint}>
                 <button
@@ -661,18 +665,83 @@ export function ClickerTitleBarTools({
           </div>
           <span className="caster-toolbar-sep" aria-hidden />
           <div className="caster-toolbar-group">
+            <Tooltip content={t("clicker.toolbar.saveNow")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                disabled={mutateDisabled || editor.running}
+                aria-label={t("clicker.toolbar.saveNow")}
+                onClick={onSaveNow}
+              >
+                <Save size={14} aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("clicker.toolbar.import")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                disabled={mutateDisabled || editor.running}
+                aria-label={t("clicker.toolbar.import")}
+                onClick={() => {
+                  void editor.onImportPreset().then((id) => {
+                    if (id) onSavedAsNew?.(id);
+                  });
+                }}
+              >
+                <Upload size={14} aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("clicker.toolbar.export")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                disabled={editor.running}
+                aria-label={t("clicker.toolbar.export")}
+                onClick={() => void editor.onExportPreset()}
+              >
+                <Download size={14} aria-hidden />
+              </button>
+            </Tooltip>
+            {editor.selectedPreset ? (
+              <Tooltip
+                content={
+                  editor.locked
+                    ? t("clicker.toolbar.unlockTitle")
+                    : t("clicker.toolbar.lockTitle")
+                }
+              >
+                <button
+                  type="button"
+                  className={[
+                    "caster-titlebar-btn",
+                    "caster-titlebar-icon-btn",
+                    editor.locked ? "is-active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  disabled={editor.running}
+                  aria-label={
+                    editor.locked
+                      ? t("clicker.toolbar.unlockTitle")
+                      : t("clicker.toolbar.lockTitle")
+                  }
+                  aria-pressed={editor.locked}
+                  onClick={toggleLock}
+                >
+                  {editor.locked ? (
+                    <Lock size={14} aria-hidden />
+                  ) : (
+                    <LockOpen size={14} aria-hidden />
+                  )}
+                </button>
+              </Tooltip>
+            ) : null}
             <DropdownMenu
               label={t("clicker.toolbar.moreActions")}
               ariaLabel={t("clicker.toolbar.moreActions")}
               align="end"
               disabled={editor.running}
-              triggerClassName={[
-                "caster-titlebar-btn",
-                "caster-titlebar-icon-btn",
-                editor.locked ? "caster-clicker-lock" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
+              triggerClassName="caster-titlebar-btn caster-titlebar-icon-btn"
               items={moreItems}
             >
               <MoreHorizontal size={16} aria-hidden />
@@ -690,6 +759,6 @@ export function ClickerTitleBarTools({
       onSelect={(id) => findMenuItem(contextItems, id)?.onSelect?.()}
       ariaLabel={t("clicker.toolbar.moreActions")}
     />
-    </>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Switch } from "../ui";
 import { Select } from "../ui/shell";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import { useT } from "../i18n";
@@ -28,6 +29,8 @@ type Props = {
   condition: Condition;
   disabled?: boolean;
   onChange: (condition: Condition) => void;
+  /** `stack` = inspecteur Étape (champs complets) ; `inline` = barre compacte. */
+  layout?: "inline" | "stack";
 };
 
 function ConditionField({
@@ -58,13 +61,21 @@ function toColorInputValue(raw: string): string | null {
   return null;
 }
 
-/** Compact family-specific condition params for the Si/Tant que action bar. */
+/** Family-specific condition params — compact inline or stacked inspector. */
 export function ConditionInlineFields({
   condition,
   disabled,
   onChange,
+  layout = "inline",
 }: Props) {
   const t = useT();
+  const stack = layout === "stack";
+  const rootClass = [
+    "caster-condition-inline",
+    stack ? "caster-condition-inline--stack" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const family = conditionFamily(condition);
   const params = condition.params ?? {};
 
@@ -100,31 +111,49 @@ export function ConditionInlineFields({
   const colorRaw = params.color ?? "#ffffff";
   const colorPickerValue = toColorInputValue(colorRaw) ?? "#ffffff";
 
+  const predSelectClass = stack
+    ? "caster-select caster-condition-pred"
+    : "action-cell-select caster-condition-pred";
+  const valueClass = "action-cell-input caster-condition-value";
+  const valueWideClass =
+    "action-cell-input caster-condition-value caster-condition-value--wide";
+  const numClass =
+    "action-cell-input action-cell-num caster-condition-num--coord";
+
   if (family === "process") {
+    const pred = (
+      <Select
+        className={predSelectClass}
+        disabled={disabled}
+        value={
+          isProcessPredicate(condition.predicate)
+            ? condition.predicate
+            : "process.eq"
+        }
+        ariaLabel={t("macros.params.processPredicate")}
+        options={processOpts}
+        onChange={(v) =>
+          onChange({
+            ...condition,
+            predicate: v as ProcessPredicate,
+            value: condition.value ?? "",
+          })
+        }
+      />
+    );
     return (
-      <div className="caster-condition-inline" role="group">
-        <Select
-          className="action-cell-select caster-condition-pred"
-          disabled={disabled}
-          value={
-            isProcessPredicate(condition.predicate)
-              ? condition.predicate
-              : "process.eq"
-          }
-          ariaLabel={t("macros.params.processPredicate")}
-          options={processOpts}
-          onChange={(v) =>
-            onChange({
-              ...condition,
-              predicate: v as ProcessPredicate,
-              value: condition.value ?? "",
-            })
-          }
-        />
+      <div className={rootClass} role="group">
+        {stack ? (
+          <ConditionField label={t("macros.params.processPredicate")}>
+            {pred}
+          </ConditionField>
+        ) : (
+          pred
+        )}
         <ConditionField label={t("macros.params.processExe")}>
           <input
             type="text"
-            className="action-cell-input caster-condition-value caster-condition-value--wide"
+            className={valueWideClass}
             disabled={disabled}
             value={condition.value ?? ""}
             placeholder={t("macros.params.processExePlaceholder")}
@@ -142,30 +171,39 @@ export function ConditionInlineFields({
   }
 
   if (family === "window") {
+    const pred = (
+      <Select
+        className={predSelectClass}
+        disabled={disabled}
+        value={
+          isWindowPredicate(condition.predicate)
+            ? condition.predicate
+            : "window.title.contains"
+        }
+        ariaLabel={t("macros.params.processPredicate")}
+        options={windowOpts}
+        onChange={(v) =>
+          onChange({
+            ...condition,
+            predicate: v as WindowPredicate,
+            value: condition.value ?? "",
+          })
+        }
+      />
+    );
     return (
-      <div className="caster-condition-inline" role="group">
-        <Select
-          className="action-cell-select caster-condition-pred"
-          disabled={disabled}
-          value={
-            isWindowPredicate(condition.predicate)
-              ? condition.predicate
-              : "window.title.contains"
-          }
-          ariaLabel={t("macros.params.processPredicate")}
-          options={windowOpts}
-          onChange={(v) =>
-            onChange({
-              ...condition,
-              predicate: v as WindowPredicate,
-              value: condition.value ?? "",
-            })
-          }
-        />
+      <div className={rootClass} role="group">
+        {stack ? (
+          <ConditionField label={t("macros.params.processPredicate")}>
+            {pred}
+          </ConditionField>
+        ) : (
+          pred
+        )}
         <ConditionField label={t("macros.params.windowTitle")}>
           <input
             type="text"
-            className="action-cell-input caster-condition-value caster-condition-value--wide"
+            className={valueWideClass}
             disabled={disabled}
             value={condition.value ?? ""}
             placeholder={t("macros.params.windowTitlePlaceholder")}
@@ -181,7 +219,7 @@ export function ConditionInlineFields({
         <ConditionField label={t("macros.params.windowExeOptional")}>
           <input
             type="text"
-            className="action-cell-input caster-condition-value"
+            className={valueClass}
             disabled={disabled}
             value={params.exe ?? ""}
             placeholder={t("macros.params.processExePlaceholder")}
@@ -200,27 +238,62 @@ export function ConditionInlineFields({
 
   if (family === "pixel") {
     return (
-      <div className="caster-condition-inline" role="group">
-        <ConditionField label="X">
-          <WheelNumberInput
-            className="action-cell-input action-cell-num caster-condition-num--coord"
-            disabled={disabled}
-            value={params.x ?? 0}
-            onValueChange={(n) =>
-              onChange(patchConditionParams(condition, { x: Math.floor(n) }))
-            }
-          />
-        </ConditionField>
-        <ConditionField label="Y">
-          <WheelNumberInput
-            className="action-cell-input action-cell-num caster-condition-num--coord"
-            disabled={disabled}
-            value={params.y ?? 0}
-            onValueChange={(n) =>
-              onChange(patchConditionParams(condition, { y: Math.floor(n) }))
-            }
-          />
-        </ConditionField>
+      <div className={rootClass} role="group">
+        {stack ? (
+          <div className="caster-condition-coord-row">
+            <ConditionField label="X">
+              <WheelNumberInput
+                className={numClass}
+                disabled={disabled}
+                value={params.x ?? 0}
+                onValueChange={(n) =>
+                  onChange(
+                    patchConditionParams(condition, { x: Math.floor(n) }),
+                  )
+                }
+              />
+            </ConditionField>
+            <ConditionField label="Y">
+              <WheelNumberInput
+                className={numClass}
+                disabled={disabled}
+                value={params.y ?? 0}
+                onValueChange={(n) =>
+                  onChange(
+                    patchConditionParams(condition, { y: Math.floor(n) }),
+                  )
+                }
+              />
+            </ConditionField>
+          </div>
+        ) : (
+          <>
+            <ConditionField label="X">
+              <WheelNumberInput
+                className={numClass}
+                disabled={disabled}
+                value={params.x ?? 0}
+                onValueChange={(n) =>
+                  onChange(
+                    patchConditionParams(condition, { x: Math.floor(n) }),
+                  )
+                }
+              />
+            </ConditionField>
+            <ConditionField label="Y">
+              <WheelNumberInput
+                className={numClass}
+                disabled={disabled}
+                value={params.y ?? 0}
+                onValueChange={(n) =>
+                  onChange(
+                    patchConditionParams(condition, { y: Math.floor(n) }),
+                  )
+                }
+              />
+            </ConditionField>
+          </>
+        )}
         <ConditionField label={t("macros.params.pixelColor")}>
           <span className="caster-condition-color">
             <input
@@ -270,22 +343,35 @@ export function ConditionInlineFields({
   }
 
   if (family === "mouse") {
+    const pred = (
+      <Select
+        className={predSelectClass}
+        disabled={disabled}
+        value={mousePred}
+        ariaLabel={t("macros.params.processPredicate")}
+        options={mousePredOpts}
+        onChange={(v) =>
+          onChange(setMousePredicate(condition, v as MousePredicate))
+        }
+      />
+    );
     return (
-      <div className="caster-condition-inline" role="group">
-        <Select
-          className="action-cell-select caster-condition-pred"
-          disabled={disabled}
-          value={mousePred}
-          ariaLabel={t("macros.params.processPredicate")}
-          options={mousePredOpts}
-          onChange={(v) =>
-            onChange(setMousePredicate(condition, v as MousePredicate))
-          }
-        />
+      <div className={rootClass} role="group">
+        {stack ? (
+          <ConditionField label={t("macros.params.processPredicate")}>
+            {pred}
+          </ConditionField>
+        ) : (
+          pred
+        )}
         {mousePred === "mouse.button.down" ? (
           <ConditionField label={t("macros.params.mouseButton")}>
             <Select
-              className="action-cell-select caster-condition-mode"
+              className={
+                stack
+                  ? "caster-select caster-condition-mode"
+                  : "action-cell-select caster-condition-mode"
+              }
               disabled={disabled}
               value={params.button ?? "left"}
               ariaLabel={t("macros.params.mouseButton")}
@@ -299,11 +385,30 @@ export function ConditionInlineFields({
               }
             />
           </ConditionField>
+        ) : stack ? (
+          <div className="caster-condition-coord-row caster-condition-coord-row--4">
+            {(["x1", "y1", "x2", "y2"] as const).map((key) => (
+              <ConditionField key={key} label={key.toUpperCase()}>
+                <WheelNumberInput
+                  className={numClass}
+                  disabled={disabled}
+                  value={params[key] ?? 0}
+                  onValueChange={(n) =>
+                    onChange(
+                      patchConditionParams(condition, {
+                        [key]: Math.floor(n),
+                      }),
+                    )
+                  }
+                />
+              </ConditionField>
+            ))}
+          </div>
         ) : (
           (["x1", "y1", "x2", "y2"] as const).map((key) => (
             <ConditionField key={key} label={key.toUpperCase()}>
               <WheelNumberInput
-                className="action-cell-input action-cell-num caster-condition-num--coord"
+                className={numClass}
                 disabled={disabled}
                 value={params[key] ?? 0}
                 onValueChange={(n) =>
@@ -323,11 +428,11 @@ export function ConditionInlineFields({
 
   if (family === "key") {
     return (
-      <div className="caster-condition-inline" role="group">
+      <div className={rootClass} role="group">
         <ConditionField label={t("macros.params.key")}>
           <input
             type="text"
-            className="action-cell-input caster-condition-value"
+            className={valueClass}
             disabled={disabled}
             value={params.key ?? ""}
             placeholder="F1"
@@ -336,40 +441,67 @@ export function ConditionInlineFields({
             }
           />
         </ConditionField>
-        {(["ctrl", "alt", "shift"] as const).map((mod) => (
-          <label key={mod} className="caster-condition-check">
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={!!params.mods?.[mod]}
-              onChange={(e) =>
-                onChange(
-                  patchConditionParams(condition, {
-                    mods: {
-                      ctrl: !!params.mods?.ctrl,
-                      alt: !!params.mods?.alt,
-                      shift: !!params.mods?.shift,
-                      [mod]: e.target.checked,
-                    },
-                  }),
-                )
-              }
-            />
-            <span>
-              {mod === "ctrl" ? "Ctrl" : mod === "alt" ? "Alt" : "Shift"}
-            </span>
-          </label>
-        ))}
+        {stack ? (
+          <div className="action-props-key-mods">
+            {(["ctrl", "alt", "shift"] as const).map((mod) => (
+              <Switch
+                key={mod}
+                checked={!!params.mods?.[mod]}
+                disabled={disabled}
+                label={
+                  mod === "ctrl" ? "Ctrl" : mod === "alt" ? "Alt" : "Shift"
+                }
+                onChange={(checked) =>
+                  onChange(
+                    patchConditionParams(condition, {
+                      mods: {
+                        ctrl: !!params.mods?.ctrl,
+                        alt: !!params.mods?.alt,
+                        shift: !!params.mods?.shift,
+                        [mod]: checked,
+                      },
+                    }),
+                  )
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          (["ctrl", "alt", "shift"] as const).map((mod) => (
+            <label key={mod} className="caster-condition-check">
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={!!params.mods?.[mod]}
+                onChange={(e) =>
+                  onChange(
+                    patchConditionParams(condition, {
+                      mods: {
+                        ctrl: !!params.mods?.ctrl,
+                        alt: !!params.mods?.alt,
+                        shift: !!params.mods?.shift,
+                        [mod]: e.target.checked,
+                      },
+                    }),
+                  )
+                }
+              />
+              <span>
+                {mod === "ctrl" ? "Ctrl" : mod === "alt" ? "Alt" : "Shift"}
+              </span>
+            </label>
+          ))
+        )}
       </div>
     );
   }
 
   if (family === "time") {
     return (
-      <div className="caster-condition-inline" role="group">
+      <div className={rootClass} role="group">
         <ConditionField label={t("macros.params.timeUnit")}>
           <Select
-            className="action-cell-select caster-condition-pred"
+            className={predSelectClass}
             disabled={disabled}
             value={params.unit ?? "hour"}
             ariaLabel={t("macros.params.timeUnit")}
@@ -385,7 +517,11 @@ export function ConditionInlineFields({
         </ConditionField>
         <ConditionField label={t("macros.params.ifOperator")}>
           <Select
-            className="action-cell-select caster-condition-op"
+            className={
+              stack
+                ? "caster-select caster-condition-op"
+                : "action-cell-select caster-condition-op"
+            }
             disabled={disabled}
             value={params.op ?? "gte"}
             ariaLabel={t("macros.params.ifOperator")}
@@ -399,7 +535,7 @@ export function ConditionInlineFields({
         </ConditionField>
         <ConditionField label={t("macros.params.varValue")}>
           <WheelNumberInput
-            className="action-cell-input action-cell-num caster-condition-num--coord"
+            className={numClass}
             disabled={disabled}
             min={0}
             value={typeof params.value === "number" ? params.value : 0}
@@ -415,31 +551,40 @@ export function ConditionInlineFields({
   }
 
   if (family === "clipboard") {
+    const pred = (
+      <Select
+        className={predSelectClass}
+        disabled={disabled}
+        value={
+          isClipboardPredicate(condition.predicate)
+            ? condition.predicate
+            : "clipboard.contains"
+        }
+        ariaLabel={t("macros.params.processPredicate")}
+        options={clipboardOpts}
+        onChange={(v) =>
+          onChange({
+            ...condition,
+            predicate: v as ClipboardPredicate,
+            value: condition.value ?? "",
+          })
+        }
+      />
+    );
     return (
-      <div className="caster-condition-inline" role="group">
-        <Select
-          className="action-cell-select caster-condition-pred"
-          disabled={disabled}
-          value={
-            isClipboardPredicate(condition.predicate)
-              ? condition.predicate
-              : "clipboard.contains"
-          }
-          ariaLabel={t("macros.params.processPredicate")}
-          options={clipboardOpts}
-          onChange={(v) =>
-            onChange({
-              ...condition,
-              predicate: v as ClipboardPredicate,
-              value: condition.value ?? "",
-            })
-          }
-        />
+      <div className={rootClass} role="group">
+        {stack ? (
+          <ConditionField label={t("macros.params.processPredicate")}>
+            {pred}
+          </ConditionField>
+        ) : (
+          pred
+        )}
         {condition.predicate !== "clipboard.empty" ? (
           <ConditionField label={t("macros.params.clipboardText")}>
             <input
               type="text"
-              className="action-cell-input caster-condition-value caster-condition-value--wide"
+              className={valueWideClass}
               disabled={disabled}
               value={condition.value ?? ""}
               onChange={(e) =>
@@ -458,11 +603,11 @@ export function ConditionInlineFields({
 
   if (family === "variable") {
     return (
-      <div className="caster-condition-inline" role="group">
+      <div className={rootClass} role="group">
         <ConditionField label={t("macros.params.varName")}>
           <input
             type="text"
-            className="action-cell-input caster-condition-value"
+            className={valueClass}
             disabled={disabled}
             value={condition.value ?? ""}
             placeholder="n"
