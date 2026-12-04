@@ -42,7 +42,7 @@ describe("patchRowsAfterItemMove", () => {
   const c = row({
     id: "c",
     name: "C",
-    kind: "script",
+    kind: "macro",
     sortOrder: 0,
     folderId: "albion",
     folderLabel: "Albion",

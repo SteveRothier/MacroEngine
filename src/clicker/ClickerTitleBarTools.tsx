@@ -50,8 +50,6 @@ import {
 } from "./sessionStatsExport";
 import type { ClickerEditor } from "./useClickerEditor";
 import type { DisplayDto } from "./clickerTypes";
-import { ProcessFilterTool } from "../process";
-
 type Props = {
   editor: ClickerEditor;
   /** Nom / identité — dans la toolbar chrome (comme MacroMetaBar). */
@@ -60,9 +58,8 @@ type Props = {
   hotkeys: HotkeyBindings;
   /** Called with the new preset id after « Sauver comme nouveau preset ». */
   onSavedAsNew?: (id: string) => void;
-  /** Raccourci chip — same group as Processus. */
+  /** Raccourci chip — same group as Display. */
   metaTools?: ReactNode;
-  onOpenProcessSettings?: () => void;
 };
 
 function displayOptionLabel(d: DisplayDto, primarySuffix: string): string {
@@ -79,7 +76,6 @@ export function ClickerTitleBarTools({
   hotkeys,
   onSavedAsNew,
   metaTools,
-  onOpenProcessSettings,
 }: Props) {
   const t = useT();
   const toast = useToast();
@@ -543,18 +539,6 @@ export function ClickerTitleBarTools({
               </DisplayPopover>
             </div>
             {metaTools}
-            <ProcessFilterTool
-              filter={editor.processFilter}
-              mode={editor.presetFilterMode}
-              onModeChange={editor.setPresetFilterMode}
-              localFilter={editor.localProcessFilter}
-              onLocalFilterChange={editor.setLocalProcessFilter}
-              disabled={editor.locked}
-              onOpenSettings={onOpenProcessSettings}
-              onGlobalFilterChange={editor.setGlobalProcessFilter}
-              presets={editor.processFilterPresets}
-              onPresetsChange={editor.setProcessFilterPresets}
-            />
           </div>
           <span className="caster-toolbar-sep" aria-hidden />
           <div className="caster-toolbar-group">

@@ -34,12 +34,6 @@ export type AutomationRow = {
   previewActionCount?: number;
   /** Library index order within kind+folder. */
   sortOrder?: number;
-  /** Active script permissions (Accueil badge). */
-  permLabels?: string[];
-  /** Script marked as library module (not runnable from Accueil). */
-  isModule?: boolean;
-  /** Script source language when kind === script. */
-  scriptLanguage?: "javascript" | "typescript";
 };
 
 export function statusToPill(
@@ -91,7 +85,6 @@ export type FilterCounts = {
   recent: number;
   macro: number;
   clicker: number;
-  script: number;
 };
 
 export const DEFAULT_DISPLAY: DisplayOptions = {

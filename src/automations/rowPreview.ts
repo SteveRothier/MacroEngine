@@ -23,16 +23,7 @@ export function rowPreviewLines(row: AutomationRow, t: TFunction): string[] {
         mode: row.previewMode,
       }),
     );
-  }
-  if (row.kind === "script") {
-    const lang =
-      row.scriptLanguage === "typescript" ? "TypeScript" : "JavaScript";
-    const perms =
-      row.permLabels && row.permLabels.length > 0
-        ? row.permLabels.join(", ")
-        : "—";
-    lines.push(t("automations.row.previewScript", { lang, perms }));
-  }
+  }
   if (row.folderLabel) {
     lines.push(row.folderLabel);
   }

@@ -11,30 +11,44 @@ import {
   ChevronDown,
   ClipboardCopy,
   Download,
+  Filter,
+  PanelBottomClose,
+  PanelBottomOpen,
+  Pin,
   Trash2,
 } from "lucide-react";
-import { EmptyState, useToast } from "../ui/shell";
-import type { StatusBarState } from "../ui/shell";
+import {
+  DropdownMenu,
+  EmptyState,
+  Tooltip,
+  useToast,
+} from "../ui/shell";
+import type { DropdownEntry, StatusBarState } from "../ui/shell";
 import { useT } from "../i18n";
 import type { JournalLine } from "./useEngineLog";
 
-type Filter = "all" | "macro" | "clicker" | "script" | "system" | "errors";
+/** Public preferred filter (editor focus) — kept for MainApp compat. */
+export type JournalPreferredFilter =
+  | "all"
+  | "macro"
+  | "clicker"
+    | "system"
+  | "errors";
+
+type SeverityFilter = "all" | "errors";
+type KindFilter = "any" | "macro" | "clicker" | "system";
 
 type Props = {
   lines: JournalLine[];
   onClear: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Optional short CTA when empty (P19G). */
   emptyCta?: { label: string; onClick: () => void };
-  /** Engine status for the persistent footer strip. */
   statusState?: StatusBarState;
   hotkeyHint?: string | null;
   timerLabel?: string | null;
   message?: string | null;
-  /** When set (e.g. macro editor open), prefer this filter. */
-  preferredFilter?: Filter;
-  /** Substring to highlight matching journal lines (macro name / step). */
+  preferredFilter?: JournalPreferredFilter;
   highlightNeedle?: string | null;
 };
 
@@ -61,16 +75,36 @@ function readJournalH(): number {
   return JOURNAL_H_DEFAULT;
 }
 
-function matchesFilter(line: JournalLine, filter: Filter): boolean {
-  if (filter === "all") return true;
-  if (filter === "errors") {
-    return line.level === "error" || line.level === "warn";
-  }
+function matchesKind(line: JournalLine, kind: KindFilter): boolean {
+  if (kind === "any") return true;
   const text = line.text;
-  if (filter === "macro") return /macro/i.test(text);
-  if (filter === "clicker") return /clicker/i.test(text);
-  if (filter === "script") return /script/i.test(text);
-  return !/macro|clicker|script/i.test(text);
+  if (kind === "macro") return /macro/i.test(text);
+  if (kind === "clicker") return /clicker/i.test(text);
+  return !/macro|clicker/i.test(text);
+}
+
+function matchesSeverity(line: JournalLine, severity: SeverityFilter): boolean {
+  if (severity === "all") return true;
+  return line.level === "error" || line.level === "warn";
+}
+
+function applyPreferred(
+  preferred: JournalPreferredFilter | undefined,
+): { severity: SeverityFilter; kind: KindFilter } {
+  if (!preferred || preferred === "all") {
+    return { severity: "all", kind: "any" };
+  }
+  if (preferred === "errors") {
+    return { severity: "errors", kind: "any" };
+  }
+  return { severity: "all", kind: preferred };
+}
+
+function levelDotClass(level: JournalLine["level"]): string {
+  if (level === "error") return "is-error";
+  if (level === "warn") return "is-warn";
+  if (level === "debug") return "is-debug";
+  return "is-info";
 }
 
 export function RunJournalDock({
@@ -88,7 +122,9 @@ export function RunJournalDock({
 }: Props) {
   const t = useT();
   const toast = useToast();
-  const [filter, setFilter] = useState<Filter>(preferredFilter ?? "all");
+  const initial = applyPreferred(preferredFilter);
+  const [severity, setSeverity] = useState<SeverityFilter>(initial.severity);
+  const [kind, setKind] = useState<KindFilter>(initial.kind);
   const [query, setQuery] = useState("");
   const [follow, setFollow] = useState(true);
   const [height, setHeight] = useState(readJournalH);
@@ -100,7 +136,10 @@ export function RunJournalDock({
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
 
   useEffect(() => {
-    if (preferredFilter) setFilter(preferredFilter);
+    if (!preferredFilter) return;
+    const next = applyPreferred(preferredFilter);
+    setSeverity(next.severity);
+    setKind(next.kind);
   }, [preferredFilter]);
 
   useEffect(() => {
@@ -119,7 +158,7 @@ export function RunJournalDock({
     const el = bodyRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [lines, open, follow, filter, query]);
+  }, [lines, open, follow, severity, kind, query]);
 
   const onResizePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -159,22 +198,26 @@ export function RunJournalDock({
     [],
   );
 
-  const filterLabels: Record<Filter, string> = {
-    all: t("runs.filterAll"),
+  const kindLabels: Record<KindFilter, string> = {
+    any: t("runs.filterAll"),
     macro: t("runs.filterMacros"),
     clicker: t("runs.filterClicker"),
-    script: t("runs.filterScripts"),
     system: t("runs.filterSystem"),
-    errors: t("runs.filterErrors"),
   };
 
   const q = query.trim().toLowerCase();
   const filtered = lines.filter((l) => {
-    if (!matchesFilter(l, filter)) return false;
+    if (!matchesSeverity(l, severity)) return false;
+    if (!matchesKind(l, kind)) return false;
     if (!q) return true;
     return l.text.toLowerCase().includes(q);
   });
   const text = filtered.map((l) => l.text).join("\n");
+
+  const errorCount = lines.reduce(
+    (n, l) => (l.level === "error" || l.level === "warn" ? n + 1 : n),
+    0,
+  );
 
   const copyFiltered = () => {
     void navigator.clipboard.writeText(text).then(
@@ -219,6 +262,24 @@ export function RunJournalDock({
           ? "is-error"
           : "is-ready";
 
+  const kindMenuItems: DropdownEntry[] = (
+    ["any", "macro", "clicker", "system"] as KindFilter[]
+  ).map((k) => ({
+    id: k,
+    label: kind === k ? `✓ ${kindLabels[k]}` : kindLabels[k],
+    onSelect: () => setKind(k),
+  }));
+
+  const runLabel =
+    message?.trim() ||
+    (statusState === "running"
+      ? t("shell.exec.running")
+      : statusState === "paused"
+        ? t("shell.exec.paused")
+        : statusState === "error"
+          ? t("shell.errorTitle")
+          : t("shell.exec.ready"));
+
   return (
     <div
       className={[
@@ -250,95 +311,117 @@ export function RunJournalDock({
             onPointerCancel={onResizePointerUp}
           />
           <div className="caster-journal-panel">
-            <div className="caster-journal-head">
-              <div className="caster-journal-head-primary">
-                <div className="caster-journal-head-actions">
-                  <button
-                    type="button"
-                    className="caster-btn caster-btn-ghost"
-                    title={t("runs.clear")}
-                    onClick={onClear}
-                  >
-                    <Trash2 size={12} />
-                    <span>{t("runs.clear")}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="caster-journal-filters">
-                <div
-                  className="caster-segmented caster-journal-filter-segmented"
-                  role="group"
-                  aria-label={t("runs.filterAria")}
-                >
-                  {(
-                    [
-                      "all",
-                      "macro",
-                      "clicker",
-                      "script",
-                      "system",
-                      "errors",
-                    ] as Filter[]
-                  ).map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      className={[
-                        "caster-segmented-btn",
-                        filter === f ? "active" : "",
-                        f === "errors" ? "caster-journal-filter--errors" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onClick={() => setFilter(f)}
-                    >
-                      {filterLabels[f]}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="search"
-                  className="caster-search-inline caster-journal-search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("runs.searchPlaceholder")}
-                  aria-label={t("runs.searchAria")}
-                />
+            <div className="caster-journal-toolbar">
+              <div
+                className="caster-segmented caster-journal-severity"
+                role="group"
+                aria-label={t("runs.filterAria")}
+              >
                 <button
                   type="button"
                   className={[
-                    "caster-btn caster-btn-ghost",
-                    follow ? "is-active" : "",
+                    "caster-segmented-btn",
+                    severity === "all" ? "active" : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
-                  title={t("runs.followTitle")}
-                  aria-pressed={follow}
-                  onClick={() => setFollow((v) => !v)}
+                  onClick={() => setSeverity("all")}
                 >
-                  {t("runs.follow")}
+                  {t("runs.filterAll")}
                 </button>
                 <button
                   type="button"
-                  className="caster-btn caster-btn-ghost"
-                  title={t("runs.exportTitle")}
+                  className={[
+                    "caster-segmented-btn",
+                    "caster-journal-filter--errors",
+                    severity === "errors" ? "active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onClick={() => setSeverity("errors")}
+                >
+                  {t("runs.filterErrorsShort")}
+                </button>
+              </div>
+              <DropdownMenu
+                label={t("runs.filterKindAria")}
+                ariaLabel={t("runs.filterKindAria")}
+                align="start"
+                triggerClassName={[
+                  "caster-titlebar-btn",
+                  "caster-titlebar-icon-btn",
+                  "caster-journal-kind-btn",
+                  kind !== "any" ? "active" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                items={kindMenuItems}
+              >
+                <Filter size={13} aria-hidden />
+              </DropdownMenu>
+              {kind !== "any" ? (
+                <span className="caster-journal-kind-label">
+                  {kindLabels[kind]}
+                </span>
+              ) : null}
+              <input
+                type="search"
+                className="caster-search-inline caster-journal-search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("runs.searchPlaceholder")}
+                aria-label={t("runs.searchAria")}
+              />
+              <span className="caster-journal-toolbar-spacer" />
+              <Tooltip content={t("runs.followTitle")}>
+                <button
+                  type="button"
+                  className={[
+                    "caster-titlebar-btn",
+                    "caster-titlebar-icon-btn",
+                    follow ? "active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-label={t("runs.follow")}
+                  aria-pressed={follow}
+                  onClick={() => setFollow((v) => !v)}
+                >
+                  <Pin size={13} aria-hidden />
+                </button>
+              </Tooltip>
+              <Tooltip content={t("runs.exportTitle")}>
+                <button
+                  type="button"
+                  className="caster-titlebar-btn caster-titlebar-icon-btn"
                   aria-label={t("runs.export")}
                   disabled={filtered.length === 0}
                   onClick={copyFiltered}
                 >
-                  <ClipboardCopy size={12} />
+                  <ClipboardCopy size={13} aria-hidden />
                 </button>
+              </Tooltip>
+              <Tooltip content={t("runs.exportFileTitle")}>
                 <button
                   type="button"
-                  className="caster-btn caster-btn-ghost"
-                  title={t("runs.exportFileTitle")}
+                  className="caster-titlebar-btn caster-titlebar-icon-btn"
                   aria-label={t("runs.exportFile")}
                   disabled={filtered.length === 0}
                   onClick={saveFiltered}
                 >
-                  <Download size={12} />
+                  <Download size={13} aria-hidden />
                 </button>
-              </div>
+              </Tooltip>
+              <Tooltip content={t("runs.clear")}>
+                <button
+                  type="button"
+                  className="caster-titlebar-btn caster-titlebar-icon-btn"
+                  aria-label={t("runs.clear")}
+                  onClick={onClear}
+                >
+                  <Trash2 size={13} aria-hidden />
+                </button>
+              </Tooltip>
             </div>
             <div
               className="caster-journal-body"
@@ -353,38 +436,30 @@ export function RunJournalDock({
               }}
             >
               {filtered.length === 0 ? (
-                <EmptyState
-                  title={t("runs.emptyTitle")}
-                  lead={t("runs.emptyLead")}
-                  actions={
-                    emptyCta ? (
-                      <button
-                        type="button"
-                        className="caster-btn caster-btn-ghost"
-                        onClick={emptyCta.onClick}
-                      >
-                        {emptyCta.label}
-                      </button>
-                    ) : undefined
-                  }
-                />
+                <div className="caster-journal-empty">
+                  <EmptyState
+                    title={t("runs.emptyTitle")}
+                    lead={t("runs.emptyLead")}
+                    actions={
+                      emptyCta ? (
+                        <button
+                          type="button"
+                          className="caster-btn caster-btn-ghost"
+                          onClick={emptyCta.onClick}
+                        >
+                          {emptyCta.label}
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                </div>
               ) : (
                 filtered.map((line, i) => (
                   <div
-                    key={`${i}-${line.level}-${line.text.slice(0, 20)}`}
+                    key={`${i}-${line.level}-${line.text.slice(0, 24)}`}
                     className={[
                       "caster-journal-line",
-                      /macro/i.test(line.text)
-                        ? "caster-journal-line--macro"
-                        : "",
-                      /clicker/i.test(line.text)
-                        ? "caster-journal-line--clicker"
-                        : "",
-                      /script/i.test(line.text)
-                        ? "caster-journal-line--script"
-                        : "",
-                      line.level === "error" ? "caster-journal-line--error" : "",
-                      line.level === "warn" ? "caster-journal-line--warn" : "",
+                      `caster-journal-line--${line.level}`,
                       highlightNeedle &&
                       line.text
                         .toLowerCase()
@@ -395,7 +470,11 @@ export function RunJournalDock({
                       .filter(Boolean)
                       .join(" ")}
                   >
-                    {line.text}
+                    <span
+                      className={`caster-journal-level-dot ${levelDotClass(line.level)}`}
+                      aria-hidden
+                    />
+                    <span className="caster-journal-line-text">{line.text}</span>
                   </div>
                 ))
               )}
@@ -430,18 +509,42 @@ export function RunJournalDock({
             className={`caster-status-bar-dot ${dotClass}`}
             aria-hidden
           />
-          <span className="caster-journal-footer-title">{t("runs.title")}</span>
-          {message ? (
-            <span className="caster-journal-footer-message">{message}</span>
-          ) : null}
+          <span className="caster-journal-footer-run">{runLabel}</span>
         </button>
         <span className="caster-status-bar-spacer" />
+        {errorCount > 0 ? (
+          <button
+            type="button"
+            className="caster-journal-footer-errors"
+            title={t("runs.errorCountTitle", { n: errorCount })}
+            onClick={() => {
+              setSeverity("errors");
+              if (!open) onOpenChange(true);
+            }}
+          >
+            {t("runs.errorCount", { n: errorCount })}
+          </button>
+        ) : null}
         {hotkeyHint ? (
           <span className="caster-status-bar-meta">{hotkeyHint}</span>
         ) : null}
         {timerLabel ? (
           <span className="caster-status-bar-timer">{timerLabel}</span>
         ) : null}
+        <Tooltip content={open ? t("runs.close") : t("runs.openPanel")}>
+          <button
+            type="button"
+            className="caster-titlebar-btn caster-titlebar-icon-btn caster-journal-footer-panel-btn"
+            aria-label={open ? t("runs.close") : t("runs.openPanel")}
+            onClick={() => onOpenChange(!open)}
+          >
+            {open ? (
+              <PanelBottomClose size={13} aria-hidden />
+            ) : (
+              <PanelBottomOpen size={13} aria-hidden />
+            )}
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

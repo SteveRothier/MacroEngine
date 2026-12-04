@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { TFunction } from "../i18n";
 import type { MacroDocument } from "../macros/types";
-import type { ScriptDoc } from "../scripts/types";
 import type { AutomationKind } from "./types";
 
 export type ImportedLibraryItem = {
@@ -10,11 +9,6 @@ export type ImportedLibraryItem = {
   id: string;
   name: string;
 };
-
-function fileStem(path: string): string {
-  const base = path.replace(/\\/g, "/").split("/").pop() ?? "item";
-  return base.replace(/\.json$/i, "");
-}
 
 /** Export one library item to a JSON file (dialog). */
 export async function exportLibraryItem(
@@ -30,10 +24,8 @@ export async function exportLibraryItem(
   if (!path) return false;
   if (kind === "macro") {
     await invoke("export_library_macro_path", { id, path });
-  } else if (kind === "clicker") {
-    await invoke("export_clicker_preset_path", { name: id, path });
   } else {
-    await invoke("export_script_path", { id, path });
+    await invoke("export_clicker_preset_path", { name: id, path });
   }
   return true;
 }
@@ -56,7 +48,7 @@ export async function importLibraryZipAt(path: string): Promise<void> {
 
 /**
  * Import a JSON file into the library.
- * Tries macro → clicker → script parsers in that order.
+ * Tries macro → clicker parsers in that order.
  */
 export async function importLibraryItemFromPath(
   path: string,
@@ -69,20 +61,10 @@ export async function importLibraryItemFromPath(
   } catch {
     /* try clicker */
   }
-  try {
-    const preset = await invoke<{ name: string }>("import_clicker_preset_path", {
-      path,
-    });
-    return { kind: "clicker", id: preset.name, name: preset.name };
-  } catch {
-    /* try script */
-  }
-  const doc = await invoke<ScriptDoc>("import_script_path", { path });
-  return {
-    kind: "script",
-    id: doc.id,
-    name: doc.name || fileStem(path),
-  };
+  const preset = await invoke<{ name: string }>("import_clicker_preset_path", {
+    path,
+  });
+  return { kind: "clicker", id: preset.name, name: preset.name };
 }
 
 /** Open-file dialog then import JSON or ZIP. */

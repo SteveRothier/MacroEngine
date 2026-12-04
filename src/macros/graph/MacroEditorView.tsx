@@ -31,6 +31,7 @@ import {
   duplicateAtPath,
   duplicateManyAtPaths,
   emptyMacro,
+  sanitizeMacroDocument,
   getAtPath,
   insertAtPath,
   moveInParent,
@@ -85,7 +86,6 @@ type Props = {
   onOpenMacro?: (macroId: string, label?: string) => void;
   engineState: string;
   onStatus: (s: EngineStatus) => void;
-  onOpenScript?: (scriptId: string, label?: string) => void;
   /** Open global process filter settings (Sécurité). */
   onOpenProcessSettings?: () => void;
   /** Open the shared run journal dock. */
@@ -133,7 +133,6 @@ export function MacroEditorView({
   onOpenMacro,
   onStatus,
   engineState,
-  onOpenScript,
   onOpenProcessSettings,
   onOpenJournal,
   active = true,
@@ -330,9 +329,11 @@ export function MacroEditorView({
     setLoading(true);
     void (async () => {
       try {
-        const loaded = await invoke<MacroDocument>("load_saved_macro", {
-          name: macroId,
-        });
+        const loaded = sanitizeMacroDocument(
+          await invoke<MacroDocument>("load_saved_macro", {
+            name: macroId,
+          }),
+        );
         if (cancelled || loadId !== loadGenRef.current) return;
         setDoc(loaded);
         baselineRef.current = JSON.stringify(loaded);
@@ -821,9 +822,11 @@ export function MacroEditorView({
     async (name: string) => {
       if (lockedRef.current || recording) return;
       try {
-        const loaded = await invoke<MacroDocument>("load_preset_macro", {
-          name,
-        });
+        const loaded = sanitizeMacroDocument(
+          await invoke<MacroDocument>("load_preset_macro", {
+            name,
+          }),
+        );
         const next: MacroDocument = {
           ...docRef.current,
           actions: loaded.actions,
@@ -866,7 +869,9 @@ export function MacroEditorView({
 
   const onStopRecord = useCallback(async () => {
     try {
-      const next = await invoke<MacroDocument>("stop_record");
+      const next = sanitizeMacroDocument(
+        await invoke<MacroDocument>("stop_record"),
+      );
       setRecording(false);
       setRecordPaused(false);
       applyRecordedDoc(next);
@@ -1189,9 +1194,11 @@ export function MacroEditorView({
         ],
       });
       if (!path || Array.isArray(path)) return;
-      const imported = await invoke<MacroDocument>("import_macro_path", {
-        path,
-      });
+      const imported = sanitizeMacroDocument(
+        await invoke<MacroDocument>("import_macro_path", {
+          path,
+        }),
+      );
       const base = (imported.name || "macro").trim() || "macro";
       const id = await uniqueMacroId(base);
       const toSave: MacroDocument = { ...imported, name: id };
@@ -1378,7 +1385,6 @@ export function MacroEditorView({
                     })
                   }
                   onAddToBranch={addToBranchAt}
-                  onOpenScript={onOpenScript}
                 />
               )}
             </div>
@@ -1450,7 +1456,6 @@ export function MacroEditorView({
                         ),
                       });
                     }}
-                    onOpenScript={onOpenScript}
                   />
               ) : inspectorMode === "step" && !selectedAction ? (
                 <div className="caster-macro-tab-empty">
@@ -1465,7 +1470,7 @@ export function MacroEditorView({
                   onChange={updateDoc}
                   onError={(msg) => toast.error(msg)}
                   processFilter={globalProcessFilter}
-                  processFilterMode={doc.processFilter ?? "inherit"}
+                  processFilterMode={doc.processFilter ?? "off"}
                   onProcessFilterModeChange={(mode: ProcessFilterScopeMode) => {
                     const cur = docRef.current;
                     updateDoc({

@@ -4,13 +4,11 @@ import {
   DEFAULT_APPEARANCE_PREFS,
   DEFAULT_AUTOMATION_PREFS,
   DEFAULT_CONFIRMATIONS_PREFS,
-  DEFAULT_SCRIPTS_PREFS,
   DEFAULT_SHELL_PREFS,
   mergeAccueilPrefs,
   mergeAppearancePrefs,
   mergeAutomationPrefs,
   mergeConfirmationsPrefs,
-  mergeScriptsPrefs,
   mergeShellPrefs,
 } from "./settingsTypes";
 
@@ -50,10 +48,7 @@ describe("settingsTypes defaults", () => {
     );
   });
 
-  it("merge scripts appearance", () => {
-    expect(mergeScriptsPrefs({}).showPermBadgesOnHome).toBe(
-      DEFAULT_SCRIPTS_PREFS.showPermBadgesOnHome,
-    );
+  it("merge appearance", () => {
     expect(mergeAppearancePrefs({ density: "compact" }).density).toBe(
       "compact",
     );

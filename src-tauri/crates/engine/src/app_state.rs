@@ -10,7 +10,7 @@ use crate::clicker_capture::{ClickPointCapture, PixelColorCapture, PixelSample};
 use crate::event_bus::{EngineEvent, EventBus, LogLevel, ZoneFeedbackKind};
 use crate::hotkeys::{
     default_bindings, update_live_bindings, update_live_clicker_triggers,
-    update_live_macro_triggers, update_live_script_triggers, HotkeyBindings, HotkeyCallbacks,
+    update_live_macro_triggers, HotkeyBindings, HotkeyCallbacks,
     HotkeyHook, TriggerBinding,
 };
 use crate::input::{default_injector, foreground_window_title, local_clock, MouseInjector};
@@ -30,7 +30,6 @@ enum ActiveKind {
     None,
     Clicker,
     Macro,
-    Script,
     Record,
 }
 
@@ -41,18 +40,15 @@ enum HotkeyCmd {
     ActionDown,
     ActionUp,
     ToggleMacro,
-    RunLastScript,
     ToggleClickerPause,
     NamedMacro(String),
     NamedClicker(String),
-    NamedScript(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ContextTarget {
     Macro,
     Clicker,
-    Script,
 }
 
 #[derive(Debug, Clone)]
@@ -109,18 +105,12 @@ pub struct AppState {
     active_clicker_preset: Arc<Mutex<Option<String>>>,
     /// Preset id to start after the current macro worker finishes (clicker.start).
     pending_clicker_after_macro: Arc<Mutex<Option<String>>>,
-    /// Script currently running as an autonomous session.
-    active_script_name: Arc<Mutex<Option<String>>>,
-    /// Active step-through gate for script session debugging.
-    script_step_gate: Arc<Mutex<Option<Arc<crate::script_runtime::ScriptStepGate>>>>,
     /// Live chord → macro name for per-macro triggers.
     macro_triggers: Arc<Mutex<std::collections::HashMap<TriggerBinding, String>>>,
     /// Live chord → clicker preset name for per-preset triggers.
     clicker_triggers: Arc<Mutex<std::collections::HashMap<TriggerBinding, String>>>,
-    /// Schedule / FG / window-title triggers (macros, clickers, scripts).
+    /// Schedule / FG / window-title triggers (macros, clickers).
     context_triggers: Arc<Mutex<Vec<ContextTrigger>>>,
-    /// Live chord → script id for per-script hotkeys.
-    script_triggers: Arc<Mutex<std::collections::HashMap<TriggerBinding, String>>>,
     /// Optional UI teardown (e.g. hide fullscreen picker) on stop/emergency.
     ui_release: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// Optional Start-zone cold-start config (tray last-preset parity).
@@ -175,11 +165,8 @@ impl AppState {
             macros_config_dir: Arc::new(Mutex::new(None)),
             active_clicker_preset: Arc::new(Mutex::new(None)),
             pending_clicker_after_macro: Arc::new(Mutex::new(None)),
-            active_script_name: Arc::new(Mutex::new(None)),
-            script_step_gate: Arc::new(Mutex::new(None)),
             macro_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
             clicker_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            script_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
             context_triggers: Arc::new(Mutex::new(Vec::new())),
             ui_release: Arc::new(Mutex::new(None)),
             start_zone_config: Arc::new(Mutex::new(None)),
@@ -409,11 +396,7 @@ impl AppState {
                 Some("macro"),
                 self.loaded_macro().map(|d| d.name),
             ),
-            ActiveKind::Script => (
-                Some("script"),
-                self.active_script_name.lock().expect("script name").clone(),
-            ),
-            ActiveKind::Record => (
+                        ActiveKind::Record => (
                 Some("record"),
                 self.loaded_macro().map(|d| d.name),
             ),
@@ -426,9 +409,7 @@ impl AppState {
             (Some("clicker"), None) => Some("Clicker".into()),
             (Some("macro"), Some(name)) => Some(format!("Macro « {name} »")),
             (Some("macro"), None) => Some("Macro".into()),
-            (Some("script"), Some(name)) => Some(format!("Script « {name} »")),
-            (Some("script"), None) => Some("Script".into()),
-            (Some("record"), Some(name)) => Some(format!("Enregistrement « {name} »")),
+                        (Some("record"), Some(name)) => Some(format!("Enregistrement « {name} »")),
             (Some("record"), None) => Some("Enregistrement".into()),
             _ => None,
         }
@@ -1026,7 +1007,7 @@ impl AppState {
         };
         match decision {
             (ActiveKind::Macro, EngineState::Running | EngineState::Paused)
-            | (ActiveKind::Script, EngineState::Running | EngineState::Paused) => {
+            => {
                 let handle = {
                     let _lifecycle = self.lifecycle.lock().expect("lifecycle");
                     self.stop_engine_begin_locked()
@@ -1084,15 +1065,7 @@ impl AppState {
                 }
                 self.on_macro_key_down();
             }
-            HotkeyCmd::RunLastScript => {
-                if self.is_recording() || self.is_picking() {
-                    return;
-                }
-                if let Err(e) = self.on_script_hotkey() {
-                    self.log_hotkey_err("script hotkey", e);
-                }
-            }
-            HotkeyCmd::ToggleClickerPause => {
+                        HotkeyCmd::ToggleClickerPause => {
                 if self.is_recording() || self.is_picking() {
                     return;
                 }
@@ -1118,15 +1091,7 @@ impl AppState {
                 }
                 self.on_named_clicker_key_down(name);
             }
-            HotkeyCmd::NamedScript(name) => {
-                if self.is_recording() || self.is_picking() {
-                    return;
-                }
-                if let Err(e) = self.start_script_session(&name, false, false) {
-                    self.log_hotkey_err("named script", e);
-                }
-            }
-        }
+                    }
     }
 
     pub fn record_action_count(&self) -> usize {
@@ -1176,29 +1141,6 @@ impl AppState {
         let _ = crate::quick_access::push_recent(&dir, crate::quick_access::QuickKind::Macro, name);
     }
 
-    fn note_recent_script(&self, id: &str) {
-        let Some(dir) = self.macros_config_dir() else {
-            return;
-        };
-        let _ = crate::quick_access::push_recent(&dir, crate::quick_access::QuickKind::Script, id);
-        if let Ok(mut settings) = crate::settings::load_settings(&dir) {
-            settings.shell.last_script_id = Some(id.to_string());
-            let _ = crate::settings::save_settings(&dir, &settings);
-        }
-    }
-
-    fn on_script_hotkey(&self) -> Result<(), String> {
-        let dir = self
-            .macros_config_dir()
-            .unwrap_or_else(crate::script_library::config_dir_default);
-        let id = crate::settings::load_settings(&dir)
-            .ok()
-            .and_then(|s| s.shell.last_script_id)
-            .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| "no last script".to_string())?;
-        self.start_script_session(&id, false, false).map(|_| ())
-    }
-
     fn finalize_recent_clicker(
         &self,
         status: crate::quick_access::RecentRunStatus,
@@ -1232,24 +1174,6 @@ impl AppState {
             &dir,
             crate::quick_access::QuickKind::Macro,
             name,
-            status,
-            duration_ms,
-        );
-    }
-
-    fn finalize_recent_script(
-        &self,
-        id: &str,
-        status: crate::quick_access::RecentRunStatus,
-        duration_ms: u64,
-    ) {
-        let Some(dir) = self.macros_config_dir() else {
-            return;
-        };
-        let _ = crate::quick_access::finalize_recent(
-            &dir,
-            crate::quick_access::QuickKind::Script,
-            id,
             status,
             duration_ms,
         );
@@ -1380,7 +1304,7 @@ impl AppState {
                 Trigger::Manual => {}
             }
         }
-        // Preserve clicker/script context entries already registered.
+        // Preserve clicker context entries already registered.
         let mut merged = self
             .context_triggers
             .lock()
@@ -1508,7 +1432,6 @@ impl AppState {
         match target {
             ContextTarget::Macro => self.enqueue_hotkey(HotkeyCmd::NamedMacro(name)),
             ContextTarget::Clicker => self.enqueue_hotkey(HotkeyCmd::NamedClicker(name)),
-            ContextTarget::Script => self.enqueue_hotkey(HotkeyCmd::NamedScript(name)),
         }
     }
 
@@ -1526,7 +1449,6 @@ impl AppState {
             bindings.macro_vk,
             bindings.pause_vk,
             bindings.emergency_vk,
-            bindings.script_vk,
         ];
         let macro_map = self.macro_triggers.lock().expect("triggers").clone();
         let names = list_presets(&dir).map_err(|e| e.to_string())?;
@@ -1602,79 +1524,6 @@ impl AppState {
         *self.context_triggers.lock().expect("context triggers") = merged;
         update_live_clicker_triggers(map.clone());
         *self.clicker_triggers.lock().expect("clicker triggers") = map;
-        Ok(())
-    }
-
-    pub fn rebuild_script_triggers(&self) -> Result<(), String> {
-        use crate::script_library::list_scripts;
-        let Some(dir) = self.macros_config_dir() else {
-            *self.script_triggers.lock().expect("script triggers") = Default::default();
-            retain_context_except(self, ContextTarget::Script);
-            update_live_script_triggers(Default::default());
-            return Ok(());
-        };
-        let bindings = self.hotkey_bindings();
-        let reserved = [
-            bindings.action_vk,
-            bindings.macro_vk,
-            bindings.pause_vk,
-            bindings.emergency_vk,
-            bindings.script_vk,
-        ];
-        let macro_map = self.macro_triggers.lock().expect("triggers").clone();
-        let clicker_map = self.clicker_triggers.lock().expect("clicker triggers").clone();
-        let docs = list_scripts(&dir).map_err(|e| e.to_string())?;
-        let index = crate::library_index::load_index(&dir).ok();
-        let mut map = std::collections::HashMap::new();
-        let mut context = Vec::new();
-        for doc in docs {
-            let name = doc.id.clone();
-            if let Some(idx) = index.as_ref() {
-                if !crate::library_index::entry_meta_for(
-                    idx,
-                    crate::library_index::LibraryKind::Script,
-                    &name,
-                )
-                .enabled
-                {
-                    continue;
-                }
-            }
-            match &doc.trigger {
-                Trigger::Hotkey { key, mods } => {
-                    if let Some(vk) =
-                        parse_trigger_vk(key).map(|v| normalize_trigger_vk(v, *mods))
-                    {
-                        if reserved.contains(&vk) {
-                            continue;
-                        }
-                        let binding = TriggerBinding::from_mods(vk, *mods);
-                        if macro_map.contains_key(&binding) || clicker_map.contains_key(&binding)
-                        {
-                            continue;
-                        }
-                        let _ = map.insert(binding, name.clone());
-                    }
-                }
-                other => {
-                    if let Some(ct) =
-                        context_from_trigger(ContextTarget::Script, &name, other)
-                    {
-                        context.push(ct);
-                    }
-                }
-            }
-        }
-        let mut merged = self
-            .context_triggers
-            .lock()
-            .expect("context triggers")
-            .clone();
-        merged.retain(|e| context_target(e) != ContextTarget::Script);
-        merged.extend(context);
-        *self.context_triggers.lock().expect("context triggers") = merged;
-        update_live_script_triggers(map.clone());
-        *self.script_triggers.lock().expect("script triggers") = map;
         Ok(())
     }
 
@@ -1831,8 +1680,7 @@ impl AppState {
                 return Ok(self.state());
             }
             (ActiveKind::Clicker, _, _)
-            | (ActiveKind::Macro, EngineState::Running | EngineState::Paused, _)
-            | (ActiveKind::Script, EngineState::Running | EngineState::Paused, _) => {
+            | (ActiveKind::Macro, EngineState::Running | EngineState::Paused, _) => {
                 let handle = {
                     let _lifecycle = self.lifecycle.lock().expect("lifecycle");
                     self.stop_engine_begin_locked()
@@ -1903,7 +1751,7 @@ impl AppState {
                 Ok(self.state())
             }
             (ActiveKind::Macro, EngineState::Running | EngineState::Paused)
-            | (ActiveKind::Script, EngineState::Running | EngineState::Paused) => {
+            => {
                 let handle = {
                     let _lifecycle = self.lifecycle.lock().expect("lifecycle");
                     self.stop_engine_begin_locked()
@@ -1971,152 +1819,6 @@ impl AppState {
         self.start_macro_inner(&via, Some(from_path), dry_run)
     }
 
-    /// Run a library script outside of a macro (M5). Cancel via F8 / `request_cancel`.
-    pub fn script_step_continue(&self) {
-        if let Some(gate) = self
-            .script_step_gate
-            .lock()
-            .expect("script step gate")
-            .as_ref()
-        {
-            gate.continue_step();
-        }
-    }
-
-    pub fn start_script_session(
-        &self,
-        script_id: &str,
-        dry_run: bool,
-        step_mode: bool,
-    ) -> Result<EngineState, String> {
-        self.wait_while_stopping(Duration::from_millis(1000));
-        let _lifecycle = self.lifecycle.lock().expect("lifecycle");
-        self.ensure_idle_ready()?;
-        let dir = self
-            .macros_config_dir()
-            .unwrap_or_else(crate::script_library::config_dir_default);
-        let doc = crate::script_library::load_script(&dir, script_id)
-            .map_err(|e| e.to_string())?;
-        if doc.is_module {
-            return Err("module_not_runnable".into());
-        }
-        let script_name = doc.name.clone();
-        self.bus.publish(EngineEvent::Log {
-            level: LogLevel::Info,
-            message: format!("Script « {script_name} » · exécution autonome"),
-        });
-        self.note_recent_script(script_id);
-        self.begin_run().map_err(|e| e.to_string())?;
-        *self.active.lock().expect("active lock") = ActiveKind::Script;
-        *self.active_script_name.lock().expect("script name") = Some(script_name.clone());
-
-        let cancel = self.cancel.clone();
-        let pause = self.pause.clone();
-        let injector = Arc::clone(&self.injector);
-        let bus = Arc::clone(&self.bus);
-        let app = self.clone();
-        let config_dir = dir.clone();
-        let script_id_owned = script_id.to_string();
-        let step_gate: Option<Arc<crate::script_runtime::ScriptStepGate>> = if step_mode {
-            let gate = Arc::new(crate::script_runtime::ScriptStepGate::new());
-            *self
-                .script_step_gate
-                .lock()
-                .expect("script step gate") = Some(Arc::clone(&gate));
-            Some(gate)
-        } else {
-            *self
-                .script_step_gate
-                .lock()
-                .expect("script step gate") = None;
-            None
-        };
-
-        let handle = std::thread::spawn(move || {
-            let started = Instant::now();
-            let mut env = crate::env::MacroEnv::new();
-            for (k, v) in &doc.param_values {
-                env.set(k.clone(), v.clone());
-            }
-            for def in crate::script_params::parse_param_defs(&doc.source) {
-                if env.get(&def.name).is_none() {
-                    if let Some(d) = def.default {
-                        env.set(def.name, d);
-                    }
-                }
-            }
-            let timeout_ms = crate::settings::load_settings(&config_dir)
-                .ok()
-                .map(|s| s.scripts.default_timeout_ms as u64)
-                .unwrap_or(0);
-            let mut opts = crate::script_runtime::ScriptOptions {
-                allow_network: doc.allow_network,
-                allow_clipboard: doc.allow_clipboard,
-                allow_fs: doc.allow_fs,
-                allow_macro_control: doc.allow_macro_control,
-                allow_input: doc.allow_input,
-                allow_process: doc.allow_process,
-                language: doc.language,
-                config_dir: config_dir.clone(),
-                injector: Some(Arc::clone(&injector)),
-                run_macro: None,
-                call_depth: 0,
-                nest_depth: None,
-                include_stack: None,
-                dry_run,
-                step_gate: step_gate.clone(),
-                process_filter: doc
-                    .effective_process_filter(Some(app.process_filter_handle())),
-            };
-            if opts.allow_macro_control {
-                let inj = Arc::clone(&injector);
-                let cancel_c = cancel.clone();
-                let pause_c = pause.clone();
-                let bus_ptr = &*bus as *const EventBus as usize;
-                opts.run_macro = Some(Arc::new(move |macro_id: &str| {
-                    let bus = unsafe { &*(bus_ptr as *const EventBus) };
-                    crate::macro_vm::nest_run_macro(macro_id, &inj, &cancel_c, &pause_c, bus)
-                }));
-            }
-            let status = match crate::script_runtime::run_script_with_options(
-                &doc.source,
-                timeout_ms,
-                &mut env,
-                &bus,
-                &cancel,
-                &opts,
-            ) {
-                Ok(_) => {
-                    bus.publish(EngineEvent::Log {
-                        level: LogLevel::Info,
-                        message: format!("Fin script « {script_name} »"),
-                    });
-                    crate::quick_access::RecentRunStatus::Ok
-                }
-                Err(e) => {
-                    bus.publish(EngineEvent::Log {
-                        level: LogLevel::Warn,
-                        message: format!("Arrêt script « {script_name} » · {e}"),
-                    });
-                    if cancel.is_cancelled() {
-                        crate::quick_access::RecentRunStatus::Cancelled
-                    } else {
-                        crate::quick_access::RecentRunStatus::Error
-                    }
-                }
-            };
-            app.finalize_recent_script(
-                &script_id_owned,
-                status,
-                started.elapsed().as_millis() as u64,
-            );
-            *app.active_script_name.lock().expect("script name") = None;
-            *app.script_step_gate.lock().expect("script step gate") = None;
-            let _ = app.finish_run();
-        });
-        *self.worker.lock().expect("worker lock") = Some(handle);
-        Ok(self.state())
-    }
 
     pub fn install_hotkeys(&self) -> Result<(), String> {
         {
@@ -2129,10 +1831,8 @@ impl AppState {
         let app_down = self.clone();
         let app_up = self.clone();
         let app_macro = self.clone();
-        let app_script = self.clone();
         let app_named = self.clone();
         let app_named_clicker = self.clone();
-        let app_named_script = self.clone();
         let app_pause = self.clone();
         let app_em = self.clone();
         let stop = Arc::clone(&self.hotkey_stop);
@@ -2149,17 +1849,11 @@ impl AppState {
                 on_macro_down: Box::new(move || {
                     app_macro.enqueue_hotkey(HotkeyCmd::ToggleMacro);
                 }),
-                on_script_down: Box::new(move || {
-                    app_script.enqueue_hotkey(HotkeyCmd::RunLastScript);
-                }),
                 on_named_macro: Box::new(move |name| {
                     app_named.enqueue_hotkey(HotkeyCmd::NamedMacro(name));
                 }),
                 on_named_clicker: Box::new(move |name| {
                     app_named_clicker.enqueue_hotkey(HotkeyCmd::NamedClicker(name));
-                }),
-                on_named_script: Box::new(move |name| {
-                    app_named_script.enqueue_hotkey(HotkeyCmd::NamedScript(name));
                 }),
                 on_clicker_pause: Box::new(move || {
                     app_pause.enqueue_hotkey(HotkeyCmd::ToggleClickerPause);
@@ -2178,7 +1872,6 @@ impl AppState {
             .spawn(move || {
                 let _ = rebuild.rebuild_macro_triggers();
                 let _ = rebuild.rebuild_clicker_triggers();
-                let _ = rebuild.rebuild_script_triggers();
             })
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -2813,44 +2506,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn start_script_session_refuses_module() {
-        use crate::script_library::{save_script, ScriptDoc, ScriptLanguage};
-        use std::collections::HashMap;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis();
-        let dir = std::env::temp_dir().join(format!("caster-mod-{stamp}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        let doc = ScriptDoc {
-            id: "mod1".into(),
-            name: "Mod".into(),
-            source: "module.exports = {};".into(),
-            language: ScriptLanguage::Javascript,
-            is_module: true,
-            allow_network: false,
-            allow_clipboard: false,
-            allow_fs: false,
-            allow_macro_control: false,
-            allow_input: false,
-            allow_process: false,
-            param_values: HashMap::new(),
-            process_filter: Default::default(),
-            local_process_filter: Default::default(),
-            trigger: Trigger::Manual,
-        };
-        save_script(&dir, &doc).unwrap();
-
-        let inj = Arc::new(RecordingInjector::new());
-        let app = AppState::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
-        app.set_macros_config_dir(dir.clone());
-        let err = app.start_script_session("mod1", false, false).unwrap_err();
-        assert_eq!(err, "module_not_runnable");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     fn start_zone_cfg() -> ClickerConfig {
         let mut cfg = ClickerConfig {

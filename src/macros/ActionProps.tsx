@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Crosshair,
   Database,
-  FileCode2,
   Filter,
   Globe,
   Keyboard,
@@ -14,13 +13,11 @@ import {
 } from "lucide-react";
 import { Segmented, Switch } from "../ui";
 import {
-  DropdownMenu,
   InspectorSection,
   Select,
   Tooltip,
   useToast,
 } from "../ui/shell";
-import type { DropdownEntry } from "../ui/shell";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import {
   cancelScreenPick,
@@ -38,16 +35,7 @@ import {
 } from "./conditionOps";
 import { ConditionEditor } from "./ConditionEditor";
 import { ConditionInlineFields } from "./ConditionInlineFields";
-import type { ScriptDoc } from "../scripts/types";
-import { ScriptParamsFields } from "../scripts/ScriptParamsFields";
-import { activePermissionLabels } from "../scripts/ScriptPermissionsMenu";
-import { parseParamDefs } from "../scripts/parseParams";
-import {
-  getScriptPresets,
-  type ScriptPreset,
-} from "../scripts/presets";
 import { useT, type TFunction } from "../i18n";
-import { actionTitle } from "./actionLabels";
 
 type MouseButton = "left" | "middle" | "right";
 
@@ -140,7 +128,6 @@ type Props = {
   action: MacroAction | null;
   disabled?: boolean;
   onChange: (action: MacroAction) => void;
-  onOpenScript?: (scriptId: string, label?: string) => void;
 };
 
 function modsOf(action: { mods?: KeyMods }): KeyMods {
@@ -460,7 +447,6 @@ export function ActionProps({
   action,
   disabled,
   onChange,
-  onOpenScript,
 }: Props) {
   const t = useT();
 
@@ -852,17 +838,6 @@ export function ActionProps({
     );
   }
 
-  if (action.type === "script.run") {
-    return (
-      <ScriptRunProps
-        action={action}
-        disabled={disabled}
-        onChange={onChange}
-        onOpenScript={onOpenScript}
-      />
-    );
-  }
-
   if (action.type === "macro.run") {
     return (
       <InspectorSection
@@ -875,7 +850,7 @@ export function ActionProps({
           tip={t("macros.params.macroRunTip")}
           value={action.macroId}
           disabled={disabled}
-          emptyLabel={t("macros.library.scriptSourceChoose")}
+          emptyLabel={t("macros.library.choose")}
           onChange={(macroId) => onChange({ ...action, macroId })}
         />
       </InspectorSection>
@@ -894,7 +869,7 @@ export function ActionProps({
           tip={t("macros.params.clickerStartTip")}
           value={action.presetId}
           disabled={disabled}
-          emptyLabel={t("macros.library.scriptSourceChoose")}
+          emptyLabel={t("macros.library.choose")}
           onChange={(presetId) => onChange({ ...action, presetId })}
         />
       </InspectorSection>
@@ -1170,293 +1145,6 @@ function LibraryIdPickerProps({
       >
         {tip}
       </p>
-    </div>
-  );
-}
-
-function ScriptRunProps({
-  action,
-  disabled,
-  onChange,
-  onOpenScript,
-}: {
-  action: Extract<MacroAction, { type: "script.run" }>;
-  disabled?: boolean;
-  onChange: (action: MacroAction) => void;
-  onOpenScript?: (scriptId: string, label?: string) => void;
-}) {
-  const t = useT();
-  const presets = useMemo(() => getScriptPresets(t), [t]);
-  const [scripts, setScripts] = useState<ScriptDoc[]>([]);
-  const [libDoc, setLibDoc] = useState<ScriptDoc | null>(null);
-  const [sourceOpen, setSourceOpen] = useState(true);
-  const [paramsOpen, setParamsOpen] = useState(true);
-  const [execOpen, setExecOpen] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    void invoke<ScriptDoc[]>("list_scripts_cmd")
-      .then((list) => {
-        if (!cancelled) setScripts(list);
-      })
-      .catch(() => {
-        if (!cancelled) setScripts([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const useLibrary = !!(action.scriptId && action.scriptId.length > 0);
-
-  useEffect(() => {
-    if (!useLibrary || !action.scriptId) {
-      setLibDoc(null);
-      return;
-    }
-    let cancelled = false;
-    void invoke<ScriptDoc>("load_script_cmd", { id: action.scriptId })
-      .then((doc) => {
-        if (!cancelled) setLibDoc(doc);
-      })
-      .catch(() => {
-        if (!cancelled) setLibDoc(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [useLibrary, action.scriptId]);
-
-  const paramSource = useLibrary ? (libDoc?.source ?? "") : (action.source ?? "");
-  const defs = parseParamDefs(paramSource);
-  const params = action.params ?? {};
-  const permLabels = libDoc ? activePermissionLabels(libDoc, t) : [];
-
-  function applyPreset(preset: ScriptPreset) {
-    onChange({
-      ...action,
-      scriptId: null,
-      source: preset.source,
-      params: {},
-    });
-  }
-
-  return (
-    <div className="caster-scriptrun-props">
-      <div className="caster-scriptrun-props-title">
-        {actionTitle("script.run", t)}
-        {useLibrary && libDoc ? (
-          <span className="caster-scriptrun-props-sub">· {libDoc.name}</span>
-        ) : !useLibrary ? (
-          <span className="caster-scriptrun-props-sub">
-            · {t("macros.library.scriptSourceInline")}
-          </span>
-        ) : null}
-      </div>
-
-      <section className="caster-scriptrun-section">
-        <button
-          type="button"
-          className="caster-scriptrun-section-head"
-          onClick={() => setSourceOpen((v) => !v)}
-        >
-          {t("macros.params.scriptSectionSource")} {sourceOpen ? "▾" : "▸"}
-        </button>
-        {sourceOpen ? (
-          <div className="caster-scriptrun-section-body props-grid">
-            <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
-              <Segmented
-                value={useLibrary ? "library" : "inline"}
-                onChange={(mode) => {
-                  if (mode === "inline") {
-                    onChange({ ...action, scriptId: null });
-                  } else {
-                    const first = scripts[0]?.id ?? null;
-                    onChange({
-                      ...action,
-                      scriptId: action.scriptId || first,
-                      source: "",
-                    });
-                  }
-                }}
-                options={[
-                  { value: "library", label: t("macros.library.title") },
-                  {
-                    value: "inline",
-                    label: t("macros.library.scriptSourceInline"),
-                  },
-                ]}
-                disabled={disabled}
-              />
-            </div>
-            {useLibrary ? (
-              <>
-                <label className="caster-field" style={{ gridColumn: "1 / -1" }}>
-                  <span>{t("macros.library.scriptSourceLibrary")}</span>
-                  <Select
-                    className="caster-select"
-                    disabled={disabled}
-                    value={action.scriptId ?? ""}
-                    options={[
-                      { value: "", label: t("macros.library.scriptSourceChoose") },
-                      ...scripts.map((s) => ({ value: s.id, label: s.name })),
-                    ]}
-                    onChange={(v) => {
-                      const scriptId = v === "" ? null : v;
-                      onChange({
-                        ...action,
-                        scriptId,
-                        source: scriptId ? "" : action.source ?? "",
-                      });
-                    }}
-                  />
-                </label>
-                {libDoc && permLabels.length > 0 ? (
-                  <div
-                    className="caster-script-perm-chips"
-                    style={{ gridColumn: "1 / -1" }}
-                  >
-                    {permLabels.map((p) => (
-                      <span key={p} className="caster-script-perm-chip">
-                        {p}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                {action.scriptId && onOpenScript ? (
-                  <button
-                    type="button"
-                    className="caster-btn caster-btn-ghost"
-                    style={{ gridColumn: "1 / -1" }}
-                    disabled={disabled}
-                    onClick={() =>
-                      onOpenScript(action.scriptId!, libDoc?.name)
-                    }
-                  >
-                    {t("macros.library.openInEditor")}
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              <div style={{ gridColumn: "1 / -1" }}>
-                <label className="caster-field">
-                  <span>{t("macros.params.scriptSourceJs")}</span>
-                  <textarea
-                    rows={7}
-                    disabled={disabled}
-                    value={action.source ?? ""}
-                    onChange={(e) =>
-                      onChange({ ...action, source: e.target.value })
-                    }
-                    className="caster-script-inline-source"
-                  />
-                </label>
-                <div className="caster-scriptrun-examples">
-                  <DropdownMenu
-                    label={t("macros.params.scriptExamples")}
-                    disabled={disabled}
-                    triggerClassName="caster-btn caster-btn-ghost"
-                    menuClassName="caster-scriptrun-examples-menu"
-                    items={
-                      [
-                        ...presets.map((p) => ({
-                          id: `ex-${p.id}`,
-                          label: p.name,
-                          icon: <FileCode2 size={14} />,
-                          onSelect: () => applyPreset(p),
-                        })),
-                        { id: "sep-min", label: "", separator: true },
-                        {
-                          id: "minimal",
-                          label: t("macros.params.scriptTemplateMinimal"),
-                          icon: <FileCode2 size={14} />,
-                          onSelect: () => {
-                            onChange({
-                              ...action,
-                              source: t("macros.action.minimalScriptSource"),
-                            });
-                          },
-                        },
-                      ] satisfies DropdownEntry[]
-                    }
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        ) : null}
-      </section>
-
-      {defs.length > 0 ? (
-        <section className="caster-scriptrun-section">
-          <button
-            type="button"
-            className="caster-scriptrun-section-head"
-            onClick={() => setParamsOpen((v) => !v)}
-          >
-            {t("macros.params.scriptSectionParams")} {paramsOpen ? "▾" : "▸"}
-          </button>
-          {paramsOpen ? (
-            <div className="caster-scriptrun-section-body">
-              <ScriptParamsFields
-                defs={defs}
-                values={params}
-                disabled={disabled}
-                compact={false}
-                onChange={(name, value) =>
-                  onChange({
-                    ...action,
-                    params: { ...params, [name]: value },
-                  })
-                }
-              />
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      <section className="caster-scriptrun-section">
-        <button
-          type="button"
-          className="caster-scriptrun-section-head"
-          onClick={() => setExecOpen((v) => !v)}
-        >
-          {t("macros.params.scriptSectionExec")} {execOpen ? "▾" : "▸"}
-        </button>
-        {execOpen ? (
-          <div className="caster-scriptrun-section-body props-grid">
-            <label className="caster-field">
-              <span>{t("macros.params.httpTimeout")}</span>
-              <WheelNumberInput
-                min={0}
-                disabled={disabled}
-                value={action.timeoutMs ?? 10000}
-                onValueChange={(n) =>
-                  onChange({ ...action, timeoutMs: n })
-                }
-              />
-            </label>
-            <label className="caster-field">
-              <span>{t("macros.params.scriptResultVar")}</span>
-              <Tooltip content={t("macros.params.scriptResultVarTip")}>
-                <input
-                  type="text"
-                  disabled={disabled}
-                  placeholder={t("macros.params.scriptResultPlaceholder")}
-                  value={action.resultVar ?? ""}
-                  onChange={(e) =>
-                    onChange({
-                      ...action,
-                      resultVar:
-                        e.target.value.trim() === "" ? null : e.target.value,
-                    })
-                  }
-                />
-              </Tooltip>
-            </label>
-          </div>
-        ) : null}
-      </section>
     </div>
   );
 }

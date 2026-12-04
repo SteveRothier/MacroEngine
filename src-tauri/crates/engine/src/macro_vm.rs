@@ -484,109 +484,6 @@ impl MacroVm {
                     env.set(dest_var.clone(), extracted);
                     trace.push(format!("json.path:{id}:{path}"));
                 }
-                ActionNode::ScriptRun {
-                    id,
-                    source,
-                    script_id,
-                    timeout_ms,
-                    params,
-                    result_var,
-                } => {
-                    let (src, mut opts) =
-                        if let Some(sid) = script_id.as_ref().filter(|s| !s.is_empty()) {
-                            let doc = crate::script_library::load_script_doc(sid)?;
-                            for (k, v) in &doc.param_values {
-                                if !params.contains_key(k) {
-                                    env.set(k.clone(), v.clone());
-                                }
-                            }
-                            (
-                                doc.source.clone(),
-                                {
-                                    let config_dir = crate::script_library::config_dir_default();
-                                    crate::script_runtime::ScriptOptions {
-                                        allow_network: doc.allow_network,
-                                        allow_clipboard: doc.allow_clipboard,
-                                        allow_fs: doc.allow_fs,
-                                        allow_macro_control: doc.allow_macro_control,
-                                        allow_input: doc.allow_input,
-                                        allow_process: doc.allow_process,
-                                        language: doc.language,
-                                        config_dir,
-                                        injector: Some(Arc::clone(&self.injector)),
-                                        run_macro: None,
-                                        call_depth: 0,
-                                        nest_depth: None,
-                                        include_stack: None,
-                                        dry_run: false,
-                                        step_gate: None,
-                                        process_filter: doc.effective_process_filter(
-                                            process_filter.cloned(),
-                                        ),
-                                    }
-                                },
-                            )
-                        } else {
-                            (
-                                source.clone(),
-                                {
-                                    let config_dir = crate::script_library::config_dir_default();
-                                    crate::script_runtime::ScriptOptions {
-                                        allow_network: true,
-                                        allow_clipboard: false,
-                                        allow_fs: false,
-                                        allow_macro_control: false,
-                                        allow_input: false,
-                                        allow_process: false,
-                                        language: crate::script_library::ScriptLanguage::Javascript,
-                                        config_dir,
-                                        injector: Some(Arc::clone(&self.injector)),
-                                        run_macro: None,
-                                        call_depth: 0,
-                                        nest_depth: None,
-                                        include_stack: None,
-                                        dry_run: false,
-                                        step_gate: None,
-                                        process_filter: process_filter.cloned(),
-                                    }
-                                },
-                            )
-                        };
-                    for (k, v) in params {
-                        env.set(k.clone(), v.clone());
-                    }
-                    for def in crate::script_params::parse_param_defs(&src) {
-                        if env.get(&def.name).is_none() {
-                            if let Some(d) = def.default {
-                                env.set(def.name, d);
-                            }
-                        }
-                    }
-                    if opts.allow_macro_control {
-                        let injector = Arc::clone(&self.injector);
-                        let cancel_c = cancel.clone();
-                        let pause_c = pause.clone();
-                        let bus_ptr = bus as *const EventBus as usize;
-                        opts.run_macro = Some(Arc::new(move |macro_id: &str| {
-                            let bus = unsafe { &*(bus_ptr as *const EventBus) };
-                            nest_run_macro(macro_id, &injector, &cancel_c, &pause_c, bus)
-                        }));
-                    }
-                    let returned = crate::script_runtime::run_script_with_options(
-                        &src,
-                        *timeout_ms,
-                        env,
-                        bus,
-                        cancel,
-                        &opts,
-                    )?;
-                    if let Some(name) = result_var.as_ref().filter(|s| !s.is_empty()) {
-                        if let Some(v) = returned {
-                            env.set(name.clone(), v);
-                        }
-                    }
-                    trace.push(format!("script.run:{id}"));
-                }
                 ActionNode::MacroRun { id, macro_id } => {
                     let mid = env.interpolate(macro_id);
                     if mid.trim().is_empty() {
@@ -780,7 +677,7 @@ pub(crate) fn nest_run_macro(
             "caster.runMacro: profondeur max (3) atteinte".into(),
         ));
     }
-    let dir = crate::script_library::config_dir_default();
+    let dir = crate::macro_library::config_dir_default();
     let doc = crate::macro_library::load_macro(&dir, macro_id)
         .map_err(|e| ActionError::Message(format!("runMacro: {e}")))?;
     DEPTH.with(|d| d.set(depth + 1));
@@ -826,10 +723,6 @@ fn action_kind_label(action: &ActionNode) -> String {
         ActionNode::JsonPath { path, dest_var, .. } => {
             format!("json.path {path} → {dest_var}")
         }
-        ActionNode::ScriptRun { script_id, .. } => match script_id {
-            Some(id) if !id.is_empty() => format!("script.run @{id}"),
-            _ => "script.run".into(),
-        },
         ActionNode::MacroRun { macro_id, .. } => format!("macro.run {macro_id}"),
         ActionNode::ClickerStart { preset_id, .. } => {
             format!("clicker.start {preset_id}")

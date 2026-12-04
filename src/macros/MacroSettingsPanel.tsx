@@ -289,6 +289,7 @@ export function MacroSettingsPanel({
       >
         <div className="caster-macro-settings-process">
           <ProcessFilterPanel
+            key="process-filter-text-modes"
             embedded
             filter={processFilter}
             mode={processFilterMode}
@@ -312,13 +313,13 @@ export function MacroSettingsPanel({
           <label className="caster-macro-settings-perm-row">
             <span className="caster-macro-settings-perm-text">
               <span className="caster-macro-settings-perm-label">
-                {t("scripts.permissions.network")}
+                {t("macros.permissions.network")}
               </span>
             </span>
             <Switch
               checked={!!doc.allowNetwork}
               disabled={locked}
-              aria-label={t("scripts.permissions.network")}
+              aria-label={t("macros.permissions.network")}
               onChange={(checked) =>
                 onChange({
                   ...doc,
@@ -331,13 +332,13 @@ export function MacroSettingsPanel({
           <label className="caster-macro-settings-perm-row">
             <span className="caster-macro-settings-perm-text">
               <span className="caster-macro-settings-perm-label">
-                {t("scripts.permissions.process")}
+                {t("macros.permissions.process")}
               </span>
             </span>
             <Switch
               checked={!!doc.allowProcess}
               disabled={locked}
-              aria-label={t("scripts.permissions.process")}
+              aria-label={t("macros.permissions.process")}
               onChange={(checked) =>
                 onChange({
                   ...doc,

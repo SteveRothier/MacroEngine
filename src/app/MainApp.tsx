@@ -11,13 +11,11 @@ import {
   mergeAppearancePrefs,
   mergeAutomationPrefs,
   mergeConfirmationsPrefs,
-  mergeScriptsPrefs,
   mergeShellPrefs,
   type AccueilPrefs,
   type AppearancePrefs,
   type AutomationPrefs,
   type ConfirmationsPrefs,
-  type ScriptsPrefs,
   type ShellPrefs,
 } from "../settings/settingsTypes";
 import {
@@ -41,7 +39,6 @@ import {
   ConfirmHost,
   confirmAction,
   PromptHost,
-  ScriptLanguageHost,
 } from "../ui";
 import { applyTheme, normalizeTheme, readStoredTheme, type ThemeMode } from "../theme";
 import { LocaleProvider, useT } from "../i18n";
@@ -51,7 +48,6 @@ import type { AppSettings } from "../clicker/clickerTypes";
 import {
   loadClickerStudio,
   loadMacroEditor,
-  loadScriptEditor,
   loadSettingsView,
   prefetchEditor,
 } from "./lazyEditors";
@@ -76,10 +72,6 @@ import {
 const MacroEditorView = lazy(async () => {
   const m = await loadMacroEditor();
   return { default: m.MacroEditorView };
-});
-const ScriptEditorView = lazy(async () => {
-  const m = await loadScriptEditor();
-  return { default: m.ScriptEditorView };
 });
 const ClickerStudio = lazy(async () => {
   const m = await loadClickerStudio();
@@ -185,9 +177,6 @@ function MainAppInner({
   const [shellPrefs, setShellPrefs] = useState<ShellPrefs>(() => mergeShellPrefs());
   const [automationPrefs, setAutomationPrefs] = useState<AutomationPrefs>(() =>
     mergeAutomationPrefs(),
-  );
-  const [scriptsPrefs, setScriptsPrefs] = useState<ScriptsPrefs>(() =>
-    mergeScriptsPrefs(),
   );
   const [accueilPrefs, setAccueilPrefs] = useState<AccueilPrefs>(() =>
     mergeAccueilPrefs(),
@@ -309,7 +298,6 @@ function MainAppInner({
         setShellPrefs(sh);
         onUiLocalePrefChange(sh.uiLocale);
         setAutomationPrefs(mergeAutomationPrefs(s.automation));
-        setScriptsPrefs(mergeScriptsPrefs(s.scripts));
         setAccueilPrefs(mergeAccueilPrefs(s.accueil));
         setAppearancePrefs(mergeAppearancePrefs(s.appearance));
         setConfirmationsPrefs(mergeConfirmationsPrefs(s.confirmations));
@@ -323,12 +311,15 @@ function MainAppInner({
             );
           }
         }
+        // Re-fetch library after settings/IPC are confirmed ready (avoids
+        // empty sidebar when the first home invoke raced the backend boot).
+        bumpRefresh();
       })
       .catch(() => undefined);
     void invoke<HotkeyBindings>("get_hotkey_bindings")
       .then(setHotkeys)
       .catch(() => undefined);
-  }, [onThemeChange]);
+  }, [bumpRefresh, onThemeChange]);
 
   const persistShell = useCallback(async (partial: Partial<AppSettings>) => {
     try {
@@ -402,16 +393,14 @@ function MainAppInner({
   ]);
 
   const rememberLastRun = useCallback(
-    async (kind: "macro" | "clicker" | "script", id: string) => {
+    async (kind: "macro" | "clicker", id: string) => {
       try {
         const current = await invoke<AppSettings>("get_settings");
         const nextShell = mergeShellPrefs({
           ...current.shell,
           ...(kind === "clicker"
             ? { lastClickerId: id }
-            : kind === "macro"
-              ? { lastMacroId: id }
-              : { lastScriptId: id }),
+            : { lastMacroId: id }),
         });
         setShellPrefs(nextShell);
         await invoke("save_app_settings", {
@@ -424,11 +413,14 @@ function MainAppInner({
     [],
   );
 
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+
   const openDoc = useCallback(
     async (kind: DocTabKind, resourceId: string, label?: string) => {
       prefetchEditor(kind);
       const nextId = docTabId(kind, resourceId);
-      const active = activeDocTab(workspace);
+      const active = activeDocTab(workspaceRef.current);
       if (
         active &&
         active.id !== nextId &&
@@ -445,24 +437,15 @@ function MainAppInner({
       }
       setWorkspace((ws) => {
         const next = openDocTab(ws, kind, resourceId, label ?? resourceId);
-        if (kind === "macro" || kind === "clicker" || kind === "script") {
+        if (kind === "macro" || kind === "clicker") {
           pushRecent({ id: resourceId, kind, label: label ?? resourceId });
-          if (kind === "macro" || kind === "clicker") {
-            saveLastStudio({ id: resourceId, kind });
-            void rememberLastRun(kind, resourceId);
-          } else {
-            void rememberLastRun("script", resourceId);
-          }
+          saveLastStudio({ id: resourceId, kind });
+          void rememberLastRun(kind, resourceId);
         }
         return next;
       });
     },
-    [
-      confirmationsPrefs.closeDirtyTab,
-      rememberLastRun,
-      t,
-      workspace,
-    ],
+    [confirmationsPrefs.closeDirtyTab, rememberLastRun, t],
   );
 
   const goSettings = useCallback((section: SettingsSection = "application") => {
@@ -544,10 +527,6 @@ function MainAppInner({
     requestLibraryCreate("clicker");
   }, [requestLibraryCreate]);
 
-  const onCreateScript = useCallback(() => {
-    requestLibraryCreate("script");
-  }, [requestLibraryCreate]);
-
   const onBarContextAction = useCallback(
     async (action: BarContextAction) => {
       switch (action) {
@@ -557,15 +536,12 @@ function MainAppInner({
         case "createClicker":
           await onCreateClicker();
           return;
-        case "createScript":
-          await onCreateScript();
-          return;
         case "closeAll":
           await applyBatchTabClose(closeAllDocTabs);
           return;
       }
     },
-    [applyBatchTabClose, onCreateClicker, onCreateMacro, onCreateScript],
+    [applyBatchTabClose, onCreateClicker, onCreateMacro],
   );
 
   useEffect(() => {
@@ -596,6 +572,15 @@ function MainAppInner({
   const activeLibKey = activeDoc
     ? `${activeDoc.kind}:${activeDoc.resourceId}`
     : null;
+  const libraryRunningSession =
+    running &&
+    status.sessionName?.trim() &&
+    (status.sessionKind === "macro" || status.sessionKind === "clicker")
+      ? {
+          kind: status.sessionKind,
+          name: status.sessionName.trim(),
+        }
+      : null;
 
   const stageInner = (() => {
     const settingsPane = showSettings ? (
@@ -623,7 +608,6 @@ function MainAppInner({
           onUiLocalePrefChange(prefs.uiLocale);
         }}
         onAutomationPrefsChange={setAutomationPrefs}
-        onScriptsPrefsChange={setScriptsPrefs}
         onAccueilPrefsChange={setAccueilPrefs}
         onAppearancePrefsChange={setAppearancePrefs}
         onConfirmationsPrefsChange={setConfirmationsPrefs}
@@ -653,13 +637,6 @@ function MainAppInner({
           >
             {t("shell.newClicker")}
           </button>
-          <button
-            type="button"
-            className="caster-btn"
-            onClick={() => void onCreateScript()}
-          >
-            {t("shell.newScript")}
-          </button>
         </div>
       </div>
     ) : null;
@@ -685,32 +662,11 @@ function MainAppInner({
               onOpenMacro={(id, label) => void openDoc("macro", id, label ?? id)}
               engineState={status.state}
               onStatus={setStatus}
-              onOpenScript={(id, label) =>
-                void openDoc("script", id, label ?? id)
-              }
               onOpenProcessSettings={() => goSettings("security")}
               onOpenJournal={() => {
                 setJournalOpen(true);
                 void persistShell({ journalOpen: true });
               }}
-            />
-          );
-        }
-        if (tab.kind === "script") {
-          return (
-            <ScriptEditorView
-              key={tab.id}
-              active={isVisible}
-              scriptId={tab.resourceId}
-              onDirtyChange={onActiveDocDirtyChange}
-              onLabelChange={(name) => {
-                setWorkspace((ws) => setTabLabel(ws, tab.id, name));
-              }}
-              onOpenSettings={() =>
-                setWorkspace((ws) => openSettings(ws, "application"))
-              }
-              onOpenMacro={(id, label) => void openDoc("macro", id, label ?? id)}
-              scriptsPrefs={scriptsPrefs}
             />
           );
         }
@@ -806,9 +762,7 @@ function MainAppInner({
                 ? "macro"
                 : activeDoc?.kind === "clicker"
                   ? "clicker"
-                  : activeDoc?.kind === "script"
-                    ? "script"
-                    : undefined
+                  : undefined
             }
             highlightNeedle={
               activeDoc?.kind === "macro"
@@ -828,6 +782,7 @@ function MainAppInner({
         library={
           <WorkspaceLibrary
             activeKey={activeLibKey}
+            runningSession={libraryRunningSession}
             refreshKey={refreshKey}
             dirtyMacroId={
               workspace.tabs.find((t) => t.kind === "macro" && t.dirty)
@@ -837,13 +792,11 @@ function MainAppInner({
               workspace.tabs.find((t) => t.kind === "clicker" && t.dirty)
                 ?.resourceId ?? null
             }
-            dirtyScriptId={
-              workspace.tabs.find((t) => t.kind === "script" && t.dirty)
-                ?.resourceId ?? null
-            }
             recentListMax={shellPrefs.recentListMax}
             confirmTrash={accueilPrefs.confirmTrash}
             confirmDeleteFolder={accueilPrefs.confirmDeleteFolder}
+            confirmLaunchFromHome={automationPrefs.confirmLaunchFromHome}
+            openOnSingleClick={true}
             createRequest={libraryCreateRequest}
             onOpen={(row) => void openDoc(row.kind, row.id, row.name)}
             onRefresh={bumpRefresh}
@@ -857,9 +810,6 @@ function MainAppInner({
                   (t) => t.kind === kind && t.resourceId === id,
                 );
                 if (!tab) return ws;
-                if (kind === "script") {
-                  return setTabLabel(ws, tab.id, newName);
-                }
                 return renameDocTab(ws, tab.id, newName, newName);
               });
             }}
@@ -884,7 +834,6 @@ function MainAppInner({
       </AppShell>
       <ConfirmHost />
       <PromptHost />
-      <ScriptLanguageHost />
     </>
   );
 }

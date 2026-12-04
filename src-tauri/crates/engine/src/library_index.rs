@@ -10,7 +10,6 @@ use thiserror::Error;
 
 use crate::clicker_presets::{delete_preset, list_presets, presets_dir, PresetError};
 use crate::macro_library::{delete_macro, list_macros, macros_dir, MacroLibraryError};
-use crate::script_library::{delete_script, list_scripts, script_path, ScriptLibraryError};
 
 #[derive(Debug, Error)]
 pub enum LibraryIndexError {
@@ -22,8 +21,6 @@ pub enum LibraryIndexError {
     Macro(#[from] MacroLibraryError),
     #[error("preset: {0}")]
     Preset(#[from] PresetError),
-    #[error("script: {0}")]
-    Script(#[from] ScriptLibraryError),
     #[error("{0}")]
     Other(String),
 }
@@ -33,7 +30,6 @@ pub enum LibraryIndexError {
 pub enum LibraryKind {
     Macro,
     Clicker,
-    Script,
 }
 
 impl LibraryKind {
@@ -41,7 +37,6 @@ impl LibraryKind {
         match self {
             Self::Macro => "macro",
             Self::Clicker => "clicker",
-            Self::Script => "script",
         }
     }
 
@@ -49,7 +44,6 @@ impl LibraryKind {
         match s {
             "macro" => Ok(Self::Macro),
             "clicker" => Ok(Self::Clicker),
-            "script" => Ok(Self::Script),
             _ => Err(LibraryIndexError::Other(format!("unknown library kind: {s}"))),
         }
     }
@@ -116,7 +110,6 @@ impl Default for LibraryIndex {
             entries: HashMap::from([
                 ("macro".into(), HashMap::new()),
                 ("clicker".into(), HashMap::new()),
-                ("script".into(), HashMap::new()),
             ]),
         }
     }
@@ -159,7 +152,7 @@ pub fn load_index(config_dir: &Path) -> Result<LibraryIndex, LibraryIndexError> 
     let raw = fs::read_to_string(&path)?;
     let value: serde_json::Value = serde_json::from_str(&raw)?;
     let (mut idx, mut dirty, legacy_trash) = index_from_value(value)?;
-    for key in ["macro", "clicker", "script"] {
+    for key in ["macro", "clicker"] {
         idx.entries.entry(key.into()).or_default();
     }
     if migrate_legacy_trash(config_dir, &mut idx, &legacy_trash) {
@@ -191,9 +184,6 @@ fn migrate_legacy_trash(
                 }
                 LibraryKind::Clicker => {
                     let _ = delete_preset(config_dir, id);
-                }
-                LibraryKind::Script => {
-                    let _ = delete_script(config_dir, id);
                 }
             }
             if let Some(entries) = idx.entries.get_mut(kind.as_str()) {
@@ -335,10 +325,6 @@ fn list_disk_ids(config_dir: &Path, kind: LibraryKind) -> Result<Vec<String>, Li
     Ok(match kind {
         LibraryKind::Macro => list_macros(config_dir)?,
         LibraryKind::Clicker => list_presets(config_dir)?,
-        LibraryKind::Script => list_scripts(config_dir)?
-            .into_iter()
-            .map(|s| s.id)
-            .collect(),
     })
 }
 
@@ -346,7 +332,6 @@ fn disk_path(config_dir: &Path, kind: LibraryKind, id: &str) -> PathBuf {
     match kind {
         LibraryKind::Macro => macros_dir(config_dir).join(format!("{id}.json")),
         LibraryKind::Clicker => presets_dir(config_dir).join(format!("{id}.json")),
-        LibraryKind::Script => script_path(config_dir, id),
     }
 }
 
@@ -395,7 +380,7 @@ pub fn assert_not_locked(
 }
 
 fn prune_orphans(index: &mut LibraryIndex, config_dir: &Path) -> Result<(), LibraryIndexError> {
-    for kind in [LibraryKind::Macro, LibraryKind::Clicker, LibraryKind::Script] {
+    for kind in [LibraryKind::Macro, LibraryKind::Clicker] {
         let key = kind_key(kind);
         let disk = list_disk_ids(config_dir, kind)?;
         let disk_set: HashSet<_> = disk.iter().collect();
@@ -411,7 +396,7 @@ pub fn get_library_index(
     kind: LibraryKind,
 ) -> Result<LibraryIndexDto, LibraryIndexError> {
     let index = prepare_library_index(config_dir)?;
-    build_dto(&index, config_dir, kind, None, None, None)
+    build_dto(&index, config_dir, kind, None, None)
 }
 
 /// Load index, prune orphans, persist once — reuse for multi-kind Accueil queries.
@@ -436,7 +421,7 @@ pub fn list_library_items(
     q: ListLibraryQuery,
 ) -> Result<LibraryIndexDto, LibraryIndexError> {
     let index = prepare_library_index(config_dir)?;
-    list_library_items_from_index(&index, config_dir, kind, q, None)
+    list_library_items_from_index(&index, config_dir, kind, q)
 }
 
 pub fn list_library_items_from_index(
@@ -444,7 +429,6 @@ pub fn list_library_items_from_index(
     config_dir: &Path,
     kind: LibraryKind,
     q: ListLibraryQuery,
-    script_names: Option<&HashMap<String, String>>,
 ) -> Result<LibraryIndexDto, LibraryIndexError> {
     build_dto(
         index,
@@ -452,7 +436,6 @@ pub fn list_library_items_from_index(
         kind,
         q.folder_id.as_deref(),
         q.query.as_deref(),
-        script_names,
     )
     .map(|mut dto| {
         if q.favorites_only {
@@ -469,7 +452,6 @@ fn build_dto(
     kind: LibraryKind,
     folder_filter: Option<&str>,
     query: Option<&str>,
-    script_names_hint: Option<&HashMap<String, String>>,
 ) -> Result<LibraryIndexDto, LibraryIndexError> {
     let key = kind_key(kind);
     let mut folders = index.folders.clone();
@@ -482,21 +464,6 @@ fn build_dto(
     let q_lower = query.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
 
     let mut items = Vec::new();
-    let owned_names: HashMap<String, String>;
-    let script_names: &HashMap<String, String> = if kind == LibraryKind::Script {
-        if let Some(hint) = script_names_hint {
-            hint
-        } else {
-            owned_names = list_scripts(config_dir)?
-                .into_iter()
-                .map(|s| (s.id, s.name))
-                .collect();
-            &owned_names
-        }
-    } else {
-        owned_names = HashMap::new();
-        &owned_names
-    };
     for id in list_disk_ids(config_dir, kind)? {
         let meta = entry_meta(index, kind, &id);
         if let Some(fid) = folder_filter {
@@ -504,10 +471,7 @@ fn build_dto(
                 continue;
             }
         }
-        let name = script_names
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| id.clone());
+        let name = id.clone();
         if let Some(ref q) = q_lower {
             if !name.to_lowercase().contains(q) && !id.to_lowercase().contains(q) {
                 continue;
@@ -742,7 +706,7 @@ pub fn delete_library_folder(
         return Err(LibraryIndexError::Other("dossier introuvable".into()));
     }
     index.folders.retain(|f| f.id != id);
-    for key in ["macro", "clicker", "script"] {
+    for key in ["macro", "clicker"] {
         if let Some(entries) = index.entries.get_mut(key) {
             for meta in entries.values_mut() {
                 if meta.folder_id.as_deref() == Some(id.as_str()) {
@@ -805,7 +769,7 @@ pub fn move_library_item(
                     Some(kind)
                 } else {
                     let mut found = None;
-                    for k in [LibraryKind::Macro, LibraryKind::Clicker, LibraryKind::Script] {
+                    for k in [LibraryKind::Macro, LibraryKind::Clicker] {
                         if k == kind {
                             continue;
                         }
@@ -842,7 +806,7 @@ pub fn move_library_item(
     }
 
     let mut siblings: Vec<SiblingRef> = Vec::new();
-    for k in [LibraryKind::Macro, LibraryKind::Clicker, LibraryKind::Script] {
+    for k in [LibraryKind::Macro, LibraryKind::Clicker] {
         for sid in list_disk_ids(config_dir, k)? {
             let meta = entry_meta(&index, k, &sid);
             if meta.folder_id == folder_id {
@@ -1052,7 +1016,7 @@ mod tests {
           "entries": {
             "macro": {"Gone": {"locked": false, "sortOrder": 0, "trashedAt": 1}}
           },
-          "trash": {"macro": ["Gone"], "clicker": [], "script": []}
+          "trash": {"macro": ["Gone"], "clicker": []}
         }"#;
         fs::write(&path, raw).unwrap();
         let idx = load_index(&dir).unwrap();
@@ -1223,46 +1187,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn move_script_into_unified_folder() {
-        use crate::script_library::{save_script, ScriptDoc};
-        let dir = temp_dir();
-        let doc = ScriptDoc {
-            id: "s1".into(),
-            name: "Hello".into(),
-            source: "// test".into(),
-            language: Default::default(),
-            is_module: false,
-            allow_network: false,
-            allow_clipboard: false,
-            allow_fs: false,
-            allow_macro_control: false,
-            allow_input: false,
-            allow_process: false,
-            param_values: Default::default(),
-            process_filter: Default::default(),
-            local_process_filter: Default::default(),
-            trigger: crate::schema::Trigger::Manual,
-        };
-        save_script(&dir, &doc).unwrap();
-        let folder =
-            create_library_folder(&dir, LibraryKind::Macro, "Pack".into(), None).unwrap();
-        move_library_item(
-            &dir,
-            LibraryKind::Script,
-            "s1".into(),
-            Some(folder.id.clone()),
-            None,
-            None,
-        )
-        .unwrap();
-        let dto = get_library_index(&dir, LibraryKind::Script).unwrap();
-        assert_eq!(dto.folders.len(), 1);
-        let item = dto.items.iter().find(|i| i.id == "s1").unwrap();
-        assert_eq!(item.folder_id.as_deref(), Some(folder.id.as_str()));
-        assert_eq!(item.name, "Hello");
-        let _ = fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn migrate_v1_merges_same_name_folders() {

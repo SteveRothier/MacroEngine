@@ -14,6 +14,7 @@ export {
 } from "./ProcessFilterTool";
 export {
   DEFAULT_PROCESS_FILTER,
+  DEFAULT_PROCESS_FILTER_SCOPE,
   displayExeName,
   normalizeExeName,
   processFilterAllows,

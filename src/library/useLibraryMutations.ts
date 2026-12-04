@@ -5,16 +5,11 @@ import type {
   AutomationRow,
 } from "../automations/types";
 import {
-  askScriptLanguage,
   confirmAction,
-  confirmChoice,
 } from "../ui";
 import type { useT } from "../i18n";
 import type { useToast } from "../ui/shell";
 import { DEFAULT_CLICKER } from "../clicker/clickerTypes";
-import { defaultScriptSource } from "../scripts/defaultSources";
-import { newScriptId } from "../scripts/newScriptId";
-import type { ScriptDoc, ScriptLanguage } from "../scripts/types";
 import { computeFolderReorderIds } from "./libFolderOrder";
 import {
   patchFoldersAfterFolderMove,
@@ -24,11 +19,6 @@ import { errMessage, folderNavKey, rowDomKey, stubRow } from "./libTree";
 import type { useUnifiedAutomations } from "../automations/useUnifiedAutomations";
 
 type UnifiedAutomations = ReturnType<typeof useUnifiedAutomations>;
-
-export type ScriptCreateOpts = {
-  language: ScriptLanguage;
-  isModule: boolean;
-};
 
 export type LibraryMutationsDeps = {
   t: ReturnType<typeof useT>;
@@ -44,6 +34,7 @@ export type LibraryMutationsDeps = {
   onItemDeleted?: (kind: AutomationRow["kind"], id: string) => void;
   confirmTrash: boolean;
   confirmDeleteFolder: boolean;
+  confirmLaunchFromHome?: boolean;
   captureSnapshot: UnifiedAutomations["captureSnapshot"];
   applyLocalMove: UnifiedAutomations["applyLocalMove"];
   replaceAutomationsSnapshot: UnifiedAutomations["replaceAutomationsSnapshot"];
@@ -60,6 +51,7 @@ export function useLibraryMutations({
   onItemDeleted,
   confirmTrash,
   confirmDeleteFolder,
+  confirmLaunchFromHome = false,
   captureSnapshot,
   applyLocalMove,
   replaceAutomationsSnapshot,
@@ -92,7 +84,6 @@ export function useLibraryMutations({
     kind: AutomationRow["kind"],
     name: string,
     folderId: string | null,
-    scriptOpts?: ScriptCreateOpts,
   ): Promise<string | null> {
     const trimmed = name.trim();
     if (!trimmed) return null;
@@ -143,65 +134,12 @@ export function useLibraryMutations({
         onOpen(row);
         return rowDomKey(row);
       }
-      if (!scriptOpts) {
-        toast.error(t("automations.toast.moveFail"));
-        return null;
-      }
-      const id = newScriptId();
-      const doc: ScriptDoc = {
-        id,
-        name: trimmed,
-        source: defaultScriptSource(scriptOpts.language, scriptOpts.isModule),
-        language: scriptOpts.language,
-        isModule: scriptOpts.isModule,
-        allowNetwork: false,
-        allowClipboard: false,
-        allowFs: false,
-        allowMacroControl: false,
-        allowInput: false,
-        allowProcess: false,
-        paramValues: {},
-      };
-      await invoke("save_script_cmd", { doc });
-      if (folderId) {
-        await invoke("move_library_item_cmd", {
-          kind: "script",
-          id,
-          folderId,
-          beforeId: null,
-        });
-      }
-      bump();
-      toast.success(t("shell.scriptCreated"));
-      const row = stubRow("script", id, trimmed, folder);
-      onOpen(row);
-      return rowDomKey(row);
+      toast.error(t("automations.toast.moveFail"));
+      return null;
     } catch (e) {
       toast.error(errMessage(e, t("automations.toast.moveFail")));
       return null;
     }
-  }
-
-  /** Ask script type + language; null if cancelled. */
-  async function promptScriptCreateOpts(): Promise<ScriptCreateOpts | null> {
-    const outcome = await confirmChoice({
-      title: t("scripts.create.title"),
-      message: t("scripts.create.message"),
-      confirmLabel: t("scripts.create.runnable"),
-      discardLabel: t("scripts.create.module"),
-      cancelLabel: t("common.cancel"),
-    });
-    if (outcome === "cancel") return null;
-    const isModule = outcome === "discard";
-    const language = await askScriptLanguage({
-      title: t("scripts.create.languageTitle"),
-      message: t("scripts.create.languageMessage"),
-      javascriptLabel: t("scripts.language.javascript"),
-      typescriptLabel: t("scripts.language.typescript"),
-      cancelLabel: t("common.cancel"),
-    });
-    if (!language) return null;
-    return { language, isModule };
   }
 
   function startFolderRename(folder: AutomationFolderOption) {
@@ -276,21 +214,13 @@ export function useLibraryMutations({
         });
         onItemRenamed?.(row.kind, row.id, doc.name);
         toast.success(t("automations.toast.renamed", { name: doc.name }));
-      } else if (row.kind === "clicker") {
+      } else {
         const preset = await invoke<{ name: string }>("rename_clicker_preset", {
           from: row.id,
           to,
         });
         onItemRenamed?.(row.kind, row.id, preset.name);
         toast.success(t("automations.toast.renamed", { name: preset.name }));
-      } else {
-        const src = await invoke<{ id: string; name: string; source: string }>(
-          "load_script_cmd",
-          { id: row.id },
-        );
-        await invoke("save_script_cmd", { doc: { ...src, name: to } });
-        onItemRenamed?.(row.kind, row.id, to);
-        toast.success(t("automations.toast.renamed", { name: to }));
       }
       bump();
     } catch (e) {
@@ -313,7 +243,7 @@ export function useLibraryMutations({
           t("automations.toast.duplicatedOne", { name: copy.name }),
         );
         onOpen({ ...row, id: copy.name, name: copy.name });
-      } else if (row.kind === "clicker") {
+      } else {
         const copy = await invoke<{ name: string }>(
           "duplicate_clicker_preset",
           { name: row.id },
@@ -323,24 +253,6 @@ export function useLibraryMutations({
           t("automations.toast.duplicatedOne", { name: copy.name }),
         );
         onOpen({ ...row, id: copy.name, name: copy.name });
-      } else {
-        const src = await invoke<{
-          id: string;
-          name: string;
-          source: string;
-          language?: string;
-        }>("load_script_cmd", { id: row.id });
-        const copy = {
-          ...src,
-          id: newScriptId(),
-          name: `${src.name} copy`,
-        };
-        await invoke("save_script_cmd", { doc: copy });
-        bump();
-        toast.success(
-          t("automations.toast.duplicatedOne", { name: copy.name }),
-        );
-        onOpen({ ...row, id: copy.id, name: copy.name });
       }
     } catch (e) {
       toast.error(errMessage(e, t("automations.toast.moveFail")));
@@ -357,6 +269,19 @@ export function useLibraryMutations({
       bump();
     } catch (e) {
       toast.error(errMessage(e, t("automations.toast.favoriteFail")));
+    }
+  }
+
+  async function setItemIcon(row: AutomationRow, icon: string | null) {
+    try {
+      await invoke("set_library_item_icon_cmd", {
+        kind: row.kind,
+        id: row.id,
+        icon,
+      });
+      bump();
+    } catch (e) {
+      toast.error(errMessage(e, t("automations.toast.moveFail")));
     }
   }
 
@@ -390,10 +315,8 @@ export function useLibraryMutations({
     try {
       if (row.kind === "macro") {
         await invoke("delete_saved_macro", { name: row.id });
-      } else if (row.kind === "clicker") {
-        await invoke("delete_clicker_preset", { name: row.id });
       } else {
-        await invoke("delete_script_cmd", { id: row.id });
+        await invoke("delete_clicker_preset", { name: row.id });
       }
       toast.success(t("automations.toast.deleted"));
       onItemDeleted?.(row.kind, row.id);
@@ -432,10 +355,8 @@ export function useLibraryMutations({
       try {
         if (row.kind === "macro") {
           await invoke("delete_saved_macro", { name: row.id });
-        } else if (row.kind === "clicker") {
-          await invoke("delete_clicker_preset", { name: row.id });
         } else {
-          await invoke("delete_script_cmd", { id: row.id });
+          await invoke("delete_clicker_preset", { name: row.id });
         }
         onItemDeleted?.(row.kind, row.id);
       } catch (e) {
@@ -527,31 +448,23 @@ export function useLibraryMutations({
   }
 
   async function launchRow(row: AutomationRow) {
+    if (confirmLaunchFromHome) {
+      const ok = await confirmAction({
+        title: t("automations.confirm.launchTitle"),
+        message: t("automations.confirm.launchMessage", { name: row.name }),
+        confirmLabel: t("automations.confirm.launchConfirm"),
+      });
+      if (!ok) return;
+    }
     try {
       if (row.kind === "macro") {
         await invoke("launch_saved_macro", { name: row.id });
-      } else if (row.kind === "clicker") {
-        await invoke("launch_clicker_preset", { name: row.id });
       } else {
-        if (row.isModule) {
-          toast.error(t("automations.toast.scriptModuleBlocked"));
-          return;
-        }
-        await invoke("run_script_session_cmd", { id: row.id });
-        toast.success(
-          t("automations.toast.scriptLaunched", { name: row.name }),
-        );
+        await invoke("launch_clicker_preset", { name: row.id });
       }
       onRefresh?.();
     } catch (e) {
-      toast.error(
-        errMessage(
-          e,
-          row.kind === "script"
-            ? t("automations.toast.scriptLaunchFail")
-            : t("automations.toast.moveFail"),
-        ),
-      );
+      toast.error(errMessage(e, t("automations.toast.moveFail")));
     }
   }
 
@@ -590,7 +503,6 @@ export function useLibraryMutations({
   return {
     commitCreateFolder,
     commitCreateItem,
-    promptScriptCreateOpts,
     startFolderRename,
     applyFolderRename,
     renameFolder,
@@ -600,6 +512,7 @@ export function useLibraryMutations({
     renameRow,
     duplicateRow,
     toggleFavorite,
+    setItemIcon,
     setLocked,
     deleteRow,
     deleteRows,

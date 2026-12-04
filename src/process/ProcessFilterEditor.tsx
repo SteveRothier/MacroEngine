@@ -12,14 +12,20 @@ import {
   Check,
   Copy,
   Download,
-  MoreHorizontal,
+  Bookmark,
   RefreshCw,
   Save,
   X,
 } from "lucide-react";
 import { useT } from "../i18n";
 import { promptAction } from "../ui";
-import { pushRecentExe, readRecentExes } from "./recentExes";
+import {
+  lookupIcon,
+  mergeRecentIcons,
+  pushRecentExe,
+  readRecentExes,
+  type RecentExe,
+} from "./recentExes";
 import {
   displayExeName,
   type ProcessFilter,
@@ -336,12 +342,23 @@ export function ProcessFilterPresetsMenu({
         title={t("common.process.presetsAria")}
         onClick={() => setOpen((v) => !v)}
       >
-        <MoreHorizontal size={14} aria-hidden />
+        <Bookmark size={14} aria-hidden />
       </button>
       {panel}
     </div>
   );
 }
+
+type ListBucket = "recent" | "live";
+
+type UnifiedRow = {
+  key: string;
+  name: string;
+  iconDataUrl?: string | null;
+  inFilter: boolean;
+  foreground: boolean;
+  bucket: ListBucket;
+};
 
 export function ProcessFilterEditor({
   filter,
@@ -357,16 +374,29 @@ export function ProcessFilterEditor({
 }: ProcessFilterEditorProps) {
   const t = useT();
   const [query, setQuery] = useState("");
-  const [recent, setRecent] = useState(readRecentExes);
-  const { rows, iconsByName, loading, refresh } = useProcessExePicker(filter.names);
+  const [recent, setRecent] = useState<RecentExe[]>(readRecentExes);
+  const { rows, iconsByName, loading, refresh } = useProcessExePicker(
+    filter.names,
+    { enabled: true },
+  );
+
+  useEffect(() => {
+    setRecent((prev) => {
+      const next = mergeRecentIcons(prev, iconsByName);
+      return next === prev ? prev : next;
+    });
+  }, [iconsByName]);
 
   const commit = (next: ProcessFilter) => {
     onChange(forceEnabled ? withLocalEnabled(next) : next);
   };
 
   const remember = (raw: string) => {
-    setRecent(pushRecentExe(raw));
+    setRecent(pushRecentExe(raw, lookupIcon(iconsByName, raw)));
   };
+
+  const iconFor = (raw: string, cached?: string | null) =>
+    cached || lookupIcon(iconsByName, raw);
 
   const listDisabled = Boolean(disabled || (showEnabledToggle && !filter.enabled));
 
@@ -390,10 +420,47 @@ export function ProcessFilterEditor({
   };
 
   const q = query.trim().toLowerCase();
-  const liveRows = useMemo(() => {
-    if (!q) return rows;
-    return rows.filter((r) => r.name.includes(q));
-  }, [rows, q]);
+
+  const selectedNames = filter.names;
+
+  const unified = useMemo(() => {
+    const liveByName = new Map(rows.map((r) => [r.name, r]));
+    const recentRows: UnifiedRow[] = [];
+    const liveRows: UnifiedRow[] = [];
+    const seen = new Set<string>();
+
+    for (const entry of recent) {
+      if (q && !entry.name.includes(q)) continue;
+      if (liveByName.get(entry.name)?.inFilter) continue;
+      seen.add(entry.name);
+      const live = liveByName.get(entry.name);
+      recentRows.push({
+        key: `recent:${entry.name}`,
+        name: entry.name,
+        iconDataUrl: iconFor(entry.name, entry.iconDataUrl),
+        inFilter: false,
+        foreground: Boolean(live?.foreground),
+        bucket: "recent",
+      });
+    }
+
+    for (const row of rows) {
+      if (q && !row.name.includes(q)) continue;
+      if (seen.has(row.name)) continue;
+      liveRows.push({
+        key: `live:${row.name}`,
+        name: row.name,
+        iconDataUrl: row.iconDataUrl,
+        inFilter: row.inFilter,
+        foreground: row.foreground,
+        bucket: "live",
+      });
+    }
+
+    return { recentRows, liveRows };
+    // iconFor is stable enough via iconsByName; avoid depending on function identity
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, recent, q, iconsByName]);
 
   return (
     <div className="caster-process-filter-editor">
@@ -409,115 +476,92 @@ export function ProcessFilterEditor({
         </label>
       ) : null}
 
-      <div className="caster-process-filter-panel-head-local">
-        <div className="caster-process-filter-editor-mode-row">
-          <div
-            className="caster-segmented"
-            role="group"
-            aria-label={t("common.process.localModeAria")}
-          >
-            {(
-              [
-                ["allow", t("common.process.localModeAllow")],
-                ["deny", t("common.process.localModeDeny")],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={[
-                  "caster-segmented-btn",
-                  filter.mode === value ? "active" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                disabled={listDisabled}
-                onClick={() =>
-                  commit({ ...filter, mode: value as ProcessFilterMode })
-                }
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {showPresetsMenu && onPresetsChange ? (
-            <ProcessFilterPresetsMenu
-              filter={filter}
-              onApply={commit}
-              disabled={disabled}
-              listDisabled={listDisabled}
-              presets={presets}
-              onPresetsChange={onPresetsChange}
-              onCopyToGlobal={onCopyToGlobal}
-              onImportFromGlobal={onImportFromGlobal}
-            />
-          ) : null}
+      <div className="caster-process-filter-editor-chrome">
+        <div
+          className="caster-segmented caster-process-filter-editor-policy-seg"
+          role="group"
+          aria-label={t("common.process.localModeAria")}
+        >
+          {(
+            [
+              ["allow", t("common.process.localModeAllow")],
+              ["deny", t("common.process.localModeDeny")],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={[
+                "caster-segmented-btn",
+                filter.mode === value ? "active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              disabled={listDisabled}
+              onClick={() =>
+                commit({ ...filter, mode: value as ProcessFilterMode })
+              }
+            >
+              {label}
+            </button>
+          ))}
         </div>
+        {showPresetsMenu && onPresetsChange ? (
+          <ProcessFilterPresetsMenu
+            filter={filter}
+            onApply={commit}
+            disabled={disabled}
+            listDisabled={listDisabled}
+            presets={presets}
+            onPresetsChange={onPresetsChange}
+            onCopyToGlobal={onCopyToGlobal}
+            onImportFromGlobal={onImportFromGlobal}
+          />
+        ) : null}
+      </div>
 
-        {filter.names.length === 0 ? (
-          <p className="caster-process-filter-panel-summary">
-            {t("common.process.localEmpty")}
+      <div
+        className={[
+          "caster-process-filter-rail",
+          selectedNames.length === 0 ? "is-empty" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        aria-label={t("common.process.filterList")}
+      >
+        {selectedNames.length === 0 ? (
+          <p className="caster-process-filter-rail-empty">
+            {t("common.process.railEmpty")}
           </p>
         ) : (
-          <ul
-            className="caster-process-filter-panel-chip-list"
-            aria-label={t("common.process.filterList")}
-          >
-            {filter.names.map((name) => (
-              <li key={name}>
-                <ExeIcon dataUrl={iconsByName.get(name)} />
-                <span>{displayExeName(name)}</span>
-                <button
-                  type="button"
-                  className="caster-process-filter-panel-chip-remove"
-                  disabled={listDisabled}
-                  aria-label={t("common.process.localRemove")}
-                  onClick={() => commit(removeProcessName(filter, name))}
-                >
-                  ✕
-                </button>
-              </li>
-            ))}
+          <ul className="caster-process-filter-rail-list">
+            {selectedNames.map((name) => {
+              const label = displayExeName(name);
+              return (
+                <li key={name} className="caster-process-filter-rail-item">
+                  <button
+                    type="button"
+                    className="caster-process-filter-rail-chip"
+                    disabled={listDisabled}
+                    title={label}
+                    aria-label={t("common.process.localRemoveNamed", {
+                      name: label,
+                    })}
+                    onClick={() => commit(removeProcessName(filter, name))}
+                  >
+                    <ExeIcon dataUrl={iconFor(name)} />
+                    <span className="caster-process-filter-rail-chip-x" aria-hidden>
+                      <X size={11} strokeWidth={2.5} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
 
-      <div className="caster-process-filter-panel-live">
-        {recent.length > 0 ? (
-          <div className="caster-process-filter-recent">
-            <span className="caster-process-filter-recent-label">
-              {t("common.process.recent")}
-            </span>
-            <ul className="caster-process-filter-recent-list">
-              {recent.map((name) => {
-                const inFilter = filter.names.some(
-                  (n) => n.toLowerCase() === name,
-                );
-                return (
-                  <li key={name}>
-                    <button
-                      type="button"
-                      className={[
-                        "caster-process-filter-recent-btn",
-                        inFilter ? "is-in-filter" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      disabled={listDisabled || inFilter}
-                      title={t("common.process.recentAdd", {
-                        name: displayExeName(name),
-                      })}
-                      onClick={() => toggleName(name, false)}
-                    >
-                      <ExeIcon dataUrl={iconsByName.get(name)} />
-                      <span>{displayExeName(name)}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : null}
+      <div className="caster-process-filter-picker">
         <div className="caster-process-filter-panel-search-row">
           <input
             type="search"
@@ -544,52 +588,93 @@ export function ProcessFilterEditor({
             <RefreshCw size={14} aria-hidden />
           </button>
         </div>
-        <ul
-          className="caster-process-filter-panel-live-list"
+
+        <div
+          className="caster-process-filter-picker-scroll"
           aria-busy={loading || undefined}
         >
-          {liveRows.length === 0 ? (
-            <li className="caster-process-filter-panel-empty">
+          {unified.recentRows.length === 0 && unified.liveRows.length === 0 ? (
+            <p className="caster-process-filter-panel-empty">
               {loading
                 ? t("common.process.liveLoading")
                 : t("common.process.pickEmpty")}
-            </li>
+            </p>
           ) : (
-            liveRows.map((row) => (
-              <li key={row.name}>
-                <button
-                  type="button"
-                  className={[
-                    "caster-process-filter-panel-live-item",
-                    row.foreground ? "is-foreground" : "",
-                    row.inFilter ? "is-in-filter" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  disabled={listDisabled}
-                  aria-pressed={row.inFilter}
-                  onClick={() => toggleName(row.name, row.inFilter)}
-                >
-                  <ExeIcon dataUrl={row.iconDataUrl} />
-                  <span>
-                    {row.foreground
-                      ? t("common.process.foreground", {
-                          name: displayExeName(row.name),
-                        })
-                      : displayExeName(row.name)}
-                  </span>
-                  {row.inFilter ? (
-                    <Check
-                      className="caster-process-filter-panel-check"
-                      size={14}
-                      aria-hidden
-                    />
-                  ) : null}
-                </button>
-              </li>
-            ))
+            <>
+              {unified.recentRows.length > 0 ? (
+                <section className="caster-process-filter-picker-group">
+                  <h4 className="caster-process-filter-picker-group-title">
+                    {t("common.process.recent")}
+                  </h4>
+                  <ul className="caster-process-filter-panel-live-list">
+                    {unified.recentRows.map((row) => (
+                      <li key={row.key}>
+                        <button
+                          type="button"
+                          className={[
+                            "caster-process-filter-panel-live-item",
+                            row.foreground ? "is-foreground" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          disabled={listDisabled}
+                          aria-pressed={false}
+                          onClick={() => toggleName(row.name, false)}
+                        >
+                          <ExeIcon dataUrl={row.iconDataUrl} />
+                          <span>{displayExeName(row.name)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {unified.liveRows.length > 0 ? (
+                <section className="caster-process-filter-picker-group">
+                  <h4 className="caster-process-filter-picker-group-title">
+                    {t("common.process.running")}
+                  </h4>
+                  <ul className="caster-process-filter-panel-live-list">
+                    {unified.liveRows.map((row) => (
+                      <li key={row.key}>
+                        <button
+                          type="button"
+                          className={[
+                            "caster-process-filter-panel-live-item",
+                            row.foreground ? "is-foreground" : "",
+                            row.inFilter ? "is-in-filter" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          disabled={listDisabled}
+                          aria-pressed={row.inFilter}
+                          onClick={() => toggleName(row.name, row.inFilter)}
+                        >
+                          <ExeIcon dataUrl={row.iconDataUrl} />
+                          <span>
+                            {row.foreground
+                              ? t("common.process.foreground", {
+                                  name: displayExeName(row.name),
+                                })
+                              : displayExeName(row.name)}
+                          </span>
+                          {row.inFilter ? (
+                            <Check
+                              className="caster-process-filter-panel-check"
+                              size={14}
+                              aria-hidden
+                            />
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </>
           )}
-        </ul>
+        </div>
       </div>
     </div>
   );

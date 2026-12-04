@@ -5,29 +5,48 @@ import type { LibScope } from "./libTree";
 
 type Translate = ReturnType<typeof useT>;
 
-export type LibraryEmptyAction = { label: string; onClick: () => void };
+export type LibraryEmptyAction = {
+  label: string;
+  onClick: () => void;
+  /** Subtle secondary link style (default). */
+  tone?: "primary" | "secondary";
+};
 
 export function LibraryEmpty({
   title,
   lead,
   action,
+  actions,
 }: {
   title: string;
   lead: string;
   action?: LibraryEmptyAction;
+  actions?: LibraryEmptyAction[];
 }) {
+  const list =
+    actions && actions.length > 0 ? actions : action ? [action] : [];
   return (
     <div className="caster-lib-empty">
       <p className="caster-lib-empty-title">{title}</p>
       <p className="caster-lib-empty-lead">{lead}</p>
-      {action ? (
-        <button
-          type="button"
-          className="caster-lib-empty-action"
-          onClick={action.onClick}
-        >
-          {action.label}
-        </button>
+      {list.length > 0 ? (
+        <div className="caster-lib-empty-actions">
+          {list.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className={[
+                "caster-lib-empty-action",
+                item.tone === "primary" ? "is-primary" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={item.onClick}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       ) : null}
     </div>
   );
@@ -97,6 +116,9 @@ export function libraryEmptyForBrowse({
   allRowsLength,
   onClearSearch,
   onClearKind,
+  onCreateMacro,
+  onCreateClicker,
+  onImport,
 }: {
   t: Translate;
   query: string;
@@ -104,6 +126,9 @@ export function libraryEmptyForBrowse({
   allRowsLength: number;
   onClearSearch: () => void;
   onClearKind: () => void;
+  onCreateMacro?: () => void;
+  onCreateClicker?: () => void;
+  onImport?: () => void;
 }): ReactNode {
   if (query.trim()) {
     return (
@@ -128,12 +153,7 @@ export function libraryEmptyForBrowse({
             title: t("automations.empty.noKindClickerTitle"),
             lead: t("automations.empty.noKindClickerLead"),
           }
-        : kindFilter === "script"
-          ? {
-              title: t("automations.empty.noKindScriptTitle"),
-              lead: t("automations.empty.noKindScriptLead"),
-            }
-          : null;
+        : null;
   if (kindCopy) {
     return (
       <LibraryEmpty
@@ -147,10 +167,32 @@ export function libraryEmptyForBrowse({
     );
   }
   if (allRowsLength === 0) {
+    const actions: LibraryEmptyAction[] = [];
+    if (onCreateMacro) {
+      actions.push({
+        label: t("automations.empty.newMacro"),
+        onClick: onCreateMacro,
+        tone: "primary",
+      });
+    }
+    if (onCreateClicker) {
+      actions.push({
+        label: t("automations.empty.newClicker"),
+        onClick: onCreateClicker,
+        tone: "primary",
+      });
+    }
+    if (onImport) {
+      actions.push({
+        label: t("automations.empty.importFile"),
+        onClick: onImport,
+      });
+    }
     return (
       <LibraryEmpty
         title={t("automations.empty.noAutomationsTitle")}
         lead={t("automations.empty.noAutomationsLead")}
+        actions={actions}
       />
     );
   }

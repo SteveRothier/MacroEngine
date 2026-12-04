@@ -22,6 +22,9 @@ export type AutomationRowMenuActions = {
   onConvertTo?: (toKind: AutomationRow["kind"]) => void;
   onDelete: () => void;
   onExport?: () => void;
+  /** Persist library icon accent token (null = kind default). */
+  onSetIconAccent?: (accent: string | null) => void;
+  iconAccentOptions?: { id: string; label: string }[];
   icons?: {
     open?: ReactNode;
     launch?: ReactNode;
@@ -35,9 +38,10 @@ export type AutomationRowMenuActions = {
     goToFolder?: ReactNode;
     convert?: ReactNode;
     convertMacro?: ReactNode;
-    convertScript?: ReactNode;
+    convertClicker?: ReactNode;
     export?: ReactNode;
     delete?: ReactNode;
+    iconColor?: ReactNode;
   };
 };
 
@@ -71,21 +75,12 @@ export function buildAutomationRowMenuItems(
       onSelect: actions.onDuplicate,
     });
   }
-  if (row.kind !== "script") {
-    items.push({
-      id: "launch",
-      label: t("automations.menu.row.launch"),
-      icon: actions.icons?.launch,
-      onSelect: actions.onLaunch,
-    });
-  } else if (!row.isModule) {
-    items.push({
-      id: "launch",
-      label: t("automations.menu.row.execute"),
-      icon: actions.icons?.launch,
-      onSelect: actions.onLaunch,
-    });
-  }
+  items.push({
+    id: "launch",
+    label: t("automations.menu.row.launch"),
+    icon: actions.icons?.launch,
+    onSelect: actions.onLaunch,
+  });
 
   items.push({ id: "sep-mid", label: "", separator: true });
 
@@ -97,6 +92,26 @@ export function buildAutomationRowMenuItems(
         : t("automations.menu.row.addFavorite"),
       icon: actions.icons?.favorite,
       onSelect: actions.onToggleFavorite,
+    });
+  }
+  if (actions.onSetIconAccent && actions.iconAccentOptions) {
+    const colorSub: MenuItemDef[] = [
+      {
+        id: "icon-default",
+        label: t("automations.menu.row.iconColorDefault"),
+        onSelect: () => actions.onSetIconAccent?.(null),
+      },
+      ...actions.iconAccentOptions.map((opt) => ({
+        id: `icon-${opt.id}`,
+        label: opt.label,
+        onSelect: () => actions.onSetIconAccent?.(opt.id),
+      })),
+    ];
+    items.push({
+      id: "icon-color",
+      label: t("automations.menu.row.changeIcon"),
+      icon: actions.icons?.iconColor,
+      submenu: colorSub,
     });
   }
   if (actions.onExport) {
@@ -172,11 +187,7 @@ export function buildAutomationRowMenuItems(
 
   if (actions.onConvertTo && !row.locked) {
     const targets =
-      row.kind === "script"
-        ? (["macro"] as const)
-        : row.kind === "macro"
-          ? (["script"] as const)
-          : (["macro", "script"] as const);
+      row.kind === "macro" ? (["clicker"] as const) : (["macro"] as const);
     items.push({
       id: "convert",
       label: t("automations.menu.row.convertTo"),
@@ -187,9 +198,7 @@ export function buildAutomationRowMenuItems(
         icon:
           to === "macro"
             ? actions.icons?.convertMacro
-            : to === "script"
-              ? actions.icons?.convertScript
-              : undefined,
+            : actions.icons?.convertClicker,
         onSelect: () => actions.onConvertTo?.(to),
       })),
     });

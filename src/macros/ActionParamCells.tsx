@@ -40,7 +40,6 @@ type Props = {
   action: MacroAction;
   disabled?: boolean;
   onChange: (action: MacroAction) => void;
-  onOpenScript?: (scriptId: string, label?: string) => void;
   onActivate?: () => void;
 };
 
@@ -161,14 +160,12 @@ function ComplexPopover({
   action,
   disabled,
   onChange,
-  onOpenScript,
   onClose,
   anchor,
 }: {
   action: MacroAction;
   disabled?: boolean;
   onChange: (action: MacroAction) => void;
-  onOpenScript?: (scriptId: string, label?: string) => void;
   onClose: () => void;
   anchor: DOMRect;
 }) {
@@ -233,7 +230,6 @@ function ComplexPopover({
             action={action}
             disabled={disabled}
             onChange={onChange}
-            onOpenScript={onOpenScript}
           />
         )}
       </div>
@@ -246,7 +242,6 @@ export function ActionParamCells({
   action,
   disabled,
   onChange,
-  onOpenScript,
   onActivate,
 }: Props) {
   const t = useT();
@@ -316,7 +311,6 @@ export function ActionParamCells({
                 action={action}
                 disabled={disabled}
                 onChange={onChange}
-                onOpenScript={onOpenScript}
                 anchor={anchor}
                 onClose={() => setPopOpen(false)}
               />
@@ -355,7 +349,6 @@ export function ActionParamCells({
             action={action}
             disabled={disabled}
             onChange={onChange}
-            onOpenScript={onOpenScript}
             anchor={anchor}
             onClose={() => setPopOpen(false)}
           />

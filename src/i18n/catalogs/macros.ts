@@ -61,8 +61,6 @@ export const macros = defineCatalog({
       undoLegacy: "Annuler (Ctrl+Z)",
       redo: "Rétablir",
       redoTitle: "Rétablir (Ctrl+Y)",
-      convertToScript: "→ Script",
-      convertToScriptTitle: "Convertir cette macro en script",
       convertToClicker: "→ Clicker",
       convertToClickerTitle: "Convertir cette macro en preset clicker",
       redoLegacy: "Rétablir (Ctrl+Y)",
@@ -150,6 +148,8 @@ export const macros = defineCatalog({
       label: "Permissions",
       labelCount: "Permissions ({count})",
       tip: "Réseau et processus pour http.request / process.run",
+      network: "Réseau (http.request)",
+      process: "Processus (process.run)",
     },
     menu: {
       addGroup: {
@@ -157,7 +157,6 @@ export const macros = defineCatalog({
         keyboard: "Clavier",
         clipboard: "Presse-papiers",
         flow: "Flux",
-        script: "Script",
         system: "Système",
       },
       add: {
@@ -176,13 +175,11 @@ export const macros = defineCatalog({
         condition: "Condition",
         while: "Tant que",
         var: "Variable",
-        script: "Script",
         macroRun: "Lancer une macro",
         clickerStart: "Lancer un clicker",
         http: "HTTP",
         jsonPath: "JSON path",
         process: "Processus",
-        scriptHint: "JS · script.run",
       },
       ctx: {
         runFrom: "Tester depuis ici",
@@ -319,9 +316,7 @@ export const macros = defineCatalog({
       title: "Bibliothèque",
       subtitle: "Macros",
       dialogFilter: "Macro",
-      scriptSourceLibrary: "Script bibliothèque",
-      scriptSourceChoose: "— Choisir —",
-      scriptSourceInline: "Inline",
+      choose: "— Choisir —",
       openInEditor: "Ouvrir dans l’éditeur",
     },
     action: {
@@ -335,7 +330,6 @@ export const macros = defineCatalog({
         processRun: "Processus",
         httpRequest: "HTTP",
         jsonPath: "JSON path",
-        scriptRun: "Script",
         macroRun: "Macro",
         clickerStart: "Clicker",
         keyTap: "Touche",
@@ -362,7 +356,7 @@ export const macros = defineCatalog({
         logic: "Logique",
         data: "Donnée",
         system: "Système",
-        run: "Script",
+        run: "Lancer",
       },
       desc: {
         wait: "Attendre",
@@ -377,7 +371,7 @@ export const macros = defineCatalog({
         logic: "Contrôle le flux d’exécution selon une condition.",
         data: "Lit ou écrit une variable / le presse-papiers.",
         system: "Lance un processus, une requête ou une automation.",
-        run: "Exécute un script de la bibliothèque.",
+        run: "Lance une autre automation.",
       },
       branch: {
         then: "alors",
@@ -395,10 +389,6 @@ export const macros = defineCatalog({
         whileNode: "Tant que",
         triggerNode: "Déclencheur",
       },
-      defaultScriptSource:
-        "//@param label string world\n// Variables : caster.get / caster.set / caster.return\n// Réseau : caster.fetch({ method, url, headers, body, timeoutMs })\n// Log : caster.log(msg)\n\nconst label = caster.get('label');\ncaster.log('hello ' + label);\ncaster.return(label);\n",
-      minimalScriptSource:
-        "//@param label string world\ncaster.log(caster.get('label'));\n",
     },
     params: {
       panelTitle: "Propriétés",
@@ -520,16 +510,6 @@ export const macros = defineCatalog({
       clickerStartTip: "Quitte la macro et lance le clicker.",
       processCommand: "Commande",
       processArgs: "Args (espace)",
-      scriptSectionSource: "Source",
-      scriptSectionParams: "Paramètres",
-      scriptSectionExec: "Exécution",
-      scriptSourceJs: "Source JavaScript",
-      scriptExamples: "Exemples ▾",
-      scriptTemplateMinimal: "Template minimal",
-      scriptResultVar: "Stocker le résultat dans",
-      scriptResultVarTip:
-        "Le résultat du script sera accessible dans la macro sous ce nom.",
-      scriptResultPlaceholder: "nomDeVariable",
       hotkeyCapturing: "Appuyez sur une touche, Échap pour annuler",
       hotkeySet: "Définir un raccourci",
       hotkeyValue: "Raccourci {label}",
@@ -595,8 +575,6 @@ export const macros = defineCatalog({
       undoLegacy: "Undo (Ctrl+Z)",
       redo: "Redo",
       redoTitle: "Redo (Ctrl+Y)",
-      convertToScript: "→ Script",
-      convertToScriptTitle: "Convert this macro to a script",
       convertToClicker: "→ Clicker",
       convertToClickerTitle: "Convert this macro to a clicker preset",
       redoLegacy: "Redo (Ctrl+Y)",
@@ -684,6 +662,8 @@ export const macros = defineCatalog({
       label: "Permissions",
       labelCount: "Permissions ({count})",
       tip: "Network and process for http.request / process.run",
+      network: "Network (http.request)",
+      process: "Process (process.run)",
     },
     menu: {
       addGroup: {
@@ -691,7 +671,6 @@ export const macros = defineCatalog({
         keyboard: "Keyboard",
         clipboard: "Clipboard",
         flow: "Flow",
-        script: "Script",
         system: "System",
       },
       add: {
@@ -710,13 +689,11 @@ export const macros = defineCatalog({
         condition: "Condition",
         while: "While",
         var: "Variable",
-        script: "Script",
         macroRun: "Run a macro",
         clickerStart: "Start a clicker",
         http: "HTTP",
         jsonPath: "JSON path",
         process: "Process",
-        scriptHint: "JS · script.run",
       },
       ctx: {
         runFrom: "Test from here",
@@ -848,9 +825,7 @@ export const macros = defineCatalog({
       title: "Library",
       subtitle: "Macros",
       dialogFilter: "Macro",
-      scriptSourceLibrary: "Library script",
-      scriptSourceChoose: "— Choose —",
-      scriptSourceInline: "Inline",
+      choose: "— Choose —",
       openInEditor: "Open in editor",
     },
     action: {
@@ -864,7 +839,6 @@ export const macros = defineCatalog({
         processRun: "Process",
         httpRequest: "HTTP",
         jsonPath: "JSON path",
-        scriptRun: "Script",
         macroRun: "Macro",
         clickerStart: "Clicker",
         keyTap: "Key",
@@ -891,7 +865,7 @@ export const macros = defineCatalog({
         logic: "Logic",
         data: "Data",
         system: "System",
-        run: "Script",
+        run: "Run",
       },
       desc: {
         wait: "Wait",
@@ -906,7 +880,7 @@ export const macros = defineCatalog({
         logic: "Controls execution flow based on a condition.",
         data: "Reads or writes a variable / the clipboard.",
         system: "Runs a process, request, or automation.",
-        run: "Runs a library script.",
+        run: "Runs another automation.",
       },
       branch: {
         then: "then",
@@ -924,10 +898,6 @@ export const macros = defineCatalog({
         whileNode: "While",
         triggerNode: "Trigger",
       },
-      defaultScriptSource:
-        "//@param label string world\n// Variables: caster.get / caster.set / caster.return\n// Network: caster.fetch({ method, url, headers, body, timeoutMs })\n// Log: caster.log(msg)\n\nconst label = caster.get('label');\ncaster.log('hello ' + label);\ncaster.return(label);\n",
-      minimalScriptSource:
-        "//@param label string world\ncaster.log(caster.get('label'));\n",
     },
     params: {
       panelTitle: "Properties",
@@ -1048,16 +1018,6 @@ export const macros = defineCatalog({
       clickerStartTip: "Leaves the macro and starts the clicker.",
       processCommand: "Command",
       processArgs: "Args (space-separated)",
-      scriptSectionSource: "Source",
-      scriptSectionParams: "Params",
-      scriptSectionExec: "Execution",
-      scriptSourceJs: "JavaScript source",
-      scriptExamples: "Examples ▾",
-      scriptTemplateMinimal: "Minimal template",
-      scriptResultVar: "Store result in",
-      scriptResultVarTip:
-        "The script result will be available in the macro under this name.",
-      scriptResultPlaceholder: "variableName",
       hotkeyCapturing: "Press a key, Esc to cancel",
       hotkeySet: "Set a hotkey",
       hotkeyValue: "Hotkey {label}",

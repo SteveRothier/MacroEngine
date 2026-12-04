@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { confirmBusy, confirmChoice, askScriptLanguage } from "../ui";
+import { confirmBusy, confirmChoice } from "../ui";
 import type { TFunction } from "../i18n";
 import type { AutomationKind } from "./types";
 
@@ -35,12 +35,10 @@ export function convertTargetsFor(
   kind: AutomationKind,
 ): AutomationKind[] {
   switch (kind) {
-    case "script":
-      return ["macro", "clicker"];
     case "macro":
-      return ["script", "clicker"];
+      return ["clicker"];
     case "clicker":
-      return ["macro", "script"];
+      return ["macro"];
   }
 }
 
@@ -65,8 +63,6 @@ export function commonConvertTargets(
 /** Localize engine convert report tokens / warning sentences. */
 export function localizeConvertToken(token: string, t: TFunction): string {
   switch (token) {
-    case "script.run wrap":
-      return t("automations.convert.tokens.scriptRunWrap");
     case "runMacro wrap":
       return t("automations.convert.tokens.runMacroWrap");
     case "points":
@@ -91,8 +87,6 @@ export function localizeConvertToken(token: string, t: TFunction): string {
       return t("automations.convert.tokens.controlIf");
     case "control.while":
       return t("automations.convert.tokens.controlWhile");
-    case "script.run":
-      return t("automations.convert.tokens.scriptRun");
     case "macro.run":
       return t("automations.convert.tokens.macroRun");
     case "clicker.start":
@@ -101,8 +95,6 @@ export function localizeConvertToken(token: string, t: TFunction): string {
       return t("automations.convert.tokens.orphanDelay");
     case "mixed cursor/fixed clicks":
       return t("automations.convert.tokens.mixedClicks");
-    case "script body":
-      return t("automations.convert.tokens.scriptBody");
     default:
       return token;
   }
@@ -113,22 +105,10 @@ export function localizeConvertWarning(warning: string, t: TFunction): string {
   if (trimmed === "Clicker features beyond fixed clicks+delay are not converted") {
     return t("automations.convert.warnings.clickerLimited");
   }
-  if (trimmed === "Macro wraps the original script via script.run") {
-    return t("automations.convert.warnings.macroWrapsScript");
-  }
-  if (
-    trimmed ===
-    "Script calls caster.runMacro; enable macro control permission"
-  ) {
-    return t("automations.convert.warnings.scriptRunMacroPerm");
-  }
   if (
     trimmed === "Some macro actions were skipped during clicker conversion"
   ) {
     return t("automations.convert.warnings.macroActionsSkipped");
-  }
-  if (trimmed === "Clicker stub: script body cannot be transcribed to clicks") {
-    return t("automations.convert.warnings.scriptClickerStub");
   }
   let m = /^Generated (\d+) click\(s\) at ~(\d+) ms$/.exec(trimmed);
   if (m) {
@@ -243,10 +223,10 @@ const choiceLabels = (t: TFunction) => ({
 });
 
 function preferredMode(
-  fromKind: AutomationKind,
-  toKind: AutomationKind,
+  _fromKind: AutomationKind,
+  _toKind: AutomationKind,
 ): "transpile" | "wrap" {
-  return fromKind === "macro" && toKind === "script" ? "transpile" : "wrap";
+  return "wrap";
 }
 
 async function invokeConvert(
@@ -254,26 +234,12 @@ async function invokeConvert(
   id: string,
   toKind: AutomationKind,
   mode: "transpile" | "wrap",
-  language?: "javascript" | "typescript",
 ): Promise<ConvertResultDto> {
   return invoke<ConvertResultDto>("convert_library_item_cmd", {
     fromKind,
     id,
     toKind,
     mode,
-    language: language ?? "javascript",
-  });
-}
-
-async function askConvertScriptLanguage(
-  t: TFunction,
-): Promise<"javascript" | "typescript" | null> {
-  return askScriptLanguage({
-    title: t("automations.convert.languageTitle"),
-    message: t("automations.convert.languageMessage"),
-    javascriptLabel: t("automations.convert.languageJs"),
-    typescriptLabel: t("automations.convert.languageTs"),
-    cancelLabel: t("common.cancel"),
   });
 }
 
@@ -287,13 +253,6 @@ export async function convertOneSilent(opts: {
   try {
     return await invokeConvert(opts.fromKind, opts.id, opts.toKind, mode);
   } catch (e) {
-    if (
-      mode === "transpile" &&
-      opts.fromKind === "macro" &&
-      opts.toKind === "script"
-    ) {
-      return await invokeConvert(opts.fromKind, opts.id, opts.toKind, "wrap");
-    }
     throw e;
   }
 }
@@ -331,54 +290,16 @@ export async function runLibraryConvert(opts: {
   });
   if (openAfter == null) return null;
 
-  let language: "javascript" | "typescript" = "javascript";
-  if (toKind === "script" && (fromKind === "macro" || fromKind === "clicker")) {
-    const lang = await askConvertScriptLanguage(t);
-    if (lang == null) return null;
-    language = lang;
-  }
-
   const hold = confirmBusy({
     title: t("automations.convert.workingTitle"),
     message: t("automations.convert.workingMessage"),
   });
 
   try {
-    const result = await invokeConvert(fromKind, id, toKind, mode, language);
+    const result = await invokeConvert(fromKind, id, toKind, mode);
     hold.release();
     return { result, openAfter };
   } catch (e) {
-    const msg = typeof e === "string" ? e : String(e);
-    if (mode === "transpile" && fromKind === "macro" && toKind === "script") {
-      const wrapOutcome = await hold.replaceChoice({
-        title: t("automations.convert.wrapTitle"),
-        message: t("automations.convert.wrapMessage", {
-          detail: formatTranspileBlockers(msg, t),
-        }),
-        ...choiceLabels(t),
-      });
-      const wrapOpen = openAfterFromOutcome(wrapOutcome);
-      if (wrapOpen == null) return null;
-
-      const hold2 = confirmBusy({
-        title: t("automations.convert.workingTitle"),
-        message: t("automations.convert.workingMessage"),
-      });
-      try {
-        const result = await invokeConvert(
-          fromKind,
-          id,
-          toKind,
-          "wrap",
-          language,
-        );
-        hold2.release();
-        return { result, openAfter: wrapOpen };
-      } catch (err) {
-        hold2.release();
-        throw err;
-      }
-    }
     hold.release();
     throw e;
   }

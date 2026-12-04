@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Eye, Gauge } from "lucide-react";
+import { Eye, Gauge, Settings2 } from "lucide-react";
 import { Switch } from "../../ui";
 import { InspectorSection, Select, useToast } from "../../ui/shell";
 import { WheelNumberInput } from "../../ui/WheelNumberInput";
 import { PixelPickBanner } from "../../ui/PixelPickBanner";
 import { useT } from "../../i18n";
+import { ProcessFilterPanel } from "../../process";
 import { ClickerInfoTip } from "../ClickerInfoTip";
 import type { ClickerEditor } from "../useClickerEditor";
 import {
@@ -15,7 +16,10 @@ import {
   type PixelConditionAction,
 } from "../clickerTypes";
 
-type Props = { editor: ClickerEditor };
+type Props = {
+  editor: ClickerEditor;
+  onOpenProcessSettings?: () => void;
+};
 
 type LimitChoice = "none" | "clicks" | "time" | "both";
 
@@ -71,7 +75,10 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
 }
 
-export function ClickerLimitsSection({ editor: e }: Props) {
+export function ClickerLimitsSection({
+  editor: e,
+  onOpenProcessSettings,
+}: Props) {
   const t = useT();
   const toast = useToast();
   const choice = limitChoice(e);
@@ -718,6 +725,28 @@ export function ClickerLimitsSection({ editor: e }: Props) {
               </div>
             </details>
           </div>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection
+        title={t("clicker.panel.process")}
+        icon={<Settings2 size={14} />}
+      >
+        <div className="caster-macro-settings-process">
+          <ProcessFilterPanel
+            key="clicker-process-filter"
+            embedded
+            filter={e.processFilter}
+            mode={e.presetFilterMode}
+            onModeChange={e.setPresetFilterMode}
+            localFilter={e.localProcessFilter}
+            onLocalFilterChange={e.setLocalProcessFilter}
+            disabled={e.locked}
+            onOpenSettings={onOpenProcessSettings}
+            onGlobalFilterChange={e.setGlobalProcessFilter}
+            presets={e.processFilterPresets}
+            onPresetsChange={e.setProcessFilterPresets}
+          />
         </div>
       </InspectorSection>
     </div>

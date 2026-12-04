@@ -32,14 +32,12 @@ import {
   mergeAppearancePrefs,
   mergeAutomationPrefs,
   mergeConfirmationsPrefs,
-  mergeScriptsPrefs,
   mergeShellPrefs,
   type AccueilPrefs,
   type AccentTheme,
   type AppearancePrefs,
   type AutomationPrefs,
   type ConfirmationsPrefs,
-  type ScriptsPrefs,
   type ShellPrefs,
   type StartupView,
   type UiDensity,
@@ -74,7 +72,6 @@ type Props = {
   onJournalOpenChange: (v: boolean) => void;
   onShellPrefsChange?: (prefs: ShellPrefs) => void;
   onAutomationPrefsChange?: (prefs: AutomationPrefs) => void;
-  onScriptsPrefsChange?: (prefs: ScriptsPrefs) => void;
   onAccueilPrefsChange?: (prefs: AccueilPrefs) => void;
   onAppearancePrefsChange?: (prefs: AppearancePrefs) => void;
   onConfirmationsPrefsChange?: (prefs: ConfirmationsPrefs) => void;
@@ -138,7 +135,6 @@ export function SettingsView({
   onJournalOpenChange,
   onShellPrefsChange,
   onAutomationPrefsChange,
-  onScriptsPrefsChange,
   onAccueilPrefsChange,
   onAppearancePrefsChange,
   onConfirmationsPrefsChange,
@@ -165,7 +161,6 @@ export function SettingsView({
   const [automation, setAutomation] = useState<AutomationPrefs>(() =>
     mergeAutomationPrefs(),
   );
-  const [scripts, setScripts] = useState<ScriptsPrefs>(() => mergeScriptsPrefs());
   const [accueil, setAccueil] = useState<AccueilPrefs>(() => mergeAccueilPrefs());
   const [appearance, setAppearance] = useState<AppearancePrefs>(() =>
     mergeAppearancePrefs(),
@@ -205,9 +200,6 @@ export function SettingsView({
       const au = mergeAutomationPrefs(s.automation);
       setAutomation(au);
       onAutomationPrefsChange?.(au);
-      const sc = mergeScriptsPrefs(s.scripts);
-      setScripts(sc);
-      onScriptsPrefsChange?.(sc);
       const ac = mergeAccueilPrefs(s.accueil);
       setAccueil(ac);
       onAccueilPrefsChange?.(ac);
@@ -227,7 +219,6 @@ export function SettingsView({
     refreshDisplays,
     onShellPrefsChange,
     onAutomationPrefsChange,
-    onScriptsPrefsChange,
     onAccueilPrefsChange,
     onAppearancePrefsChange,
     onConfirmationsPrefsChange,
@@ -265,7 +256,6 @@ export function SettingsView({
       startWithWindows?: boolean;
       shell?: ShellPrefs;
       automation?: AutomationPrefs;
-      scripts?: ScriptsPrefs;
       accueil?: AccueilPrefs;
       appearance?: AppearancePrefs;
       confirmations?: ConfirmationsPrefs;
@@ -291,7 +281,6 @@ export function SettingsView({
         startWithWindows: partial.startWithWindows ?? current.startWithWindows,
         shell: partial.shell,
         automation: partial.automation,
-        scripts: partial.scripts,
         accueil: partial.accueil,
         appearance: partial.appearance,
         confirmations: partial.confirmations,
@@ -312,13 +301,6 @@ export function SettingsView({
     setAutomation(next);
     onAutomationPrefsChange?.(next);
     void persist({ automation: next });
-  };
-
-  const persistScriptsPrefs = (patch: Partial<ScriptsPrefs>) => {
-    const next = mergeScriptsPrefs({ ...scripts, ...patch });
-    setScripts(next);
-    onScriptsPrefsChange?.(next);
-    void persist({ scripts: next });
   };
 
   const persistAccueilPrefs = (patch: Partial<AccueilPrefs>) => {
@@ -866,105 +848,6 @@ export function SettingsView({
                     </div>
                   </div>
                 </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupScripts")}>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.defaultTimeoutMs")}</span>
-                      <p>{t("settings.application.defaultTimeoutMsHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <WheelNumberInput
-                        className="caster-input"
-                        min={0}
-                        step={1000}
-                        value={scripts.defaultTimeoutMs}
-                        aria-label={t("settings.application.defaultTimeoutMs")}
-                        onValueChange={(n) => {
-                          persistScriptsPrefs({
-                            defaultTimeoutMs: Number.isFinite(n)
-                              ? Math.max(0, Math.floor(n))
-                              : 0,
-                          });
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.clearConsoleOnRun")}</span>
-                      <p>{t("settings.application.clearConsoleOnRunHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <SettingsToggle
-                        checked={scripts.clearConsoleOnRun}
-                        ariaLabel={t("settings.application.clearConsoleOnRun")}
-                        onChange={(checked) =>
-                          persistScriptsPrefs({ clearConsoleOnRun: checked })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.showPermBadgesOnHome")}</span>
-                      <p>{t("settings.application.showPermBadgesOnHomeHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <SettingsToggle
-                        checked={scripts.showPermBadgesOnHome}
-                        ariaLabel={t("settings.application.showPermBadgesOnHome")}
-                        onChange={(checked) =>
-                          persistScriptsPrefs({ showPermBadgesOnHome: checked })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.showModulesInAll")}</span>
-                      <p>{t("settings.application.showModulesInAllHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <SettingsToggle
-                        checked={accueil.showModulesInAll}
-                        ariaLabel={t("settings.application.showModulesInAll")}
-                        onChange={(checked) =>
-                          persistAccueilPrefs({ showModulesInAll: checked })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.accueilScriptLanguages")}</span>
-                      <p>{t("settings.application.accueilScriptLanguagesHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control caster-settings-lang-toggles">
-                      {(
-                        [
-                          ["javascript", "accueilScriptLangJs"],
-                          ["typescript", "accueilScriptLangTs"],
-                        ] as const
-                      ).map(([lang, labelKey]) => (
-                        <div key={lang} className="caster-settings-lang-toggle">
-                          <span>{t(`settings.application.${labelKey}`)}</span>
-                          <SettingsToggle
-                            checked={!accueil.hideScriptLanguages.includes(lang)}
-                            ariaLabel={t(`settings.application.${labelKey}`)}
-                            onChange={(checked) => {
-                              const hidden = new Set(accueil.hideScriptLanguages);
-                              if (checked) hidden.delete(lang);
-                              else hidden.add(lang);
-                              persistAccueilPrefs({
-                                hideScriptLanguages: [...hidden],
-                              });
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </SettingsGroup>
                 <SettingsGroup title={t("settings.application.groupAccueil")}>
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
@@ -1011,21 +894,7 @@ export function SettingsView({
                       />
                     </div>
                   </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.showScriptsInAll")}</span>
-                      <p>{t("settings.application.showScriptsInAllHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <SettingsToggle
-                        checked={accueil.showScriptsInAll}
-                        ariaLabel={t("settings.application.showScriptsInAll")}
-                        onChange={(checked) =>
-                          persistAccueilPrefs({ showScriptsInAll: checked })
-                        }
-                      />
-                    </div>
-                  </div>
+
                 </SettingsGroup>
                 <SettingsGroup title={t("settings.application.groupConfirmations")}>
                   <div className="caster-settings-row">

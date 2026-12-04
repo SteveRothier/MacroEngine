@@ -21,6 +21,8 @@
   --caster-bg-wash: #0c0c0e;
   --caster-bg-secondary: #101012;
   --caster-bg-elevated: #141416;
+  /* Colonne bibliothèque — bande distincte du fond (app/canvas) */
+  --caster-bg-library: #141416;
   --caster-bg-canvas: #0c0c0e;
   --caster-bg-input: #141416;
   --caster-bg-interactive: #141416;
@@ -122,7 +124,8 @@
   --caster-bg-wash: #ebe6f2;
   --caster-bg-secondary: #ebeaf0;
   --caster-bg-elevated: #ffffff;
-  --caster-bg-canvas: #ebeaf0;
+  --caster-bg-library: #ffffff;
+  --caster-bg-canvas: #f4f3f7;
   --caster-bg-input: #ffffff;
   --caster-bg-interactive: #ffffff;
   --caster-bg-active: #e8e5f0;

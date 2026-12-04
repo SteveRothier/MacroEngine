@@ -44,19 +44,18 @@ describe("rowLabels", () => {
     expect(metaTooltip({ ...baseRow, folderLabel: "—" }, t)).toBe("F6 · hier");
   });
 
-  it("rowInfoLabel is meta (+ script perms)", () => {
+  it("rowInfoLabel is meta only", () => {
     expect(rowInfoLabel(baseRow, t)).toBe("28 actions");
     expect(
       rowInfoLabel(
         {
           ...baseRow,
-          kind: "script",
+          kind: "macro",
           meta: "TypeScript",
-          permLabels: ["réseau"],
         },
         t,
       ),
-    ).toBe("TypeScript · 1 accès");
+    ).toBe("TypeScript");
     expect(rowInfoLabel({ ...baseRow, meta: undefined }, t)).toBeNull();
   });
 
@@ -95,17 +94,16 @@ describe("rowLabels", () => {
       rowSubtitle(
         {
           ...baseRow,
-          kind: "script",
+          kind: "macro",
           meta: "TypeScript",
           folderLabel: "Outils",
           lastRunLabel: "—",
           triggerLabel: "Manuel",
-          permLabels: ["réseau"],
         },
         t,
         { mode: "narrow", includeFolder: true },
       ),
-    ).toBe("TypeScript · 1 accès · Outils");
+    ).toBe("TypeScript · Outils");
     expect(
       rowSubtitle(
         { ...baseRow, meta: undefined, triggerLabel: "Manuel" },

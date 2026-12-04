@@ -3,7 +3,7 @@ import { useTitleBarSlot } from "../ui/shell/TitleBarContext";
 import type { EngineStatus, HotkeyBindings } from "../macros/types";
 import type { ThemeMode } from "../theme";
 import { useT } from "../i18n";
-import { ClickerMetaBar } from "./ClickerMetaBar";
+import { ClickerMetaBar, ClickerMetaTools } from "./ClickerMetaBar";
 import { ClickerTitleBarTools } from "./ClickerTitleBarTools";
 import { ClickerZonePreview } from "./ClickerZonePreview";
 import { ClickerTargetPreview } from "./ClickerTargetPreview";
@@ -77,10 +77,10 @@ export function ClickerStudio({
     <ClickerTitleBarTools
       editor={editor}
       meta={<ClickerMetaBar editor={editor} />}
+      metaTools={<ClickerMetaTools editor={editor} />}
       onBack={onBack}
       hotkeys={hotkeys}
       onSavedAsNew={onSavedAsNew}
-      onOpenProcessSettings={onOpenProcessSettings}
     />,
     { active },
   );
@@ -120,7 +120,7 @@ export function ClickerStudio({
     <div className="caster-page caster-clicker-studio">
       {titleBarPortal}
       <div className="caster-clicker-center">
-        <div className="caster-settings-pane-inner caster-clicker-settings">
+        <div className="caster-clicker-studio-main">
           <div
             className="caster-segmented caster-segmented--wide caster-clicker-nav"
             role="tablist"
@@ -147,52 +147,56 @@ export function ClickerStudio({
             ))}
           </div>
           <div className={paneClass}>
-            <div
-              id="clicker-panel-entry"
-              className="caster-clicker-tab-panel"
-              role="tabpanel"
-              aria-labelledby="clicker-tab-entry"
-              hidden={tab !== "entry"}
-              inert={tab !== "entry" ? true : undefined}
-            >
-              <ClickerEntrySection editor={editor} />
-            </div>
-            <div
-              id="clicker-panel-target"
-              className="caster-clicker-tab-panel"
-              role="tabpanel"
-              aria-labelledby="clicker-tab-target"
-              hidden={tab !== "target"}
-              inert={tab !== "target" ? true : undefined}
-            >
-              <div className="caster-clicker-zones-split">
-                <ClickerTargetSection editor={editor} />
-                <ClickerTargetPreview editor={editor} />
+            {/* Mount only the active tab — keeps process-icon polling / maps off-screen. */}
+            {tab === "entry" ? (
+              <div
+                id="clicker-panel-entry"
+                className="caster-clicker-tab-panel"
+                role="tabpanel"
+                aria-labelledby="clicker-tab-entry"
+              >
+                <ClickerEntrySection editor={editor} />
               </div>
-            </div>
-            <div
-              id="clicker-panel-zones"
-              className="caster-clicker-tab-panel"
-              role="tabpanel"
-              aria-labelledby="clicker-tab-zones"
-              hidden={tab !== "zones"}
-              inert={tab !== "zones" ? true : undefined}
-            >
-              <div className="caster-clicker-zones-split">
-                <ClickerZonesSection editor={editor} />
-                <ClickerZonePreview editor={editor} />
+            ) : null}
+            {tab === "target" ? (
+              <div
+                id="clicker-panel-target"
+                className="caster-clicker-tab-panel"
+                role="tabpanel"
+                aria-labelledby="clicker-tab-target"
+              >
+                <div className="caster-clicker-zones-split">
+                  <ClickerTargetSection editor={editor} />
+                  <ClickerTargetPreview editor={editor} />
+                </div>
               </div>
-            </div>
-            <div
-              id="clicker-panel-limits"
-              className="caster-clicker-tab-panel"
-              role="tabpanel"
-              aria-labelledby="clicker-tab-limits"
-              hidden={tab !== "limits"}
-              inert={tab !== "limits" ? true : undefined}
-            >
-              <ClickerLimitsSection editor={editor} />
-            </div>
+            ) : null}
+            {tab === "zones" ? (
+              <div
+                id="clicker-panel-zones"
+                className="caster-clicker-tab-panel"
+                role="tabpanel"
+                aria-labelledby="clicker-tab-zones"
+              >
+                <div className="caster-clicker-zones-split">
+                  <ClickerZonesSection editor={editor} />
+                  <ClickerZonePreview editor={editor} />
+                </div>
+              </div>
+            ) : null}
+            {tab === "limits" ? (
+              <div
+                id="clicker-panel-limits"
+                className="caster-clicker-tab-panel"
+                role="tabpanel"
+                aria-labelledby="clicker-tab-limits"
+              >
+                <ClickerLimitsSection
+                  editor={editor}
+                  onOpenProcessSettings={onOpenProcessSettings}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

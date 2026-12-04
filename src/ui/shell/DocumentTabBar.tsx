@@ -10,7 +10,6 @@ import {
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  Code2,
   Copy,
   FolderOpen,
   ListMinus,
@@ -40,7 +39,7 @@ import { CasterLogo } from "./CasterLogo";
 export type DocumentTabItem = {
   id: string;
   label: string;
-  kind: "home" | "macro" | "clicker" | "script";
+  kind: "home" | "macro" | "clicker";
   dirty?: boolean;
   closable?: boolean;
   pinned?: boolean;
@@ -59,7 +58,6 @@ export type TabContextAction =
 export type BarContextAction =
   | "createMacro"
   | "createClicker"
-  | "createScript"
   | "closeAll";
 
 type Props = {
@@ -69,14 +67,13 @@ type Props = {
   onClose?: (id: string) => void;
   onCreateMacro?: () => void;
   onCreateClicker?: () => void;
-  onCreateScript?: () => void;
-  /** Open an existing automation (macro / clicker / script) in a document tab. */
+  /** Open an existing automation (macro / clicker) in a document tab. */
   onOpenExisting?: (
-    kind: "macro" | "clicker" | "script",
+    kind: "macro" | "clicker",
     id: string,
     label?: string,
   ) => void;
-  onPrefetchEditor?: (kind: "macro" | "clicker" | "script" | "settings") => void;
+  onPrefetchEditor?: (kind: "macro" | "clicker" | "settings") => void;
   onTabContextAction?: (tabId: string, action: TabContextAction) => void;
   onBarContextAction?: (action: BarContextAction) => void;
   onTabReorder?: (fromTabId: string, insertBeforeTabId: string | null) => void;
@@ -86,7 +83,6 @@ type Props = {
 function TabKindIcon({ kind }: { kind: DocumentTabItem["kind"] }) {
   if (kind === "home") return <CasterLogo size={14} variant="glyph" />;
   if (kind === "macro") return <Workflow size={14} aria-hidden />;
-  if (kind === "script") return <Code2 size={14} aria-hidden />;
   return <MousePointer2 size={14} aria-hidden />;
 }
 
@@ -139,11 +135,6 @@ function buildHomeContextItems(t: TFunction): ContextMenuItem[] {
       id: "createClicker",
       label: t("shell.newClickerPreset"),
       icon: <MousePointer2 size={MENU_ICON} aria-hidden />,
-    },
-    {
-      id: "createScript",
-      label: t("shell.newScript"),
-      icon: <Code2 size={MENU_ICON} aria-hidden />,
     },
   ];
 }
@@ -209,11 +200,6 @@ export function buildBarContextItems(t: TFunction): ContextMenuItem[] {
       label: t("shell.newClickerPreset"),
       icon: <MousePointer2 size={MENU_ICON} aria-hidden />,
     },
-    {
-      id: "createScript",
-      label: t("shell.newScript"),
-      icon: <Code2 size={MENU_ICON} aria-hidden />,
-    },
     { id: "sep1", label: "", separator: true },
     {
       id: "closeAll",
@@ -227,7 +213,7 @@ function byName(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 }
 
-type OpenableKind = "macro" | "clicker" | "script";
+type OpenableKind = "macro" | "clicker";
 
 type OpenableItem = {
   kind: OpenableKind;
@@ -238,7 +224,6 @@ type OpenableItem = {
 
 function kindIcon(kind: OpenableKind) {
   if (kind === "macro") return <Workflow size={MENU_ICON} aria-hidden />;
-  if (kind === "script") return <Code2 size={MENU_ICON} aria-hidden />;
   return <MousePointer2 size={MENU_ICON} aria-hidden />;
 }
 
@@ -289,7 +274,6 @@ function buildOpenExistingSubmenu(
   const items = [
     ...collectOpenable("macro", indexes.macros),
     ...collectOpenable("clicker", indexes.clickers),
-    ...collectOpenable("script", indexes.scripts),
   ];
 
   const out: ContextMenuItem[] = [
@@ -321,14 +305,13 @@ function buildOpenExistingSubmenu(
   for (const f of [
     ...indexes.macros.folders,
     ...indexes.clickers.folders,
-    ...indexes.scripts.folders,
   ]) {
     if (!folderMap.has(f.id)) folderMap.set(f.id, f.name);
   }
   const knownFolders = new Set(folderMap.keys());
 
   const recentLeaves = recent
-    .filter((r) => r.kind === "macro" || r.kind === "clicker" || r.kind === "script")
+    .filter((r) => r.kind === "macro" || r.kind === "clicker")
     .map((r) => byKey.get(`${r.kind}:${r.id}`))
     .filter((it): it is OpenableItem => !!it)
     .filter((it) => matchesFilter(it.name, filterQuery))
@@ -400,7 +383,6 @@ function buildOpenExistingSubmenu(
 type LibraryIndexes = {
   macros: LibraryIndexDto;
   clickers: LibraryIndexDto;
-  scripts: LibraryIndexDto;
 };
 
 function buildCreateMenuItems(
@@ -420,11 +402,6 @@ function buildCreateMenuItems(
       id: "clicker",
       label: t("shell.clickerPreset"),
       icon: <MousePointer2 size={MENU_ICON} aria-hidden />,
-    },
-    {
-      id: "script",
-      label: t("labels.script"),
-      icon: <Code2 size={MENU_ICON} aria-hidden />,
     },
     {
       id: "openExistingMacro",
@@ -459,7 +436,6 @@ export function DocumentTabBar({
   onClose,
   onCreateMacro,
   onCreateClicker,
-  onCreateScript,
   onOpenExisting,
   onPrefetchEditor,
   onTabContextAction,
@@ -605,7 +581,6 @@ export function DocumentTabBar({
     }
     onPrefetchEditor?.("macro");
     onPrefetchEditor?.("clicker");
-    onPrefetchEditor?.("script");
     const rect = addBtnRef.current?.getBoundingClientRect();
     if (!rect) return;
     setCreateMenu({ x: rect.left, y: rect.bottom + 4 });
@@ -616,21 +591,23 @@ export function DocumentTabBar({
     void Promise.all([
       invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "macro" }),
       invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "clicker" }),
-      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "script" }),
       invoke<QuickAccess>("get_quick_access").catch(() => ({
-        favorites: { clickerPresets: [], macros: [], scripts: [] },
+        favorites: { clickerPresets: [], macros: [] },
         recent: [] as RecentEntry[],
       })),
     ])
-      .then(([macros, clickers, scripts, qa]) => {
-        setLibraryIndexes({ macros, clickers, scripts });
-        setOpenRecent(qa.recent ?? []);
+      .then(([macros, clickers, qa]) => {
+        setLibraryIndexes({ macros, clickers });
+        setOpenRecent(
+          (qa.recent ?? []).filter(
+            (r) => r.kind === "macro" || r.kind === "clicker",
+          ),
+        );
       })
       .catch(() => {
         setLibraryIndexes({
           macros: empty,
           clickers: empty,
-          scripts: empty,
         });
         setOpenRecent([]);
       });
@@ -682,7 +659,6 @@ export function DocumentTabBar({
     if (menu.kind === "home") {
       if (id === "createMacro") onCreateMacro?.();
       if (id === "createClicker") onCreateClicker?.();
-      if (id === "createScript") onCreateScript?.();
       return;
     }
     if (menu.kind === "tab" && menu.tabId && onTabContextAction) {
@@ -695,7 +671,6 @@ export function DocumentTabBar({
       if (
         id === "createMacro" ||
         id === "createClicker" ||
-        id === "createScript" ||
         id === "closeAll"
       ) {
         onBarContextAction(id);
@@ -706,8 +681,7 @@ export function DocumentTabBar({
   const onCreateMenuSelect = (id: string) => {
     if (id === "macro") onCreateMacro?.();
     if (id === "clicker") onCreateClicker?.();
-    if (id === "script") onCreateScript?.();
-    const openMatch = /^open:(macro|clicker|script):(.+)$/.exec(id);
+    const openMatch = /^open:(macro|clicker):(.+)$/.exec(id);
     if (openMatch) {
       const kind = openMatch[1] as OpenableKind;
       const resourceId = openMatch[2];
@@ -716,7 +690,6 @@ export function DocumentTabBar({
         ? [
             ...collectOpenable("macro", libraryIndexes.macros),
             ...collectOpenable("clicker", libraryIndexes.clickers),
-            ...collectOpenable("script", libraryIndexes.scripts),
           ]
         : [];
       const hit = pool.find((it) => it.kind === kind && it.id === resourceId);
@@ -817,7 +790,6 @@ export function DocumentTabBar({
           tab.kind === "home" ? "caster-doc-tab--home" : "",
           tab.kind === "macro" ? "caster-doc-tab--macro" : "",
           tab.kind === "clicker" ? "caster-doc-tab--clicker" : "",
-          tab.kind === "script" ? "caster-doc-tab--script" : "",
           tab.pinned ? "caster-doc-tab--pinned" : "",
           compact ? "caster-doc-tab--compact" : "",
           isDragSource ? "caster-doc-tab--drag-source" : "",
@@ -826,7 +798,7 @@ export function DocumentTabBar({
           .filter(Boolean)
           .join(" ")}
         onMouseEnter={() => {
-          if (tab.kind === "macro" || tab.kind === "clicker" || tab.kind === "script") {
+          if (tab.kind === "macro" || tab.kind === "clicker") {
             onPrefetchEditor?.(tab.kind);
           }
         }}
@@ -933,7 +905,6 @@ export function DocumentTabBar({
                 "caster-doc-tab-ghost",
                 ghost.tab.kind === "macro" ? "caster-doc-tab--macro" : "",
                 ghost.tab.kind === "clicker" ? "caster-doc-tab--clicker" : "",
-                ghost.tab.kind === "script" ? "caster-doc-tab--script" : "",
                 ghost.tab.pinned ? "caster-doc-tab--pinned" : "",
                 ghostCompact ? "caster-doc-tab--compact" : "",
                 ghostActive ? "active" : "",

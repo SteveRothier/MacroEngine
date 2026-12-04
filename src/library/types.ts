@@ -1,4 +1,4 @@
-export type LibraryKind = "macro" | "clicker" | "script";
+export type LibraryKind = "macro" | "clicker";
 
 export type LibraryFolder = {
   id: string;

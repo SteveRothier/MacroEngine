@@ -1,4 +1,4 @@
-export type EngineSessionKind = "clicker" | "macro" | "record" | "script";
+export type EngineSessionKind = "clicker" | "macro" | "record";
 
 export type EngineStatus = {
   state: string;
@@ -245,15 +245,6 @@ export type MacroAction =
       path: string;
       destVar: string;
     }
-  | {
-      id: string;
-      type: "script.run";
-      source?: string;
-      scriptId?: string | null;
-      timeoutMs?: number;
-      params?: Record<string, MacroValue>;
-      resultVar?: string | null;
-    }
   | { id: string; type: "macro.run"; macroId: string }
   | { id: string; type: "clicker.start"; presetId: string }
   | { id: string; type: "key.tap"; key: string; mods?: KeyMods }
@@ -310,7 +301,6 @@ export type HotkeyBindings = {
   macroVk: number;
   pauseVk?: number;
   emergencyVk: number;
-  scriptVk?: number;
 };
 
 export function chordLabel(b: {
@@ -394,11 +384,41 @@ export function emptyMacro(name = "Nouvelle macro"): MacroDocument {
     trigger: { type: "manual" },
     repeatCount: 1,
     actions: [],
+    processFilter: "off",
   };
 }
 
 export function newActionId(): string {
   return `a${Math.random().toString(36).slice(2, 9)}`;
+}
+
+/** Drop legacy `script.run` actions (including nested control branches). */
+export function stripScriptRunActions(actions: MacroAction[]): MacroAction[] {
+  const out: MacroAction[] = [];
+  for (const action of actions) {
+    if ((action as { type: string }).type === "script.run") continue;
+    if (action.type === "control.if") {
+      out.push({
+        ...action,
+        then: stripScriptRunActions(action.then ?? []),
+        else: stripScriptRunActions(action.else ?? []),
+      });
+      continue;
+    }
+    if (action.type === "control.while") {
+      out.push({
+        ...action,
+        body: stripScriptRunActions(action.body ?? []),
+      });
+      continue;
+    }
+    out.push(action);
+  }
+  return out;
+}
+
+export function sanitizeMacroDocument(doc: MacroDocument): MacroDocument {
+  return { ...doc, actions: stripScriptRunActions(doc.actions ?? []) };
 }
 
 const VK_NAMED: Record<number, string> = {

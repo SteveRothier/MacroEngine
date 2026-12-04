@@ -227,7 +227,6 @@ export type AppSettings = {
   shell?: import("../settings/settingsTypes").ShellPrefs;
   automation?: import("../settings/settingsTypes").AutomationPrefs;
   confirmations?: import("../settings/settingsTypes").ConfirmationsPrefs;
-  scripts?: import("../settings/settingsTypes").ScriptsPrefs;
   appearance?: import("../settings/settingsTypes").AppearancePrefs;
   hotkeys: {
     actionVk: number;
@@ -292,7 +291,7 @@ export const DEFAULT_CLICKER: ClickerConfigPayload = {
   stopWhenComplete: false,
   stopZones: [],
   clickZoneOrder: "random",
-  processFilter: "inherit",
+  processFilter: "off",
   localProcessFilter: DEFAULT_PROCESS_FILTER,
 };
 

@@ -5,7 +5,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { Keyboard, Lock } from "lucide-react";
+import { Keyboard } from "lucide-react";
 import { useT } from "../i18n";
 import { triggerHotkeyLabel, type MacroDocument } from "./types";
 
@@ -155,14 +155,6 @@ export function MacroMetaBar({
         {dirty ? (
           <span className="caster-dirty-pill caster-dirty-pill--compact">
             {t("shell.dirty")}
-          </span>
-        ) : null}
-        {locked ? (
-          <span
-            className="caster-macro-meta-chip caster-macro-meta-chip--lock"
-            title={t("macros.toolbar.lockTitle")}
-          >
-            <Lock size={12} aria-hidden />
           </span>
         ) : null}
       </div>

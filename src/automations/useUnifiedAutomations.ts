@@ -7,8 +7,6 @@ import {
 } from "../macros/types";
 import type { LibraryFolder, LibraryIndexDto } from "../library/types";
 import type { QuickAccess, RecentEntry, RecentRunStatus } from "../quickAccess";
-import type { ScriptSummary } from "../scripts/types";
-import { activePermissionLabels } from "../scripts/ScriptPermissionsMenu";
 import { useLocale, useT, type TFunction } from "../i18n";
 import type {
   AutomationFilter,
@@ -129,33 +127,6 @@ function pad2(n: number): string {
   return String(Math.max(0, Math.min(99, Math.floor(n)))).padStart(2, "0");
 }
 
-function scriptTriggerLabel(s: ScriptSummary, t: TFunction): string {
-  const kind = s.triggerType ?? (s.triggerKey ? "hotkey" : "manual");
-  if (kind === "schedule") {
-    return t("automations.trigger.schedule", {
-      hh: pad2(s.scheduleHour ?? 0),
-      mm: pad2(s.scheduleMinute ?? 0),
-    });
-  }
-  if (kind === "foreground_process") {
-    return t("automations.trigger.foreground", {
-      exe: (s.foregroundExe ?? "").trim() || "…",
-    });
-  }
-  if (kind === "window_title") {
-    return t("automations.trigger.windowTitle", {
-      title: (s.windowTitle ?? "").trim() || "…",
-    });
-  }
-  const key = s.triggerKey?.trim();
-  if (!key || key === "0") return t("automations.trigger.script");
-  const n = Number(key);
-  if (!Number.isNaN(n) && n > 0) {
-    return formatKeyChord(vkLabel(n), undefined);
-  }
-  return key;
-}
-
 function macroTriggerLabel(m: MacroSummary, t: TFunction): string {
   const kind = m.triggerType ?? (m.triggerKey ? "hotkey" : "manual");
   if (kind === "schedule") {
@@ -238,7 +209,6 @@ let lastHomeSnapshot: HomeSnapshot | null = null;
 export function useUnifiedAutomations(options: {
   dirtyMacroId?: string | null;
   dirtyClickerId?: string | null;
-  dirtyScriptId?: string | null;
   refreshKey?: number;
   query?: string;
   filter?: AutomationFilter;
@@ -280,79 +250,60 @@ export function useUnifiedAutomations(options: {
   const hasLoadedRef = useRef(lastHomeSnapshot != null);
   const homeLoadGenRef = useRef(0);
   const recentEntriesRef = useRef<RecentEntry[]>([]);
-  const refresh = useCallback(async (opts?: { silent?: boolean; retried?: boolean }) => {
-    const silent = opts?.silent === true || hasLoadedRef.current;
-    if (!silent) setLoading(true);
-    const loadId = ++homeLoadGenRef.current;
-    const HOME_TIMEOUT_MS = 12_000;
-    let timeoutId: number | undefined;
-    try {
-      const home = await Promise.race([
-        invoke<{
-          macros: LibraryIndexDto;
-          clickers: LibraryIndexDto;
-          scriptsLibrary: LibraryIndexDto;
-          macroSummaries: MacroSummary[];
-          clickerSummaries: ClickerSummary[];
-          scripts: ScriptSummary[];
-          quickAccess: QuickAccess;
-          hotkeys: HotkeyBindings;
-        }>("get_automations_home_cmd"),
-        new Promise<never>((_, reject) => {
-          timeoutId = window.setTimeout(
-            () => reject(new Error("home_timeout")),
-            HOME_TIMEOUT_MS,
-          );
-        }),
-      ]);
-      if (loadId !== homeLoadGenRef.current) return;
-      const macroIndex = home.macros;
-      const clickerIndex = home.clickers;
-      const scriptsLibrary = home.scriptsLibrary ?? {
-        folders: [],
-        items: [],
+  const [loadError, setLoadError] = useState(false);
+
+  const applyHomePayload = useCallback(
+    (home: {
+      macros?: LibraryIndexDto | null;
+      clickers?: LibraryIndexDto | null;
+      macroSummaries?: MacroSummary[] | null;
+      clickerSummaries?: ClickerSummary[] | null;
+      quickAccess?: QuickAccess | null;
+      hotkeys?: HotkeyBindings | null;
+    }) => {
+      const macroIndex = home.macros ?? { folders: [], items: [] };
+      const clickerIndex = home.clickers ?? { folders: [], items: [] };
+      const macros = home.macroSummaries ?? [];
+      const clickers = home.clickerSummaries ?? [];
+      const qa = home.quickAccess ?? {
+        favorites: { macros: [], clickerPresets: [] },
+        recent: [],
       };
-      const macros = home.macroSummaries;
-      const clickers = home.clickerSummaries;
-      const scripts = home.scripts ?? [];
-      const qa = home.quickAccess;
-      const hk = home.hotkeys;
+      const hk = home.hotkeys ?? null;
       setHotkeys(hk);
-      const favMacros = qa.favorites.macros ?? [];
-      const favClickers = qa.favorites.clickerPresets ?? [];
-      const favScripts = qa.favorites.scripts ?? [];
-      const nextRecent = qa.recent.map((r) => rowKey(r.kind, r.id));
+      const favMacros = qa.favorites?.macros ?? [];
+      const favClickers = qa.favorites?.clickerPresets ?? [];
+      const recent = (Array.isArray(qa.recent) ? qa.recent : []).filter(
+        (r) => r.kind === "macro" || r.kind === "clicker",
+      );
+      const nextRecent = recent.map((r) => rowKey(r.kind, r.id));
       setRecentOrder(nextRecent);
-      recentEntriesRef.current = qa.recent;
-      const runLabels = lastRunLabelMap(qa.recent, t, locale);
-      const runTooltips = lastRunTooltipMap(qa.recent, t, locale);
-      const runStatuses = lastRunStatusMap(qa.recent);
+      recentEntriesRef.current = recent;
+      const runLabels = lastRunLabelMap(recent, t, locale);
+      const runTooltips = lastRunTooltipMap(recent, t, locale);
+      const runStatuses = lastRunStatusMap(recent);
       const runAt = new Map<string, number>();
-      for (const r of qa.recent) {
+      for (const r of recent) {
         const k = rowKey(r.kind, r.id);
         if (!runAt.has(k) && Number.isFinite(r.at) && r.at > 0) {
           runAt.set(k, r.at);
         }
       }
       const allFolders = [
-        ...macroIndex.folders,
-        ...clickerIndex.folders,
-        ...scriptsLibrary.folders,
+        ...(macroIndex.folders ?? []),
+        ...(clickerIndex.folders ?? []),
       ];
       const nextFolders = toFolderOptions(allFolders);
       setFolders(nextFolders);
 
       const macroMap = new Map(macros.map((m) => [m.name, m]));
       const clickerMap = new Map(clickers.map((c) => [c.name, c]));
-      const scriptLibById = new Map(
-        scriptsLibrary.items.map((it) => [it.id, it]),
-      );
       const empty = t("common.empty");
 
       const next: AutomationRow[] = [];
       const chords = new Map<string, HotkeyChordKey | null>();
 
-      for (const it of macroIndex.items) {
+      for (const it of macroIndex.items ?? []) {
         const enabled = it.enabled !== false;
         const m = macroMap.get(it.id);
         chords.set(
@@ -389,7 +340,7 @@ export function useUnifiedAutomations(options: {
         });
       }
 
-      for (const it of clickerIndex.items) {
+      for (const it of clickerIndex.items ?? []) {
         const enabled = it.enabled !== false;
         const c = clickerMap.get(it.id);
         chords.set(
@@ -425,64 +376,85 @@ export function useUnifiedAutomations(options: {
         });
       }
 
-      for (const s of scripts) {
-        const lib = scriptLibById.get(s.id);
-        const enabled = lib?.enabled !== false;
-        const folderId = lib?.folderId ?? null;
-        const permLabels = activePermissionLabels(s, t);
-        chords.set(
-          `script:${s.id}`,
-          parseTriggerChord(s.triggerKey, undefined),
-        );
-        next.push({
-          id: s.id,
-          name: s.name,
-          kind: "script",
-          triggerLabel: scriptTriggerLabel(s, t),
-          folderLabel: folderName(allFolders, folderId, t),
-          folderId,
-          status: rowEditorStatus(
-            !!lib?.locked,
-            false,
-            runStatuses.get(rowKey("script", s.id)),
-          ),
-          lastRunLabel: runLabels.get(rowKey("script", s.id)) ?? empty,
-          lastRunTooltip: runTooltips.get(rowKey("script", s.id)),
-          lastRunAt: runAt.get(rowKey("script", s.id)),
-          favorite: favScripts.includes(s.id),
-          locked: lib?.locked ?? false,
-          enabled,
-          icon: lib?.icon ?? null,
-          dirty: false,
-          isModule: !!s.isModule,
-          scriptLanguage:
-            s.language === "typescript" ? "typescript" : "javascript",
-          meta: (() => {
-            const parts: string[] = [];
-            if (s.isModule) parts.push(t("scripts.module.label"));
-            parts.push(
-              s.language === "typescript"
-                ? t("scripts.language.typescript")
-                : t("scripts.language.javascript"),
-            );
-            return parts.join(" · ");
-          })(),
-          sortOrder: lib?.sortOrder ?? 0,
-          permLabels,
-        });
-      }
-
       const withConflicts = applyHotkeyConflicts(next, chords, hk);
       setRows(withConflicts);
       hasLoadedRef.current = true;
+      setLoadError(false);
       lastHomeSnapshot = {
         rows: withConflicts,
         recentOrder: nextRecent,
         folders: nextFolders,
         hotkeys: hk,
       };
-    } catch {
+    },
+    [t, locale],
+  );
+
+  const loadHomeFallback = useCallback(async () => {
+    const emptyIndex = {
+      folders: [] as LibraryIndexDto["folders"],
+      items: [] as LibraryIndexDto["items"],
+    };
+    const [
+      macros,
+      clickers,
+      macroSummaries,
+      clickerSummaries,
+      quickAccess,
+      hotkeys,
+    ] = await Promise.all([
+      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "macro" }).catch(
+        () => emptyIndex,
+      ),
+      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "clicker" }).catch(
+        () => emptyIndex,
+      ),
+      invoke<MacroSummary[]>("list_macro_library").catch(() => []),
+      invoke<ClickerSummary[]>("list_clicker_library").catch(() => []),
+      invoke<QuickAccess>("get_quick_access").catch(() => ({
+        favorites: { macros: [], clickerPresets: [] },
+        recent: [],
+      })),
+      invoke<HotkeyBindings>("get_hotkey_bindings").catch(() => null),
+    ]);
+    applyHomePayload({
+      macros,
+      clickers,
+      macroSummaries,
+      clickerSummaries,
+      quickAccess,
+      hotkeys,
+    });
+  }, [applyHomePayload]);
+
+  const refresh = useCallback(async (opts?: { silent?: boolean; retried?: boolean }) => {
+    const silent = opts?.silent === true || hasLoadedRef.current;
+    if (!silent) setLoading(true);
+    const loadId = ++homeLoadGenRef.current;
+    const HOME_TIMEOUT_MS = 12_000;
+    let timeoutId: number | undefined;
+    try {
+      const home = await Promise.race([
+        invoke<{
+          macros: LibraryIndexDto;
+          clickers: LibraryIndexDto;
+          macroSummaries: MacroSummary[];
+          clickerSummaries: ClickerSummary[];
+          quickAccess: QuickAccess;
+          hotkeys: HotkeyBindings;
+        }>("get_automations_home_cmd"),
+        new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(
+            () => reject(new Error("home_timeout")),
+            HOME_TIMEOUT_MS,
+          );
+        }),
+      ]);
       if (loadId !== homeLoadGenRef.current) return;
+      applyHomePayload(home);
+    } catch (err) {
+      if (loadId !== homeLoadGenRef.current) return;
+      console.error("[caster] automations home load failed", err);
       // Keep prior rows / cache — never wipe to EmptyState on timeout/error.
       if (lastHomeSnapshot) {
         setRows(lastHomeSnapshot.rows);
@@ -490,16 +462,23 @@ export function useUnifiedAutomations(options: {
         setFolders(lastHomeSnapshot.folders);
         setHotkeys(lastHomeSnapshot.hotkeys);
         hasLoadedRef.current = true;
-      }
-      if (!hasLoadedRef.current && !opts?.retried) {
-        void refresh({ silent: true, retried: true });
+        setLoadError(false);
+      } else if (!opts?.retried) {
+        try {
+          await loadHomeFallback();
+        } catch (fallbackErr) {
+          console.error("[caster] automations home fallback failed", fallbackErr);
+          setLoadError(true);
+        }
+      } else {
+        setLoadError(true);
       }
     } finally {
       if (timeoutId != null) window.clearTimeout(timeoutId);
       // Always clear loading for the current generation (silent retry included).
       if (loadId === homeLoadGenRef.current) setLoading(false);
     }
-  }, [t, locale]);
+  }, [applyHomePayload, loadHomeFallback]);
 
   useEffect(() => {
     // refreshKey bumps (sidebar / post-DnD) must stay silent once loaded —
@@ -537,13 +516,11 @@ export function useUnifiedAutomations(options: {
   const rowsWithDirty = useMemo(() => {
     const dm = options.dirtyMacroId ?? null;
     const dc = options.dirtyClickerId ?? null;
-    const ds = options.dirtyScriptId ?? null;
-    if (!dm && !dc && !ds) return rows;
+    if (!dm && !dc) return rows;
     return rows.map((r) => {
       const dirty =
         (r.kind === "macro" && r.id === dm) ||
-        (r.kind === "clicker" && r.id === dc) ||
-        (r.kind === "script" && r.id === ds);
+        (r.kind === "clicker" && r.id === dc);
       if (!dirty) return r;
       if (r.locked) return { ...r, dirty: true };
       return { ...r, dirty: true, status: "attention" as const };
@@ -552,7 +529,6 @@ export function useUnifiedAutomations(options: {
     rows,
     options.dirtyMacroId,
     options.dirtyClickerId,
-    options.dirtyScriptId,
   ]);
 
   const counts: FilterCounts = useMemo(() => {
@@ -564,7 +540,6 @@ export function useUnifiedAutomations(options: {
       recent: active.filter((r) => recentSet.has(rowKey(r.kind, r.id))).length,
       macro: active.filter((r) => r.kind === "macro").length,
       clicker: active.filter((r) => r.kind === "clicker").length,
-      script: active.filter((r) => r.kind === "script").length,
     };
   }, [rowsWithDirty, cappedRecentOrder]);
 
@@ -628,6 +603,7 @@ export function useUnifiedAutomations(options: {
     folders,
     counts,
     loading,
+    loadError,
     query,
     filter,
     setQuery,

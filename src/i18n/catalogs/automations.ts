@@ -15,7 +15,6 @@ export const automations = defineCatalog({
       kindAll: "Types",
       kindMacro: "Macro",
       kindClicker: "Clicker",
-      kindScript: "Script",
     },
     folder: {
       selectTrigger: "Dossier",
@@ -26,7 +25,7 @@ export const automations = defineCatalog({
       kindSuffixClicker: "clicker",
       namedWithKind: "{name} ({kind})",
       manageLabel: "Bibliothèque",
-      manageAria: "Gérer les dossiers",
+      manageAria: "Gérer la bibliothèque",
       create: "Nouveau dossier",
       createMacro: "Dossier macros",
       createClicker: "Dossier clickers",
@@ -55,8 +54,6 @@ export const automations = defineCatalog({
       macroDesc: "Séquence d’actions",
       clicker: "Clicker",
       clickerDesc: "Preset CPS",
-      script: "Script",
-      scriptDesc: "JavaScript",
     },
     search: {
       placeholder: "Rechercher…",
@@ -91,23 +88,26 @@ export const automations = defineCatalog({
       seeAll: "Voir toutes les automations",
       noRecentTitle: "Aucune exécution récente",
       noRecentLead:
-        "Lancez une macro, un clicker ou un script pour la voir apparaître ici.",
+        "Lancez une macro ou un clicker pour la voir apparaître ici.",
       newClicker: "Nouveau clicker",
-      newScript: "Nouveau script",
       newMacro: "Nouvelle macro",
       noAutomationsTitle: "Aucune automation",
       noAutomationsLead:
-        "Importez un JSON/ZIP, ou créez une macro, un clicker ou un script pour commencer.",
+        "Importez un JSON/ZIP, ou créez une macro ou un clicker pour commencer.",
       importFile: "Importer un fichier…",
       useTemplate: "Modèle clicker",
       noKindMacroTitle: "Aucune macro",
       noKindMacroLead: "Aucune macro ne correspond à ce filtre.",
       noKindClickerTitle: "Aucun clicker",
       noKindClickerLead: "Aucun preset clicker ne correspond à ce filtre.",
-      noKindScriptTitle: "Aucun script",
-      noKindScriptLead: "Aucun script ne correspond à ce filtre.",
       clearKindFilter: "Afficher tous les types",
       loadingAria: "Chargement des automations",
+      loadingTitle: "Chargement…",
+      loadingLead: "Récupération de la bibliothèque.",
+      loadFailedTitle: "Bibliothèque indisponible",
+      loadFailedLead:
+        "Impossible de charger les automations. Réessayez ou redémarrez Caster.",
+      retry: "Réessayer",
     },
     menu: {
       row: {
@@ -132,13 +132,19 @@ export const automations = defineCatalog({
         export: "Exporter…",
         enable: "Activer",
         disable: "Désactiver",
-        changeIcon: "Changer l’icône…",
+        changeIcon: "Couleur",
+        iconColorDefault: "Par défaut",
+        iconColorAmber: "Ambre",
+        iconColorCoral: "Corail",
+        iconColorMint: "Menthe",
+        iconColorSky: "Ciel",
+        iconColorViolet: "Violet",
+        iconColorRose: "Rose",
       },
       empty: {
         aria: "Actions Accueil",
         newMacro: "Nouvelle macro",
         newClicker: "Nouveau clicker",
-        newScript: "Nouveau script",
         newFolder: "Nouveau dossier",
         folderMacros: "Macros",
         folderClickers: "Clickers",
@@ -146,6 +152,7 @@ export const automations = defineCatalog({
         refresh: "Actualiser",
         showFavorites: "Afficher les favoris",
         showAll: "Afficher tout",
+        showFilters: "Afficher",
       },
     },
     selection: {
@@ -164,7 +171,6 @@ export const automations = defineCatalog({
       folderAria: "Déplacer vers un dossier",
       noFolderMacros: "Sans dossier (macros)",
       noFolderClickers: "Sans dossier (clickers)",
-      noFolderScripts: "Sans dossier (scripts)",
       more: "Plus",
       moreAria: "Autres actions de sélection",
       move: "Déplacer",
@@ -197,18 +203,12 @@ export const automations = defineCatalog({
     },
     toast: {
       favoriteFail: "Impossible de modifier le favori",
-      scriptLaunched: "Script lancé · {name}",
-      scriptLaunchFail: "Échec du lancement script",
-      scriptModuleBlocked:
-        "Ce script est un module bibliothèque — utilisez caster.include, pas Exécuter.",
       deleted: "Suppression effectuée",
       deleteFail: "Échec de la suppression",
       undo: "Annuler",
       undoFail: "Impossible d’annuler",
       redoFail: "Impossible de rétablir",
-      scriptsNoFavorite: "Les scripts n’ont pas de favori",
       favoritesFail: "Impossible de modifier les favoris",
-      scriptsNoLock: "Les scripts ne peuvent pas être verrouillés",
       locked: "Verrouillage effectué",
       unlocked: "Déverrouillage effectué",
       lockFail: "Impossible de modifier le verrouillage",
@@ -234,14 +234,11 @@ export const automations = defineCatalog({
       unlockBeforeDuplicate: "Déverrouillez avant de dupliquer",
       macroDuplicated: "Macro dupliquée · {name}",
       presetDuplicated: "Preset dupliqué · {name}",
-      scriptDuplicated: "Script dupliqué · {name}",
-      scriptCopySuffix: "{name} (copie)",
       duplicateFail: "Duplication impossible",
       duplicatedOne: "Dupliqué · {name}",
       duplicatedMany: "{count} éléments dupliqués",
       duplicatedPartial:
         "{count} dupliqués · {skipped} ignorés (verrouillés ou en erreur)",
-      scriptsInConfigFolder: "Les scripts sont dans le dossier config / scripts",
       revealFail: "Impossible d’ouvrir l’explorateur",
     },
     status: {
@@ -257,12 +254,11 @@ export const automations = defineCatalog({
     row: {
       kindMacro: "Macro",
       kindClicker: "Clicker",
-      kindScript: "Script",
       selectTip: "Sélectionner pour actions groupées",
       selectAria: "Sélectionner {name}",
       running: "En cours",
       permAccess: "{count} accès",
-      permTooltip: "Ce script utilise : {list}",
+      permTooltip: "Permissions : {list}",
       lastRunTooltip: "Dernière exécution · {label}",
       neverRun: "Jamais exécuté",
       playTip: "Lancer",
@@ -271,7 +267,6 @@ export const automations = defineCatalog({
       executeAria: "Exécuter {name}",
       kindTipMacro: "Macro",
       kindTipClicker: "Clicker preset",
-      kindTipScript: "Script",
       kindTipWithFolder: "{kind} · Dossier : {folder}",
       noFolder: "Sans dossier",
       addFavorite: "Ajouter aux favoris",
@@ -294,7 +289,6 @@ export const automations = defineCatalog({
       previewTrigger: "Déclencheur : {label}",
       previewActions: "{count} action(s)",
       previewCps: "{cps} CPS · {mode}",
-      previewScript: "{lang} · {perms}",
     },
     relative: {
       empty: "—",
@@ -315,7 +309,6 @@ export const automations = defineCatalog({
     },
     trigger: {
       manual: "Manuel",
-      script: "Script",
       schedule: "{hh}:{mm}",
       foreground: "FG · {exe}",
       windowTitle: "Titre · {title}",
@@ -343,14 +336,13 @@ export const automations = defineCatalog({
       exportCount: "{count} fichier(s) exporté(s)",
       zipConfirmTitle: "Remplacer la bibliothèque ?",
       zipConfirmMessage:
-        "L’import ZIP remplace macros, clickers, scripts et index. Continuer ?",
+        "L’import ZIP remplace macros, clickers et index. Continuer ?",
       zipConfirm: "Remplacer",
     },
     convert: {
       kind: {
         macro: "Macro",
         clicker: "Clicker",
-        script: "Script",
       },
       confirmTitle: "Convertir",
       confirmMessage:
@@ -366,14 +358,6 @@ export const automations = defineCatalog({
         "Créer {count} nouvel(s) élément(s) « {to} » ? Les originaux sont conservés.",
       batchSummary: "{ok} créé(s) · {fail} échec(s)",
       batchMoreFails: "… et {count} autre(s)",
-      wrapTitle: "Conversion partielle",
-      wrapMessage:
-        "Impossible de transpile ({detail}). Créer un script qui lance la macro d’origine ?",
-      wrapConfirm: "Créer un script référence",
-      languageTitle: "Langage du script",
-      languageMessage: "Choisir JavaScript ou TypeScript pour le script converti.",
-      languageJs: "JavaScript",
-      languageTs: "TypeScript",
       blockers: {
         processRun: "lancement de processus",
         controlIf: "condition process (si)",
@@ -386,7 +370,6 @@ export const automations = defineCatalog({
       dropped: "Non converti : {list}",
       openAfter: "Ouvrir",
       tokens: {
-        scriptRunWrap: "enveloppe script.run",
         runMacroWrap: "enveloppe runMacro",
         points: "points",
         stopZones: "zones d’arrêt",
@@ -399,21 +382,14 @@ export const automations = defineCatalog({
         keyboard: "clavier",
         controlIf: "condition si",
         controlWhile: "boucle tant que",
-        scriptRun: "script.run",
         macroRun: "macro.run",
         clickerStart: "clicker.start",
         orphanDelay: "délai orphelin",
         mixedClicks: "mélange curseur / fixe",
-        scriptBody: "corps du script",
-        scriptControlFlow: "flux de contrôle / autres APIs du script",
       },
       warnings: {
         clickerLimited:
           "Les fonctions clicker au-delà des clics fixes + délai ne sont pas converties",
-        macroWrapsScript:
-          "La macro enveloppe le script d’origine via script.run",
-        scriptRunMacroPerm:
-          "Le script appelle caster.runMacro ; activez la permission contrôle macro",
         generatedClicks: "{clicks} clic(s) généré(s) à ~{ms} ms",
         intermediateMacro: "La macro intermédiaire « {name} » a aussi été créée",
         clickerPreset:
@@ -424,14 +400,6 @@ export const automations = defineCatalog({
           "{count} point(s) clicker convertis en séquence clic+délai",
         macroActionsSkipped:
           "Certaines actions de la macro ont été ignorées à la conversion clicker",
-        scriptClickerStub:
-          "Stub clicker : le corps du script ne peut pas être transcrit en clics",
-        scriptClickerNoPoints:
-          "Aucune coordonnée caster.click/moveTo — preset clicker vide ; logique JS non transcrite",
-        scriptClickerLogicSkipped:
-          "La logique JS au-delà des coordonnées click/moveTo n’a pas été transcrite",
-        scriptClickerPointsKept:
-          "{count} point(s) extraits de click/moveTo",
       },
     },
   },
@@ -448,7 +416,6 @@ export const automations = defineCatalog({
       kindAll: "Types",
       kindMacro: "Macro",
       kindClicker: "Clicker",
-      kindScript: "Script",
     },
     folder: {
       selectTrigger: "Folder",
@@ -458,8 +425,8 @@ export const automations = defineCatalog({
       kindSuffixMacro: "macro",
       kindSuffixClicker: "clicker",
       namedWithKind: "{name} ({kind})",
-      manageLabel: "Folders",
-      manageAria: "Manage folders",
+      manageLabel: "Library",
+      manageAria: "Manage library",
       create: "New folder",
       createMacro: "Macros folder",
       createClicker: "Clickers folder",
@@ -488,8 +455,6 @@ export const automations = defineCatalog({
       macroDesc: "Action sequence",
       clicker: "Clicker",
       clickerDesc: "CPS preset",
-      script: "Script",
-      scriptDesc: "JavaScript",
     },
     search: {
       placeholder: "Search…",
@@ -522,23 +487,26 @@ export const automations = defineCatalog({
       noFavoritesLead: "Star an automation to find it here.",
       seeAll: "See all automations",
       noRecentTitle: "No recent runs",
-      noRecentLead: "Run a macro, clicker, or script to see it here.",
+      noRecentLead: "Run a macro or clicker to see it here.",
       newClicker: "New clicker",
-      newScript: "New script",
       newMacro: "New macro",
       noAutomationsTitle: "No automations",
       noAutomationsLead:
-        "Import a JSON/ZIP library, or create a macro, clicker, or script to get started.",
+        "Import a JSON/ZIP library, or create a macro or clicker to get started.",
       importFile: "Import a file…",
       useTemplate: "Clicker template",
       noKindMacroTitle: "No macros",
       noKindMacroLead: "No macros match this filter.",
       noKindClickerTitle: "No clickers",
       noKindClickerLead: "No clicker presets match this filter.",
-      noKindScriptTitle: "No scripts",
-      noKindScriptLead: "No scripts match this filter.",
       clearKindFilter: "Show all types",
       loadingAria: "Loading automations",
+      loadingTitle: "Loading…",
+      loadingLead: "Fetching the library.",
+      loadFailedTitle: "Library unavailable",
+      loadFailedLead:
+        "Could not load automations. Retry or restart Caster.",
+      retry: "Retry",
     },
     menu: {
       row: {
@@ -563,13 +531,19 @@ export const automations = defineCatalog({
         export: "Export…",
         enable: "Enable",
         disable: "Disable",
-        changeIcon: "Change icon…",
+        changeIcon: "Color",
+        iconColorDefault: "Default",
+        iconColorAmber: "Amber",
+        iconColorCoral: "Coral",
+        iconColorMint: "Mint",
+        iconColorSky: "Sky",
+        iconColorViolet: "Violet",
+        iconColorRose: "Rose",
       },
       empty: {
         aria: "Home actions",
         newMacro: "New macro",
         newClicker: "New clicker",
-        newScript: "New script",
         newFolder: "New folder",
         folderMacros: "Macros",
         folderClickers: "Clickers",
@@ -577,6 +551,7 @@ export const automations = defineCatalog({
         refresh: "Refresh",
         showFavorites: "Show favorites",
         showAll: "Show all",
+        showFilters: "Show",
       },
     },
     selection: {
@@ -595,7 +570,6 @@ export const automations = defineCatalog({
       folderAria: "Move to folder",
       noFolderMacros: "No folder (macros)",
       noFolderClickers: "No folder (clickers)",
-      noFolderScripts: "No folder (scripts)",
       more: "More",
       moreAria: "More selection actions",
       move: "Move",
@@ -628,18 +602,12 @@ export const automations = defineCatalog({
     },
     toast: {
       favoriteFail: "Could not update favorite",
-      scriptLaunched: "Script started · {name}",
-      scriptLaunchFail: "Failed to start script",
-      scriptModuleBlocked:
-        "This script is a library module — use caster.include, not Run.",
       deleted: "Deleted",
       deleteFail: "Delete failed",
       undo: "Undo",
       undoFail: "Could not undo",
       redoFail: "Could not redo",
-      scriptsNoFavorite: "Scripts cannot be favorited",
       favoritesFail: "Could not update favorites",
-      scriptsNoLock: "Scripts cannot be locked",
       locked: "Locked",
       unlocked: "Unlocked",
       lockFail: "Could not update lock",
@@ -665,14 +633,11 @@ export const automations = defineCatalog({
       unlockBeforeDuplicate: "Unlock before duplicating",
       macroDuplicated: "Macro duplicated · {name}",
       presetDuplicated: "Preset duplicated · {name}",
-      scriptDuplicated: "Script duplicated · {name}",
-      scriptCopySuffix: "{name} (copy)",
       duplicateFail: "Duplicate failed",
       duplicatedOne: "Duplicated · {name}",
       duplicatedMany: "{count} items duplicated",
       duplicatedPartial:
         "{count} duplicated · {skipped} skipped (locked or failed)",
-      scriptsInConfigFolder: "Scripts live in the config / scripts folder",
       revealFail: "Could not open Explorer",
     },
     status: {
@@ -688,12 +653,11 @@ export const automations = defineCatalog({
     row: {
       kindMacro: "Macro",
       kindClicker: "Clicker",
-      kindScript: "Script",
       selectTip: "Select for bulk actions",
       selectAria: "Select {name}",
       running: "Running",
       permAccess: "{count} access",
-      permTooltip: "This script uses: {list}",
+      permTooltip: "Permissions: {list}",
       lastRunTooltip: "Last run · {label}",
       neverRun: "Never run",
       playTip: "Run",
@@ -702,7 +666,6 @@ export const automations = defineCatalog({
       executeAria: "Execute {name}",
       kindTipMacro: "Macro",
       kindTipClicker: "Clicker preset",
-      kindTipScript: "Script",
       kindTipWithFolder: "{kind} · Folder: {folder}",
       noFolder: "No folder",
       addFavorite: "Add to favorites",
@@ -725,7 +688,6 @@ export const automations = defineCatalog({
       previewTrigger: "Trigger: {label}",
       previewActions: "{count} action(s)",
       previewCps: "{cps} CPS · {mode}",
-      previewScript: "{lang} · {perms}",
     },
     relative: {
       empty: "—",
@@ -746,7 +708,6 @@ export const automations = defineCatalog({
     },
     trigger: {
       manual: "Manual",
-      script: "Script",
       schedule: "{hh}:{mm}",
       foreground: "FG · {exe}",
       windowTitle: "Title · {title}",
@@ -774,14 +735,13 @@ export const automations = defineCatalog({
       exportCount: "{count} file(s) exported",
       zipConfirmTitle: "Replace library?",
       zipConfirmMessage:
-        "ZIP import replaces macros, clickers, scripts, and the index. Continue?",
+        "ZIP import replaces macros, clickers, and the index. Continue?",
       zipConfirm: "Replace",
     },
     convert: {
       kind: {
         macro: "Macro",
         clicker: "Clicker",
-        script: "Script",
       },
       confirmTitle: "Convert",
       confirmMessage:
@@ -797,14 +757,6 @@ export const automations = defineCatalog({
         "Create {count} new “{to}” item(s)? Originals are kept.",
       batchSummary: "{ok} created · {fail} failed",
       batchMoreFails: "… and {count} more",
-      wrapTitle: "Partial conversion",
-      wrapMessage:
-        "Cannot transpile ({detail}). Create a script that runs the original macro?",
-      wrapConfirm: "Create reference script",
-      languageTitle: "Script language",
-      languageMessage: "Choose JavaScript or TypeScript for the converted script.",
-      languageJs: "JavaScript",
-      languageTs: "TypeScript",
       blockers: {
         processRun: "process launch",
         controlIf: "process condition (if)",
@@ -817,7 +769,6 @@ export const automations = defineCatalog({
       dropped: "Not converted: {list}",
       openAfter: "Open",
       tokens: {
-        scriptRunWrap: "script.run wrap",
         runMacroWrap: "runMacro wrap",
         points: "points",
         stopZones: "stop zones",
@@ -830,20 +781,14 @@ export const automations = defineCatalog({
         keyboard: "keyboard",
         controlIf: "if condition",
         controlWhile: "while loop",
-        scriptRun: "script.run",
         macroRun: "macro.run",
         clickerStart: "clicker.start",
         orphanDelay: "orphan delay",
         mixedClicks: "mixed cursor/fixed clicks",
-        scriptBody: "script body",
-        scriptControlFlow: "script control flow / other APIs",
       },
       warnings: {
         clickerLimited:
           "Clicker features beyond fixed clicks+delay are not converted",
-        macroWrapsScript: "Macro wraps the original script via script.run",
-        scriptRunMacroPerm:
-          "Script calls caster.runMacro; enable macro control permission",
         generatedClicks: "Generated {clicks} click(s) at ~{ms} ms",
         intermediateMacro: "Intermediate macro “{name}” was also created",
         clickerPreset:
@@ -854,13 +799,6 @@ export const automations = defineCatalog({
           "Converted {count} clicker point(s) to click+delay sequence",
         macroActionsSkipped:
           "Some macro actions were skipped during clicker conversion",
-        scriptClickerStub:
-          "Clicker stub: script body cannot be transcribed to clicks",
-        scriptClickerNoPoints:
-          "No caster.click/moveTo coordinates found — empty clicker preset; JS logic not transcribed",
-        scriptClickerLogicSkipped:
-          "JS logic beyond click/moveTo coordinates was not transcribed",
-        scriptClickerPointsKept: "{count} point(s) from click/moveTo",
       },
     },
   },

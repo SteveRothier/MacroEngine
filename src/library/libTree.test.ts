@@ -62,7 +62,7 @@ describe("buildLibTree", () => {
   const rows = [
     row({ id: "a", name: "In root", kind: "macro", folderId: "root" }),
     row({ id: "b", name: "In child", kind: "clicker", folderId: "child" }),
-    row({ id: "c", name: "Unfiled", kind: "script", folderId: null }),
+    row({ id: "c", name: "Unfiled", kind: "macro", folderId: null }),
   ];
 
   it("nests folders and keeps unfiled at root", () => {

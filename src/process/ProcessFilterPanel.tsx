@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Link2, ShieldOff } from "lucide-react";
 import { useT, type TFunction } from "../i18n";
 import {
   ProcessFilterEditor,
@@ -28,6 +29,8 @@ export type ProcessFilterPanelProps = {
   embedded?: boolean;
 };
 
+const MODE_ORDER: ProcessFilterScopeMode[] = ["off", "inherit", "local"];
+
 function filterSummary(filter: ProcessFilter, t: TFunction): string {
   if (!filter.enabled) return t("common.process.allProcesses");
   const names = filter.names.filter((n) => n.trim().length > 0);
@@ -41,6 +44,26 @@ function filterSummary(filter: ProcessFilter, t: TFunction): string {
   return filter.mode === "allow"
     ? t("common.process.allowList", { list: `${list}${extra}` })
     : t("common.process.denyList", { list: `${list}${extra}` });
+}
+
+function modeLabel(
+  value: ProcessFilterScopeMode,
+  embedded: boolean,
+  t: TFunction,
+): string {
+  if (value === "off") {
+    return embedded
+      ? t("common.process.modeOffShort")
+      : t("common.process.modeOff");
+  }
+  if (value === "inherit") {
+    return embedded
+      ? t("common.process.modeInheritShort")
+      : t("common.process.modeInherit");
+  }
+  return embedded
+    ? t("common.process.modeLocalShort")
+    : t("common.process.modeLocal");
 }
 
 export function ProcessFilterPanel({
@@ -58,6 +81,8 @@ export function ProcessFilterPanel({
 }: ProcessFilterPanelProps) {
   const t = useT();
   const [editGlobal, setEditGlobal] = useState(false);
+  const onLocalFilterChangeRef = useRef(onLocalFilterChange);
+  onLocalFilterChangeRef.current = onLocalFilterChange;
 
   useEffect(() => {
     if (mode !== "inherit") setEditGlobal(false);
@@ -65,8 +90,8 @@ export function ProcessFilterPanel({
 
   useEffect(() => {
     if (mode !== "local" || localFilter.enabled) return;
-    onLocalFilterChange(withLocalEnabled(localFilter));
-  }, [mode, localFilter, onLocalFilterChange]);
+    onLocalFilterChangeRef.current(withLocalEnabled(localFilter));
+  }, [mode, localFilter]);
 
   const effective =
     mode === "off"
@@ -78,10 +103,6 @@ export function ProcessFilterPanel({
     mode === "off"
       ? t("common.process.offSummary")
       : filterSummary(effective, t);
-
-  const handleModeChange = (value: ProcessFilterScopeMode) => {
-    onModeChange(value);
-  };
 
   const presetTarget = mode === "local" ? localFilter : filter;
   const onPresetApply =
@@ -103,6 +124,15 @@ export function ProcessFilterPanel({
       ? () => onLocalFilterChange(withLocalEnabled({ ...filter }))
       : undefined;
 
+  const showPresets =
+    Boolean(onPresetsChange && onPresetApply) &&
+    (mode === "local" || Boolean(onGlobalFilterChange));
+
+  const showLocalEditor = mode === "local";
+  const showGlobalEditor =
+    mode === "inherit" && editGlobal && Boolean(onGlobalFilterChange);
+  const showIdle = !showLocalEditor && !showGlobalEditor;
+
   return (
     <div
       className={[
@@ -113,16 +143,12 @@ export function ProcessFilterPanel({
         .join(" ")}
     >
       <header className="caster-process-filter-panel-head">
-        {!embedded || (onPresetsChange && onPresetApply) ? (
+        {!embedded ? (
           <div className="caster-process-filter-panel-title-row">
-            {!embedded ? (
-              <h3 className="caster-process-filter-panel-title">
-                {t("common.process.panelTitle")}
-              </h3>
-            ) : (
-              <span className="caster-process-filter-panel-title-spacer" />
-            )}
-            {onPresetsChange && onPresetApply ? (
+            <h3 className="caster-process-filter-panel-title">
+              {t("common.process.panelTitle")}
+            </h3>
+            {showPresets && onPresetsChange && onPresetApply ? (
               <ProcessFilterPresetsMenu
                 filter={presetTarget}
                 onApply={onPresetApply}
@@ -135,133 +161,156 @@ export function ProcessFilterPanel({
             ) : null}
           </div>
         ) : null}
-        <div
-          className={[
-            embedded ? "ui-segmented" : "caster-segmented caster-segmented--wide",
-            embedded ? "caster-process-filter-mode-seg" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          role="group"
-          aria-label={t("common.process.modeAria")}
-        >
-          {(
-            [
-              [
-                "inherit",
-                embedded
-                  ? t("common.process.modeInheritShort")
-                  : t("common.process.modeInherit"),
-              ],
-              [
-                "off",
-                embedded
-                  ? t("common.process.modeOffShort")
-                  : t("common.process.modeOff"),
-              ],
-              [
-                "local",
-                embedded
-                  ? t("common.process.modeLocalShort")
-                  : t("common.process.modeLocal"),
-              ],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
+        <div className="caster-process-filter-scope">
+          <div
+            className={[
+              embedded
+                ? "ui-segmented caster-process-filter-modes"
+                : "caster-segmented caster-segmented--wide caster-process-filter-modes",
+            ].join(" ")}
+            role="group"
+            aria-label={t("common.process.modeAria")}
+            data-labels="text"
+          >
+            {MODE_ORDER.map((value) => {
+              const label = modeLabel(value, embedded, t);
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={[
+                    embedded ? "ui-segment" : "caster-segmented-btn",
+                    mode === value ? "active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  disabled={disabled}
+                  aria-pressed={mode === value}
+                  onClick={() => onModeChange(value)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {embedded && showPresets && onPresetsChange && onPresetApply ? (
+            <ProcessFilterPresetsMenu
+              filter={presetTarget}
+              onApply={onPresetApply}
+              disabled={disabled}
+              presets={presets}
+              onPresetsChange={onPresetsChange}
+              onCopyToGlobal={copyToGlobal}
+              onImportFromGlobal={importFromGlobal}
+            />
+          ) : null}
+        </div>
+      </header>
+
+      <div
+        className={[
+          "caster-process-filter-workspace",
+          showIdle ? `is-${mode}` : "is-editing",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {showLocalEditor ? (
+          <div className="caster-process-filter-workspace-body">
+            <ProcessFilterEditor
+              filter={localFilter}
+              onChange={onLocalFilterChange}
+              disabled={disabled}
+              forceEnabled
+              presets={presets}
+              onPresetsChange={onPresetsChange}
+              showPresetsMenu={!embedded && Boolean(onPresetsChange)}
+              onCopyToGlobal={copyToGlobal}
+              onImportFromGlobal={importFromGlobal}
+            />
+          </div>
+        ) : null}
+
+        {showGlobalEditor && onGlobalFilterChange ? (
+          <div className="caster-process-filter-workspace-body">
+            <div className="caster-process-filter-workspace-toolbar">
+              <button
+                type="button"
+                className="caster-btn caster-btn-ghost caster-btn-sm"
+                disabled={disabled}
+                onClick={() => setEditGlobal(false)}
+              >
+                {embedded
+                  ? t("common.process.hideGlobalShort")
+                  : t("common.process.hideGlobal")}
+              </button>
+            </div>
+            <ProcessFilterEditor
+              filter={filter}
+              onChange={onGlobalFilterChange}
+              disabled={disabled}
+              showEnabledToggle
+              presets={presets}
+              onPresetsChange={onPresetsChange}
+              showPresetsMenu={!embedded && Boolean(onPresetsChange)}
+            />
+          </div>
+        ) : null}
+
+        {showIdle ? (
+          <div className="caster-process-filter-idle">
+            <div
               className={[
-                embedded ? "ui-segment" : "caster-segmented-btn",
-                mode === value ? "active" : "",
+                "caster-process-filter-idle-badge",
+                mode === "off" ? "is-off" : "is-inherit",
               ]
                 .filter(Boolean)
                 .join(" ")}
-              disabled={disabled}
-              onClick={() => handleModeChange(value)}
+              aria-hidden
             >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {!embedded && mode !== "local" ? (
-          <p className="caster-process-filter-panel-summary">{summary}</p>
-        ) : null}
-
-        {!embedded && mode === "off" ? (
-          <p className="caster-process-filter-panel-hint">
-            {t("common.process.offHint")}
-          </p>
-        ) : null}
-        {mode === "inherit" ? (
-          <>
-            {!embedded ? (
-              <p className="caster-process-filter-panel-hint">
-                {t("common.process.inheritHint")}
-              </p>
-            ) : null}
-            <div className="caster-process-filter-panel-head-actions">
-              {onGlobalFilterChange ? (
-                <button
-                  type="button"
-                  className="caster-btn caster-btn-ghost caster-btn-sm"
-                  disabled={disabled}
-                  onClick={() => setEditGlobal((v) => !v)}
-                >
-                  {editGlobal
-                    ? embedded
-                      ? t("common.process.hideGlobalShort")
-                      : t("common.process.hideGlobal")
-                    : embedded
+              {mode === "off" ? <ShieldOff size={22} /> : <Link2 size={22} />}
+            </div>
+            <p className="caster-process-filter-idle-kicker">
+              {mode === "off"
+                ? t("common.process.modeOff")
+                : t("common.process.modeInherit")}
+            </p>
+            <p className="caster-process-filter-idle-summary">{summary}</p>
+            <p className="caster-process-filter-idle-hint">
+              {mode === "off"
+                ? t("common.process.offHint")
+                : t("common.process.inheritHint")}
+            </p>
+            {mode === "inherit" ? (
+              <div className="caster-process-filter-idle-actions">
+                {onGlobalFilterChange ? (
+                  <button
+                    type="button"
+                    className="caster-btn caster-btn-ghost caster-btn-sm"
+                    disabled={disabled}
+                    onClick={() => setEditGlobal(true)}
+                  >
+                    {embedded
                       ? t("common.process.editGlobalShort")
                       : t("common.process.editGlobal")}
-                </button>
-              ) : null}
-              {onOpenSettings ? (
-                <button
-                  type="button"
-                  className="caster-btn caster-btn-ghost caster-btn-sm"
-                  onClick={onOpenSettings}
-                >
-                  {embedded
-                    ? t("common.process.openSecurityShort")
-                    : t("common.process.openSecurity")}
-                </button>
-              ) : null}
-            </div>
-          </>
+                  </button>
+                ) : null}
+                {onOpenSettings ? (
+                  <button
+                    type="button"
+                    className="caster-btn caster-btn-ghost caster-btn-sm"
+                    onClick={onOpenSettings}
+                  >
+                    {embedded
+                      ? t("common.process.openSecurityShort")
+                      : t("common.process.openSecurity")}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
-      </header>
-
-      {mode === "local" ? (
-        <div className="caster-process-filter-panel-local">
-          <ProcessFilterEditor
-            filter={localFilter}
-            onChange={onLocalFilterChange}
-            disabled={disabled}
-            forceEnabled
-            presets={presets}
-            onPresetsChange={onPresetsChange}
-            showPresetsMenu={false}
-            onCopyToGlobal={copyToGlobal}
-            onImportFromGlobal={importFromGlobal}
-          />
-        </div>
-      ) : null}
-
-      {mode === "inherit" && editGlobal && onGlobalFilterChange ? (
-        <div className="caster-process-filter-panel-local">
-          <ProcessFilterEditor
-            filter={filter}
-            onChange={onGlobalFilterChange}
-            disabled={disabled}
-            showEnabledToggle
-            presets={presets}
-            onPresetsChange={onPresetsChange}
-            showPresetsMenu={false}
-          />
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }

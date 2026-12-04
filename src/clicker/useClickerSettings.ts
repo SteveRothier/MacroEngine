@@ -12,7 +12,6 @@ import type {
   AppearancePrefs,
   AutomationPrefs,
   ConfirmationsPrefs,
-  ScriptsPrefs,
   ShellPrefs,
 } from "../settings/settingsTypes";
 import {
@@ -20,7 +19,6 @@ import {
   mergeAppearancePrefs,
   mergeAutomationPrefs,
   mergeConfirmationsPrefs,
-  mergeScriptsPrefs,
   mergeShellPrefs,
 } from "../settings/settingsTypes";
 
@@ -42,7 +40,6 @@ export type PersistBundle = {
   shell?: Partial<ShellPrefs>;
   automation?: Partial<AutomationPrefs>;
   confirmations?: Partial<ConfirmationsPrefs>;
-  scripts?: Partial<ScriptsPrefs>;
   appearance?: Partial<AppearancePrefs>;
 };
 
@@ -79,10 +76,6 @@ function mergeSettings(current: AppSettings, bundle: PersistBundle): AppSettings
     confirmations: mergeConfirmationsPrefs({
       ...current.confirmations,
       ...bundle.confirmations,
-    }),
-    scripts: mergeScriptsPrefs({
-      ...current.scripts,
-      ...bundle.scripts,
     }),
     appearance: mergeAppearancePrefs({
       ...current.appearance,

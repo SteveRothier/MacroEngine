@@ -5,7 +5,6 @@ import { labels } from "./labels";
 import { automations } from "./automations";
 import { macros } from "./macros";
 import { clicker } from "./clicker";
-import { scripts } from "./scripts";
 import { runs } from "./runs";
 import { library } from "./library";
 import type { AppLocale } from "../locales";
@@ -26,7 +25,6 @@ export const catalogs = {
     automations: automations.fr,
     macros: macros.fr,
     clicker: clicker.fr,
-    scripts: scripts.fr,
     runs: runs.fr,
     library: library.fr,
   },
@@ -38,7 +36,6 @@ export const catalogs = {
     automations: automations.en,
     macros: macros.en,
     clicker: clicker.en,
-    scripts: scripts.en,
     runs: runs.en,
     library: library.en,
   },
@@ -52,7 +49,6 @@ export const catalogs = {
     automations: (typeof automations)[AppLocale];
     macros: (typeof macros)[AppLocale];
     clicker: (typeof clicker)[AppLocale];
-    scripts: (typeof scripts)[AppLocale];
     runs: (typeof runs)[AppLocale];
     library: (typeof library)[AppLocale];
   }

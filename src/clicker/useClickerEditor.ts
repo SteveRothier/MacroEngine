@@ -164,7 +164,7 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
     import("../process").ProcessFilterPreset[]
   >([]);
   const [presetFilterMode, setPresetFilterMode] =
-    useState<ClickerProcessFilterMode>("inherit");
+    useState<ClickerProcessFilterMode>("off");
   const [localProcessFilter, setLocalProcessFilter] = useState<ProcessFilter>(
     DEFAULT_PROCESS_FILTER,
   );
@@ -393,7 +393,7 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
       clampZoneModel(modelFromStopZones(c.stopZones ?? []), screenGeom),
     );
     setZoneSelection(null);
-    setPresetFilterMode(c.processFilter ?? "inherit");
+    setPresetFilterMode(c.processFilter ?? "off");
     setLocalProcessFilter({
       ...DEFAULT_PROCESS_FILTER,
       ...(c.localProcessFilter ?? {}),

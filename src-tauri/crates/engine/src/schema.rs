@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::settings::ProcessFilter;
@@ -32,12 +32,13 @@ pub struct MacroDocument {
     pub process_filter: MacroProcessFilterMode,
     #[serde(default, rename = "localProcessFilter")]
     pub local_process_filter: ProcessFilter,
-    /// When false, `http.request` is blocked (same model as scripts).
+    /// When false, `http.request` is blocked.
     #[serde(default, rename = "allowNetwork")]
     pub allow_network: bool,
-    /// When false, `process.run` is blocked (same model as scripts).
+    /// When false, `process.run` is blocked.
     #[serde(default, rename = "allowProcess")]
     pub allow_process: bool,
+    #[serde(deserialize_with = "deserialize_action_list")]
     pub actions: Vec<ActionNode>,
 }
 
@@ -275,24 +276,6 @@ pub enum ActionNode {
         #[serde(rename = "destVar")]
         dest_var: String,
     },
-    #[serde(rename = "script.run")]
-    ScriptRun {
-        id: String,
-        /// Inline JS source (used when `scriptId` is absent).
-        #[serde(default)]
-        source: String,
-        /// Optional library script id (Phase 3).
-        #[serde(default, rename = "scriptId")]
-        script_id: Option<String>,
-        #[serde(default = "default_script_timeout", rename = "timeoutMs")]
-        timeout_ms: u64,
-        /// Optional overrides for `//@param` values.
-        #[serde(default)]
-        params: std::collections::HashMap<String, MacroValue>,
-        /// Store `caster.return(...)` into this macro variable.
-        #[serde(default, rename = "resultVar")]
-        result_var: Option<String>,
-    },
     /// Run another library macro nested in this VM (depth ≤ 3).
     #[serde(rename = "macro.run")]
     MacroRun {
@@ -342,18 +325,39 @@ pub enum ActionNode {
     ControlIf {
         id: String,
         condition: Condition,
+        #[serde(deserialize_with = "deserialize_action_list")]
         then: Vec<ActionNode>,
-        #[serde(default, rename = "else")]
+        #[serde(default, rename = "else", deserialize_with = "deserialize_action_list")]
         else_branch: Vec<ActionNode>,
     },
     #[serde(rename = "control.while")]
     ControlWhile {
         id: String,
         condition: Condition,
+        #[serde(deserialize_with = "deserialize_action_list")]
         body: Vec<ActionNode>,
         #[serde(default = "default_max_while_iters", rename = "maxIterations")]
         max_iterations: u32,
     },
+}
+
+/// Drop removed `script.run` and unknown action types so old macros still load.
+fn deserialize_action_list<'de, D>(deserializer: D) -> Result<Vec<ActionNode>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw: Vec<serde_json::Value> = Vec::deserialize(deserializer)?;
+    let mut out = Vec::with_capacity(raw.len());
+    for v in raw {
+        let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        if ty == "script.run" {
+            continue;
+        }
+        if let Ok(node) = serde_json::from_value::<ActionNode>(v) {
+            out.push(node);
+        }
+    }
+    Ok(out)
 }
 
 fn default_wait() -> bool {
@@ -373,10 +377,6 @@ fn default_method() -> String {
 }
 
 fn default_timeout() -> u64 {
-    10_000
-}
-
-fn default_script_timeout() -> u64 {
     10_000
 }
 

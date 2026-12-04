@@ -6,12 +6,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
-  Code2,
   Folder,
   FolderOpen,
+  Link2,
   MousePointer2,
   Star,
-  Workflow,
 } from "lucide-react";
 import type {
   AutomationFolderOption,
@@ -23,13 +22,30 @@ import {
   rowDomKey,
   type LibTreeNode,
 } from "./libTree";
+import {
+  libIconAccentClass,
+  parseLibIconAccent,
+} from "./libIconAccent";
 
-export function KindIcon({ kind }: { kind: AutomationRow["kind"] }) {
-  const Icon =
-    kind === "macro" ? Workflow : kind === "script" ? Code2 : MousePointer2;
+export function KindIcon({
+  kind,
+  icon,
+}: {
+  kind: AutomationRow["kind"];
+  icon?: string | null;
+}) {
+  const Icon = kind === "macro" ? Link2 : MousePointer2;
+  const accent = parseLibIconAccent(icon);
   return (
-    <span className={`caster-lib-kind caster-lib-kind--${kind}`} aria-hidden>
-      <Icon size={14} />
+    <span
+      className={cx(
+        "caster-lib-kind",
+        `caster-lib-kind--${kind}`,
+        libIconAccentClass(accent),
+      )}
+      aria-hidden
+    >
+      <Icon size={14} strokeWidth={2} />
     </span>
   );
 }
@@ -210,6 +226,8 @@ export function LibDraftItemRow({
 export function LibItem({
   row,
   active,
+  running,
+  runningLabel,
   focused,
   selected,
   dragging,
@@ -217,6 +235,7 @@ export function LibItem({
   dropEdge,
   editing,
   onOpen,
+  onDoubleActivate,
   onContextMenu,
   onPointerDown,
   onStartRename,
@@ -226,6 +245,8 @@ export function LibItem({
 }: {
   row: AutomationRow;
   active: boolean;
+  running?: boolean;
+  runningLabel?: string;
   focused?: boolean;
   selected?: boolean;
   dragging?: boolean;
@@ -233,6 +254,8 @@ export function LibItem({
   dropEdge?: "before" | "after" | null;
   editing?: boolean;
   onOpen: (e: MouseEvent) => void;
+  /** When set, double-click opens instead of rename (openOnSingleClick=false). */
+  onDoubleActivate?: (e: MouseEvent) => void;
   onContextMenu: (e: MouseEvent) => void;
   onPointerDown?: (e: ReactPointerEvent) => void;
   onStartRename?: () => void;
@@ -251,6 +274,7 @@ export function LibItem({
         "caster-lib-item",
         canDrag && "is-draggable",
         active && "is-active",
+        running && "is-running",
         selected && "is-selected",
         focused && !editing && "is-focused",
         dragging && "is-dragging",
@@ -274,11 +298,15 @@ export function LibItem({
       onDoubleClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (onDoubleActivate) {
+          onDoubleActivate(e);
+          return;
+        }
         if (!row.locked) onStartRename?.();
       }}
       onContextMenu={onContextMenu}
     >
-      <KindIcon kind={row.kind} />
+      <KindIcon kind={row.kind} icon={row.icon} />
       {editing && onCommitRename && onCancelRename ? (
         <LibRenameInput
           initial={row.name}
@@ -288,6 +316,9 @@ export function LibItem({
       ) : (
         <span className="caster-lib-nav-label">{row.name}</span>
       )}
+      {running && !editing && runningLabel ? (
+        <span className="caster-lib-item-running">{runningLabel}</span>
+      ) : null}
       {row.favorite && !editing ? (
         <Star
           size={12}
@@ -305,11 +336,14 @@ export function LibItem({
 export function BoundLibItem({
   row,
   activeKey,
+  runningKey,
+  runningLabel,
   focusKey,
   draggingKey,
   dropIndicator,
   editingKey,
   selectedKeys,
+  openOnSingleClick = true,
   onOpen,
   onActivate,
   onContextMenu,
@@ -321,11 +355,14 @@ export function BoundLibItem({
 }: {
   row: AutomationRow;
   activeKey: string | null;
+  runningKey?: string | null;
+  runningLabel?: string;
   focusKey: string | null;
   draggingKey: string | null;
   dropIndicator?: { key: string; edge: "before" | "after" } | null;
   editingKey?: string | null;
   selectedKeys?: ReadonlySet<string>;
+  openOnSingleClick?: boolean;
   onOpen: (row: AutomationRow) => void;
   /** Click with modifiers (multi-select); when set, replaces `onOpen` on click. */
   onActivate?: (row: AutomationRow, e: MouseEvent) => void;
@@ -344,6 +381,8 @@ export function BoundLibItem({
     <LibItem
       row={row}
       active={activeKey === key}
+      running={Boolean(runningKey && runningKey === key)}
+      runningLabel={runningLabel}
       focused={focusKey === key}
       selected={selectedKeys?.has(key) ?? false}
       dragging={draggingKey === key}
@@ -351,6 +390,9 @@ export function BoundLibItem({
       dropEdge={dropEdge}
       editing={editingKey === key}
       onOpen={(e) => (onActivate ? onActivate(row, e) : onOpen(row))}
+      onDoubleActivate={
+        openOnSingleClick ? undefined : () => onOpen(row)
+      }
       onContextMenu={(e) => onContextMenu(e, row)}
       onPointerDown={canDrag ? (e) => onPointerDown(row, e) : undefined}
       onStartRename={
@@ -382,6 +424,7 @@ export type LibTreeFolderHandlers = {
   onOpenItem: (row: AutomationRow) => void;
   /** Item click (modifier-aware multi-select); falls back to `onOpenItem`. */
   onActivateItem?: (row: AutomationRow, e: MouseEvent) => void;
+  openOnSingleClick?: boolean;
   onItemContextMenu: (e: MouseEvent, row: AutomationRow) => void;
   onItemPointerDown: (row: AutomationRow, e: ReactPointerEvent) => void;
   onStartItemRename?: (row: AutomationRow) => void;
@@ -396,6 +439,8 @@ export function LibTreeFolder({
   dropTarget,
   dropIndicator,
   activeKey,
+  runningKey,
+  runningLabel,
   focusKey,
   draggingKey,
   editingKey,
@@ -423,6 +468,8 @@ export function LibTreeFolder({
   dropTarget: string | null;
   dropIndicator?: { key: string; edge: "before" | "after" } | null;
   activeKey: string | null;
+  runningKey?: string | null;
+  runningLabel?: string;
   focusKey: string | null;
   draggingKey: string | null;
   editingKey?: string | null;
@@ -454,6 +501,7 @@ export function LibTreeFolder({
     onFocusFolder,
     onOpenItem,
     onActivateItem,
+    openOnSingleClick,
     onItemContextMenu,
     onItemPointerDown,
     onStartItemRename,
@@ -541,6 +589,8 @@ export function LibTreeFolder({
               dropTarget={dropTarget}
               dropIndicator={dropIndicator}
               activeKey={activeKey}
+              runningKey={runningKey}
+              runningLabel={runningLabel}
               focusKey={focusKey}
               draggingKey={draggingKey}
               editingKey={editingKey}
@@ -585,11 +635,14 @@ export function LibTreeFolder({
               key={rowDomKey(row)}
               row={row}
               activeKey={activeKey}
+              runningKey={runningKey}
+              runningLabel={runningLabel}
               focusKey={focusKey}
               draggingKey={draggingKey}
               dropIndicator={dropIndicator}
               editingKey={editingKey}
               selectedKeys={selectedKeys}
+              openOnSingleClick={openOnSingleClick}
               onOpen={onOpenItem}
               onActivate={onActivateItem}
               onContextMenu={onItemContextMenu}

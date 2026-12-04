@@ -47,7 +47,7 @@ export function WindowTitleBar({ onBarContextAction }: Props) {
           data-tauri-drag-region
           onContextMenu={openDragMenu}
         />
-        {/* Host legacy (clicker/script chrome) — conservé pour compat. */}
+        {/* Host legacy (clicker chrome) — conservé pour compat. */}
         <div className="caster-titlebar-start caster-titlebar-chrome-host" hidden>
           <TitleBarChromeOutlet />
         </div>
@@ -66,7 +66,6 @@ export function WindowTitleBar({ onBarContextAction }: Props) {
             onBarContextAction &&
             (id === "createMacro" ||
               id === "createClicker" ||
-              id === "createScript" ||
               id === "closeAll")
           ) {
             onBarContextAction(id);

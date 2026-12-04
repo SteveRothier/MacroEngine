@@ -1,4 +1,4 @@
-export type QuickKind = "clicker" | "macro" | "script";
+export type QuickKind = "clicker" | "macro";
 
 export type RecentRunStatus = "ok" | "error" | "cancelled";
 
@@ -14,13 +14,12 @@ export type QuickAccess = {
   favorites: {
     clickerPresets: string[];
     macros: string[];
-    scripts: string[];
   };
   recent: RecentEntry[];
 };
 
 export const EMPTY_QUICK_ACCESS: QuickAccess = {
-  favorites: { clickerPresets: [], macros: [], scripts: [] },
+  favorites: { clickerPresets: [], macros: [] },
   recent: [],
 };
 

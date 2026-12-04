@@ -3,7 +3,6 @@ import {
   Braces,
   Clipboard,
   Clock,
-  Code2,
   GitBranch,
   Globe,
   Keyboard,
@@ -20,7 +19,7 @@ import { newActionId, type MacroAction } from "./types";
 
 export function makeAction(
   kind: MacroAction["type"],
-  t?: TFunction,
+  _t?: TFunction,
 ): MacroAction {
   const id = newActionId();
   switch (kind) {
@@ -53,17 +52,6 @@ export function makeAction(
         sourceVar: "body",
         path: "",
         destVar: "value",
-      };
-    case "script.run":
-      return {
-        id,
-        type: "script.run",
-        source: t
-          ? t("macros.action.defaultScriptSource")
-          : "//@param label string world\nconst label = caster.get('label');\ncaster.log('hello ' + label);\ncaster.return(label);\n",
-        timeoutMs: 10000,
-        params: {},
-        resultVar: "scriptResult",
       };
     case "key.tap":
       return { id, type: "key.tap", key: "A" };
@@ -227,19 +215,6 @@ export function buildActionAddMenu(
           hint: "var.set",
           icon: ic(<Variable size={s} />),
           onSelect: () => onSelect("var.set"),
-        },
-      ],
-    },
-    {
-      id: "script",
-      label: t("macros.menu.addGroup.script"),
-      items: [
-        {
-          id: "script-run",
-          label: t("macros.menu.add.script"),
-          hint: t("macros.menu.add.scriptHint"),
-          icon: ic(<Code2 size={s} />),
-          onSelect: () => onSelect("script.run"),
         },
       ],
     },

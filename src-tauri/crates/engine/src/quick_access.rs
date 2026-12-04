@@ -14,7 +14,6 @@ pub const MAX_RECENT: usize = 12;
 pub enum QuickKind {
     Clicker,
     Macro,
-    Script,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -44,8 +43,6 @@ pub struct Favorites {
     pub clicker_presets: Vec<String>,
     #[serde(default)]
     pub macros: Vec<String>,
-    #[serde(default)]
-    pub scripts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -71,13 +68,38 @@ pub fn quick_access_path(dir: impl AsRef<Path>) -> PathBuf {
     dir.as_ref().join("quick-access.json")
 }
 
+/// Drop removed Script product leftovers so legacy `quick-access.json` still loads.
+fn sanitize_legacy_quick_access_value(mut value: serde_json::Value) -> (serde_json::Value, bool) {
+    let mut changed = false;
+    if let Some(fav) = value.get_mut("favorites").and_then(|f| f.as_object_mut()) {
+        if fav.remove("scripts").is_some() {
+            changed = true;
+        }
+    }
+    if let Some(recent) = value.get_mut("recent").and_then(|r| r.as_array_mut()) {
+        let before = recent.len();
+        recent.retain(|e| e.get("kind").and_then(|k| k.as_str()) != Some("script"));
+        if recent.len() != before {
+            changed = true;
+        }
+    }
+    (value, changed)
+}
+
 pub fn load_quick_access(dir: impl AsRef<Path>) -> Result<QuickAccess, QuickAccessError> {
+    let dir = dir.as_ref();
     let path = quick_access_path(dir);
     if !path.exists() {
         return Ok(QuickAccess::default());
     }
-    let raw = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&raw)?)
+    let raw = fs::read_to_string(&path)?;
+    let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+    let (value, migrated) = sanitize_legacy_quick_access_value(parsed);
+    let data: QuickAccess = serde_json::from_value(value)?;
+    if migrated {
+        let _ = save_quick_access(dir, &data);
+    }
+    Ok(data)
 }
 
 pub fn save_quick_access(
@@ -173,7 +195,6 @@ pub fn set_favorite(
     let list = match kind {
         QuickKind::Clicker => &mut data.favorites.clicker_presets,
         QuickKind::Macro => &mut data.favorites.macros,
-        QuickKind::Script => &mut data.favorites.scripts,
     };
     list.retain(|n| n != id);
     if favorite {
@@ -190,7 +211,6 @@ pub fn prune_orphans(
     data: &mut QuickAccess,
     clicker_ids: &[String],
     macro_ids: &[String],
-    script_ids: &[String],
 ) -> bool {
     let before = data.clone();
     data.favorites.clicker_presets.retain(|id| {
@@ -199,15 +219,11 @@ pub fn prune_orphans(
     data.favorites
         .macros
         .retain(|id| macro_ids.iter().any(|n| n == id));
-    data.favorites
-        .scripts
-        .retain(|id| script_ids.iter().any(|n| n == id));
     data.recent.retain(|e| match e.kind {
         QuickKind::Clicker => {
             e.id == SYNTHETIC_CLICKER_ID || clicker_ids.iter().any(|n| n == &e.id)
         }
         QuickKind::Macro => macro_ids.iter().any(|n| n == &e.id),
-        QuickKind::Script => script_ids.iter().any(|n| n == &e.id),
     });
     before != *data
 }
@@ -233,7 +249,6 @@ mod tests {
         let _ = fs::create_dir_all(&dir);
         set_favorite(&dir, QuickKind::Clicker, "fast", true).unwrap();
         set_favorite(&dir, QuickKind::Macro, "demo", true).unwrap();
-        set_favorite(&dir, QuickKind::Script, "s1", true).unwrap();
         push_recent(&dir, QuickKind::Macro, "demo").unwrap();
         push_recent(&dir, QuickKind::Clicker, "fast").unwrap();
         push_recent(&dir, QuickKind::Macro, "demo").unwrap();
@@ -241,7 +256,6 @@ mod tests {
         let loaded = load_quick_access(&dir).unwrap();
         assert_eq!(loaded.favorites.clicker_presets, vec!["fast"]);
         assert_eq!(loaded.favorites.macros, vec!["demo"]);
-        assert_eq!(loaded.favorites.scripts, vec!["s1"]);
         assert_eq!(loaded.recent.len(), 2);
         assert_eq!(loaded.recent[0].id, "demo");
         assert_eq!(loaded.recent[0].kind, QuickKind::Macro);
@@ -252,12 +266,39 @@ mod tests {
     }
 
     #[test]
+    fn loads_legacy_script_entries_and_migrates() {
+        let dir = temp_dir();
+        let _ = fs::create_dir_all(&dir);
+        let raw = r#"{
+          "favorites": {
+            "clickerPresets": [],
+            "macros": ["Albion Market"],
+            "scripts": ["old-script"]
+          },
+          "recent": [
+            { "kind": "macro", "id": "Albion Market", "at": 1 },
+            { "kind": "script", "id": "gone", "at": 2, "status": "ok", "durationMs": 1 }
+          ]
+        }"#;
+        fs::write(quick_access_path(&dir), raw).unwrap();
+        let loaded = load_quick_access(&dir).unwrap();
+        assert_eq!(loaded.favorites.macros, vec!["Albion Market".to_string()]);
+        assert!(loaded.favorites.clicker_presets.is_empty());
+        assert_eq!(loaded.recent.len(), 1);
+        assert_eq!(loaded.recent[0].id, "Albion Market");
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(quick_access_path(&dir)).unwrap()).unwrap();
+        assert!(saved["favorites"].get("scripts").is_none());
+        assert_eq!(saved["recent"].as_array().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn prune_drops_missing_ids() {
         let mut qa = QuickAccess {
             favorites: Favorites {
                 clicker_presets: vec!["gone".into(), "keep".into()],
                 macros: vec!["old".into(), "live".into()],
-                scripts: vec!["dead".into(), "alive".into()],
             },
             recent: vec![
                 RecentEntry {
@@ -280,26 +321,11 @@ mod tests {
             &mut qa,
             &["keep".into()],
             &["live".into()],
-            &["alive".into()],
         ));
         assert_eq!(qa.favorites.clicker_presets, vec!["keep".to_string()]);
         assert_eq!(qa.favorites.macros, vec!["live".to_string()]);
-        assert_eq!(qa.favorites.scripts, vec!["alive".to_string()]);
         assert_eq!(qa.recent.len(), 1);
         assert_eq!(qa.recent[0].id, "live");
     }
 
-    #[test]
-    fn script_recent_roundtrip_and_prune() {
-        let dir = temp_dir();
-        let _ = fs::create_dir_all(&dir);
-        push_recent(&dir, QuickKind::Script, "s1").unwrap();
-        let loaded = load_quick_access(&dir).unwrap();
-        assert_eq!(loaded.recent.len(), 1);
-        assert_eq!(loaded.recent[0].kind, QuickKind::Script);
-        let mut qa = loaded;
-        assert!(prune_orphans(&mut qa, &[], &[], &[]));
-        assert!(qa.recent.is_empty());
-        let _ = fs::remove_dir_all(dir);
-    }
 }

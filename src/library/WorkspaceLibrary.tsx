@@ -7,17 +7,16 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
   Clock,
-  Code2,
   ExternalLink,
   Folder,
   FolderInput,
   FolderPlus,
   LayoutGrid,
+  Link2,
   MousePointer2,
   PenLine,
   Plus,
@@ -25,7 +24,6 @@ import {
   Settings,
   Star,
   Trash2,
-  Workflow,
   X,
 } from "lucide-react";
 import { useT } from "../i18n";
@@ -76,11 +74,11 @@ import {
   saveExpandedFolderIds,
 } from "./libExpandedPersist";
 import { useLibPointerDnd } from "./useLibPointerDnd";
-import {
-  useLibraryMutations,
-  type ScriptCreateOpts,
-} from "./useLibraryMutations";
+import { useLibraryMutations } from "./useLibraryMutations";
 import { libraryEmptyForBrowse, libraryEmptyForScope } from "./libraryEmpty";
+import { pickAndImportLibraryFile } from "../automations/libraryFileIo";
+import { confirmAction } from "../ui";
+import { LIB_ICON_ACCENTS } from "./libIconAccent";
 
 export type LibraryCreateRequest = {
   kind: AutomationRow["kind"] | "folder";
@@ -88,21 +86,29 @@ export type LibraryCreateRequest = {
   nonce: number;
 };
 
+export type LibraryRunningSession = {
+  kind: AutomationRow["kind"];
+  /** Engine session name (macro title or clicker preset id/name). */
+  name: string;
+};
+
 export type WorkspaceLibraryProps = {
   activeKey: string | null;
+  /** Live engine session — matched to a row by id or name. */
+  runningSession?: LibraryRunningSession | null;
   refreshKey?: number;
   dirtyMacroId?: string | null;
   dirtyClickerId?: string | null;
-  dirtyScriptId?: string | null;
   recentListMax?: number;
   confirmTrash?: boolean;
   confirmDeleteFolder?: boolean;
+  confirmLaunchFromHome?: boolean;
+  openOnSingleClick?: boolean;
   /** External create (stage empty, Ctrl+N, tab bar) → inline draft in the tree. */
   createRequest?: LibraryCreateRequest | null;
   onOpen: (row: AutomationRow) => void;
   onCreateMacro?: () => void;
   onCreateClicker?: () => void;
-  onCreateScript?: () => void;
   onRefresh?: () => void;
   onItemRenamed?: (
     kind: AutomationRow["kind"],
@@ -143,7 +149,7 @@ function buildFolderMenuItems(
     {
       id: "new-macro-in",
       label: t("automations.create.macro"),
-      icon: <Workflow size={14} aria-hidden />,
+      icon: <Link2 size={14} aria-hidden />,
       onSelect: () => void actions.createItem("macro", folder.id),
     },
     {
@@ -151,12 +157,6 @@ function buildFolderMenuItems(
       label: t("automations.create.clicker"),
       icon: <MousePointer2 size={14} aria-hidden />,
       onSelect: () => void actions.createItem("clicker", folder.id),
-    },
-    {
-      id: "new-script-in",
-      label: t("automations.create.script"),
-      icon: <Code2 size={14} aria-hidden />,
-      onSelect: () => void actions.createItem("script", folder.id),
     },
     { id: "sep-f", label: "", separator: true },
     {
@@ -171,13 +171,15 @@ function buildFolderMenuItems(
 
 export function WorkspaceLibrary({
   activeKey,
+  runningSession = null,
   refreshKey,
   dirtyMacroId,
   dirtyClickerId,
-  dirtyScriptId,
   recentListMax = 12,
   confirmTrash = true,
   confirmDeleteFolder = true,
+  confirmLaunchFromHome = false,
+  openOnSingleClick = true,
   createRequest = null,
   onOpen,
   onRefresh,
@@ -188,9 +190,12 @@ export function WorkspaceLibrary({
   const t = useT();
   const toast = useToast();
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [scope, setScope] = useState<LibScope>("all");
   const [kindFilter, setKindFilter] = useState<AutomationKindFilter>("all");
+  const searchVisible = searchOpen || query.length > 0;
+  const runningLabel = t("shell.library.runningActive");
 
   useEffect(() => {
     function onKey(e: globalThis.KeyboardEvent) {
@@ -198,12 +203,20 @@ export function WorkspaceLibrary({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       e.preventDefault();
-      searchInputRef.current?.focus();
-      searchInputRef.current?.select();
+      setSearchOpen(true);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (!searchVisible) return;
+    const id = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [searchVisible]);
 
   /** Folders start collapsed; ids present here are expanded (persisted). */
   const [expanded, setExpanded] = useState<Set<string>>(loadExpandedFolderIds);
@@ -212,6 +225,8 @@ export function WorkspaceLibrary({
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(
     () => new Set(),
   );
+  const selectedKeysRef = useRef(selectedKeys);
+  selectedKeysRef.current = selectedKeys;
   const selectionAnchorRef = useRef<string | null>(null);
   const prevFocusKeyRef = useRef<string | null>(null);
   const curFocusKeyRef = useRef<string | null>(null);
@@ -249,7 +264,6 @@ export function WorkspaceLibrary({
   const [draftItem, setDraftItem] = useState<{
     kind: AutomationRow["kind"];
     folderId: string | null;
-    scriptOpts?: ScriptCreateOpts;
   } | null>(null);
   const [draftItemRemountKey, setDraftItemRemountKey] = useState(0);
   const moveRowRef = useRef<
@@ -272,6 +286,7 @@ export function WorkspaceLibrary({
     allRows,
     folders,
     loading,
+    loadError,
     refresh,
     captureSnapshot,
     applyLocalMove,
@@ -280,7 +295,6 @@ export function WorkspaceLibrary({
   } = useUnifiedAutomations({
     dirtyMacroId,
     dirtyClickerId,
-    dirtyScriptId,
     refreshKey,
     query,
     filter: "all",
@@ -367,6 +381,16 @@ export function WorkspaceLibrary({
     (r: AutomationRow) => matchesLibraryQuery(r, q),
     [q],
   );
+
+  const runningKey = useMemo(() => {
+    if (!runningSession) return null;
+    const row = allRows.find(
+      (r) =>
+        r.kind === runningSession.kind &&
+        (r.id === runningSession.name || r.name === runningSession.name),
+    );
+    return row ? rowDomKey(row) : null;
+  }, [allRows, runningSession]);
 
   const activeBrowse = useMemo(
     () => filterBrowseRows(allRows, kindFilter),
@@ -464,7 +488,6 @@ export function WorkspaceLibrary({
   const {
     commitCreateFolder,
     commitCreateItem,
-    promptScriptCreateOpts,
     startFolderRename,
     applyFolderRename,
     renameFolder,
@@ -474,6 +497,7 @@ export function WorkspaceLibrary({
     renameRow,
     duplicateRow,
     toggleFavorite,
+    setItemIcon,
     setLocked,
     deleteRow,
     deleteRows,
@@ -492,6 +516,7 @@ export function WorkspaceLibrary({
     onItemDeleted,
     confirmTrash,
     confirmDeleteFolder,
+    confirmLaunchFromHome,
     captureSnapshot,
     applyLocalMove,
     replaceAutomationsSnapshot,
@@ -558,19 +583,79 @@ export function WorkspaceLibrary({
         selectionAnchorRef.current = anchor;
         return;
       }
-      clearSelection();
       selectionAnchorRef.current = key;
-      openRow(row);
+      if (openOnSingleClick) {
+        clearSelection();
+        openRow(row);
+        return;
+      }
+      // Select mode: first click selects; click again on the same sole
+      // selection opens (Explorer-like). Double-click also opens via LibItem.
+      const selected = selectedKeysRef.current;
+      const alreadySolo = selected.size === 1 && selected.has(key);
+      if (alreadySolo) {
+        clearSelection();
+        openRow(row);
+        return;
+      }
+      setSelectedKeys(new Set([key]));
+      setFocusKey(key);
     },
     [
       activeKey,
       clearSelection,
       focusKey,
+      openOnSingleClick,
       openRow,
       shouldSuppressClick,
       visibleItemRows,
     ],
   );
+
+  const importLibraryFile = useCallback(async () => {
+    try {
+      const result = await pickAndImportLibraryFile({
+        t,
+        confirmZip: async () =>
+          confirmAction({
+            title: t("automations.io.zipConfirmTitle"),
+            message: t("automations.io.zipConfirmMessage"),
+            confirmLabel: t("automations.io.zipConfirm"),
+            danger: true,
+          }),
+      });
+      if (result.type === "cancel") return;
+      if (result.type === "zip") {
+        toast.success(t("automations.io.importZipOk"));
+        bump();
+        onRefresh?.();
+        return;
+      }
+      toast.success(
+        t("automations.io.importOk", { name: result.item.name }),
+      );
+      bump();
+      onRefresh?.();
+      onOpen({
+        kind: result.item.kind,
+        id: result.item.id,
+        name: result.item.name,
+        triggerLabel: "",
+        folderLabel: "—",
+        folderId: null,
+        status: "healthy",
+        lastRunLabel: "—",
+        favorite: false,
+        locked: false,
+        dirty: false,
+        sortOrder: 0,
+      });
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : t("automations.io.importFail"),
+      );
+    }
+  }, [bump, onOpen, onRefresh, t, toast]);
 
   const openSelected = useCallback(() => {
     const MAX_OPEN = 12;
@@ -623,13 +708,7 @@ export function WorkspaceLibrary({
   }, [clearSelection]);
 
   const startCreateItem = useCallback(
-    async (kind: AutomationRow["kind"], folderId: string | null) => {
-      let scriptOpts: ScriptCreateOpts | undefined;
-      if (kind === "script") {
-        const opts = await promptScriptCreateOpts();
-        if (!opts) return;
-        scriptOpts = opts;
-      }
+    (kind: AutomationRow["kind"], folderId: string | null) => {
       clearSelection();
       setDraftFolder(null);
       if (folderId) {
@@ -640,12 +719,12 @@ export function WorkspaceLibrary({
           return next;
         });
       }
-      setDraftItem({ kind, folderId, scriptOpts });
+      setDraftItem({ kind, folderId });
       setDraftItemRemountKey((n) => n + 1);
       setEditingKey(DRAFT_ITEM_KEY);
       setFocusKey(DRAFT_ITEM_KEY);
     },
-    [clearSelection, promptScriptCreateOpts],
+    [clearSelection],
   );
 
   const onCommitDraftFolder = useCallback(
@@ -680,7 +759,6 @@ export function WorkspaceLibrary({
         draftItem.kind,
         name,
         draftItem.folderId,
-        draftItem.scriptOpts,
       );
       if (focus) {
         clearDraftItem();
@@ -702,7 +780,7 @@ export function WorkspaceLibrary({
       startCreateFolder(null);
       return;
     }
-    void startCreateItem(createRequest.kind, null);
+    startCreateItem(createRequest.kind, null);
   }, [createRequest, startCreateFolder, startCreateItem]);
 
   const focusedFolder = useMemo(() => {
@@ -717,15 +795,11 @@ export function WorkspaceLibrary({
   const draftItemAriaLabel =
     draftItem?.kind === "clicker"
       ? t("automations.create.clicker")
-      : draftItem?.kind === "script"
-        ? t("automations.create.script")
-        : t("automations.create.macro");
+      : t("automations.create.macro");
   const draftItemInitialName =
     draftItem?.kind === "clicker"
       ? t("shell.newClicker")
-      : draftItem?.kind === "script"
-        ? t("shell.newScriptName")
-        : t("shell.newMacro");
+      : t("shell.newMacro");
 
   const createMenuItems: MenuItemDef[] = [
     {
@@ -740,26 +814,69 @@ export function WorkspaceLibrary({
     {
       id: "macro",
       label: t("automations.create.macro"),
-      icon: <Workflow size={14} aria-hidden />,
+      icon: <Link2 size={14} aria-hidden />,
       onSelect: () =>
-        void startCreateItem("macro", focusedFolder?.id ?? null),
+        startCreateItem("macro", focusedFolder?.id ?? null),
     },
     {
       id: "clicker",
       label: t("automations.create.clicker"),
       icon: <MousePointer2 size={14} aria-hidden />,
       onSelect: () =>
-        void startCreateItem("clicker", focusedFolder?.id ?? null),
+        startCreateItem("clicker", focusedFolder?.id ?? null),
     },
+    { id: "sep-show", label: "", separator: true },
     {
-      id: "script",
-      label: t("automations.create.script"),
-      icon: <Code2 size={14} aria-hidden />,
-      onSelect: () =>
-        void startCreateItem("script", focusedFolder?.id ?? null),
+      id: "show",
+      label: t("automations.menu.empty.showFilters"),
+      icon: <LayoutGrid size={14} aria-hidden />,
+      submenu: [
+        {
+          id: "show-all",
+          label: t("automations.filter.kindAll"),
+          icon: <LayoutGrid size={14} aria-hidden />,
+          onSelect: () => selectKind("all"),
+        },
+        {
+          id: "show-macro",
+          label: t("automations.filter.kindMacro"),
+          icon: <Link2 size={14} aria-hidden />,
+          onSelect: () => selectKind("macro"),
+        },
+        {
+          id: "show-clicker",
+          label: t("automations.filter.kindClicker"),
+          icon: <MousePointer2 size={14} aria-hidden />,
+          onSelect: () => selectKind("clicker"),
+        },
+        {
+          id: "show-favorites",
+          label: t("automations.filter.favorites"),
+          icon: <Star size={14} aria-hidden />,
+          onSelect: () => selectScope("favorites"),
+        },
+        {
+          id: "show-recent",
+          label: t("automations.filter.recent"),
+          icon: <Clock size={14} aria-hidden />,
+          onSelect: () => selectScope("recent"),
+        },
+      ],
     },
   ];
 
+  const iconAccentLabelKeys = {
+    amber: "automations.menu.row.iconColorAmber",
+    coral: "automations.menu.row.iconColorCoral",
+    mint: "automations.menu.row.iconColorMint",
+    sky: "automations.menu.row.iconColorSky",
+    violet: "automations.menu.row.iconColorViolet",
+    rose: "automations.menu.row.iconColorRose",
+  } as const;
+  const iconAccentOptions = LIB_ICON_ACCENTS.map((id) => ({
+    id,
+    label: t(iconAccentLabelKeys[id]),
+  }));
 
   function openItemMenu(e: MouseEvent, row: AutomationRow) {
     e.preventDefault();
@@ -770,6 +887,8 @@ export function WorkspaceLibrary({
       onRename: () => void renameRow(row),
       onDuplicate: () => void duplicateRow(row),
       onToggleFavorite: () => void toggleFavorite(row),
+      onSetIconAccent: (accent) => void setItemIcon(row, accent),
+      iconAccentOptions,
       onLock: () => void setLocked(row, true),
       onUnlock: () => void setLocked(row, false),
       onReveal: () => void revealRow(row),
@@ -790,7 +909,7 @@ export function WorkspaceLibrary({
       buildFolderMenuItems(folder, t, {
         renameFolder,
         createFolder: startCreateFolder,
-        createItem: (kind, folderId) => void startCreateItem(kind, folderId),
+        createItem: (kind, folderId) => startCreateItem(kind, folderId),
         deleteFolder,
       }),
     );
@@ -822,6 +941,7 @@ export function WorkspaceLibrary({
     onFocusFolder: (f) => setFocusKey(folderNavKey(f.id)),
     onOpenItem: openRow,
     onActivateItem: activateRow,
+    openOnSingleClick,
     onItemContextMenu: openItemMenu,
     onItemPointerDown,
     onStartItemRename: startRowRename,
@@ -926,49 +1046,6 @@ export function WorkspaceLibrary({
     }
   }
 
-  type FilterChip =
-    | { id: "kind"; kind: AutomationKindFilter; label: string; icon: ReactNode }
-    | { id: "scope"; scope: Exclude<LibScope, "all">; label: string; icon: ReactNode };
-
-  const filterChips: FilterChip[] = [
-    {
-      id: "kind",
-      kind: "all",
-      label: t("automations.filter.kindAll"),
-      icon: <LayoutGrid size={16} aria-hidden />,
-    },
-    {
-      id: "kind",
-      kind: "macro",
-      label: t("automations.filter.kindMacro"),
-      icon: <Workflow size={16} aria-hidden />,
-    },
-    {
-      id: "kind",
-      kind: "clicker",
-      label: t("automations.filter.kindClicker"),
-      icon: <MousePointer2 size={16} aria-hidden />,
-    },
-    {
-      id: "kind",
-      kind: "script",
-      label: t("automations.filter.kindScript"),
-      icon: <Code2 size={16} aria-hidden />,
-    },
-    {
-      id: "scope",
-      scope: "favorites",
-      label: t("automations.filter.favorites"),
-      icon: <Star size={16} aria-hidden />,
-    },
-    {
-      id: "scope",
-      scope: "recent",
-      label: t("automations.filter.recent"),
-      icon: <Clock size={16} aria-hidden />,
-    },
-  ];
-
   const emptyForScopeList = () =>
     libraryEmptyForScope({
       t,
@@ -986,6 +1063,9 @@ export function WorkspaceLibrary({
       allRowsLength: allRows.length,
       onClearSearch: () => setQuery(""),
       onClearKind: () => selectKind("all"),
+      onCreateMacro: () => startCreateItem("macro", null),
+      onCreateClicker: () => startCreateItem("clicker", null),
+      onImport: () => void importLibraryFile(),
     });
 
   function renderItemList(list: AutomationRow[]) {
@@ -997,11 +1077,14 @@ export function WorkspaceLibrary({
         key={`${row.kind}:${row.id}`}
         row={row}
         activeKey={activeKey}
+        runningKey={runningKey}
+        runningLabel={runningLabel}
         focusKey={focusKey}
         draggingKey={draggingKey}
         dropIndicator={dropIndicator}
         editingKey={editingKey}
         selectedKeys={selectedKeys}
+        openOnSingleClick={openOnSingleClick}
         onOpen={openRow}
         onActivate={activateRow}
         onContextMenu={openItemMenu}
@@ -1039,74 +1122,70 @@ export function WorkspaceLibrary({
       onPointerDown={onLibraryPointerDown}
     >
       <div className="caster-lib-chrome">
-        <label className="caster-lib-search caster-lib-search--full">
-          <Search size={12} aria-hidden className="caster-lib-search-icon" />
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query) {
-                e.preventDefault();
-                setQuery("");
-              }
-            }}
-            placeholder={t("automations.search.placeholder")}
-            aria-label={t("automations.search.aria")}
-          />
-          {query ? (
-            <button
-              type="button"
-              className="caster-lib-chip caster-lib-chip--clear"
-              aria-label={t("automations.empty.clearSearch")}
-              onClick={() => setQuery("")}
-            >
-              <X size={12} aria-hidden />
-            </button>
-          ) : (
-            <kbd className="caster-lib-search-hint" aria-hidden>
-              Ctrl+F
-            </kbd>
-          )}
-        </label>
-
-        <div
-          className="caster-lib-kind-strip"
-          role="group"
-          aria-label={t("automations.filter.kindAria")}
-        >
-          {filterChips.map((chip) => {
-            const active =
-              chip.id === "kind"
-                ? scope === "all" && kindFilter === chip.kind
-                : scope === chip.scope;
-            const key =
-              chip.id === "kind" ? `kind:${chip.kind}` : `scope:${chip.scope}`;
-            return (
-              <Tooltip key={key} content={chip.label} side="bottom">
+        <div className="caster-lib-chrome-head">
+          {searchVisible ? (
+            <label className="caster-lib-search caster-lib-search--inline">
+              <Search size={12} aria-hidden className="caster-lib-search-icon" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setQuery("");
+                    setSearchOpen(false);
+                  }
+                }}
+                onBlur={() => {
+                  if (!query) setSearchOpen(false);
+                }}
+                placeholder={t("automations.search.placeholder")}
+                aria-label={t("automations.search.aria")}
+              />
+              {query ? (
                 <button
                   type="button"
-                  className={cx("caster-lib-chip", active && "is-active")}
-                  aria-pressed={active}
-                  aria-label={chip.label}
+                  className="caster-lib-chip caster-lib-chip--clear"
+                  aria-label={t("automations.empty.clearSearch")}
                   onClick={() => {
-                    if (chip.id === "kind") selectKind(chip.kind);
-                    else selectScope(chip.scope);
+                    setQuery("");
+                    searchInputRef.current?.focus();
                   }}
                 >
-                  {chip.icon}
+                  <X size={12} aria-hidden />
                 </button>
-              </Tooltip>
-            );
-          })}
-        </div>
-
-        {scope === "all" ? (
-          <div className="caster-lib-folders-band caster-lib-folders-band--slim">
-            <span className="caster-lib-folders-title">
-              {t("automations.folder.manageLabel")}
+              ) : null}
+            </label>
+          ) : (
+            <span className="caster-lib-chrome-title">
+              {t("shell.library.title")}
             </span>
+          )}
+          <div className="caster-lib-chrome-actions">
+            <Tooltip content={t("shell.library.searchToggle")} side="bottom">
+              <button
+                type="button"
+                className={cx(
+                  "caster-lib-chip",
+                  "caster-lib-chip--ghost",
+                  searchVisible && "is-active",
+                )}
+                aria-pressed={searchVisible}
+                aria-label={t("shell.library.searchToggle")}
+                onClick={() => {
+                  if (searchVisible) {
+                    setQuery("");
+                    setSearchOpen(false);
+                    return;
+                  }
+                  setSearchOpen(true);
+                }}
+              >
+                <Search size={15} aria-hidden strokeWidth={1.75} />
+              </button>
+            </Tooltip>
             <DropdownMenu
               label={t("automations.create.label")}
               ariaLabel={t("automations.create.aria")}
@@ -1117,7 +1196,7 @@ export function WorkspaceLibrary({
               <Plus size={15} aria-hidden strokeWidth={1.75} />
             </DropdownMenu>
           </div>
-        ) : null}
+        </div>
       </div>
 
       <div
@@ -1129,7 +1208,32 @@ export function WorkspaceLibrary({
         onKeyDown={onTreeKeyDown}
       >
         <div className="caster-lib-tree-root">
-          {scope === "favorites" ? (
+          {loading && allRows.length === 0 ? (
+            <div className="caster-lib-empty" aria-busy="true">
+              <p className="caster-lib-empty-title">
+                {t("automations.empty.loadingTitle")}
+              </p>
+              <p className="caster-lib-empty-lead">
+                {t("automations.empty.loadingLead")}
+              </p>
+            </div>
+          ) : loadError && allRows.length === 0 ? (
+            <div className="caster-lib-empty">
+              <p className="caster-lib-empty-title">
+                {t("automations.empty.loadFailedTitle")}
+              </p>
+              <p className="caster-lib-empty-lead">
+                {t("automations.empty.loadFailedLead")}
+              </p>
+              <button
+                type="button"
+                className="caster-lib-empty-action"
+                onClick={() => void refresh({ silent: false })}
+              >
+                {t("automations.empty.retry")}
+              </button>
+            </div>
+          ) : scope === "favorites" ? (
             renderItemList(favVisible)
           ) : scope === "recent" ? (
             renderItemList(recentVisible)
@@ -1149,6 +1253,8 @@ export function WorkspaceLibrary({
                   dropTarget={dropTarget}
                   dropIndicator={dropIndicator}
                   activeKey={activeKey}
+                  runningKey={runningKey}
+                  runningLabel={runningLabel}
                   focusKey={focusKey}
                   draggingKey={draggingKey}
                   editingKey={editingKey}
@@ -1205,11 +1311,14 @@ export function WorkspaceLibrary({
                       key={`${row.kind}:${row.id}`}
                       row={row}
                       activeKey={activeKey}
+                      runningKey={runningKey}
+                      runningLabel={runningLabel}
                       focusKey={focusKey}
                       draggingKey={draggingKey}
                       dropIndicator={dropIndicator}
                       editingKey={editingKey}
                       selectedKeys={selectedKeys}
+                      openOnSingleClick={openOnSingleClick}
                       onOpen={openRow}
                       onActivate={activateRow}
                       onContextMenu={openItemMenu}

@@ -24,7 +24,7 @@ function baseRow(
 }
 
 describe("buildAutomationRowMenuItems", () => {
-  it("labels delete for macro/clicker and script", () => {
+  it("labels delete and launch for macro/clicker", () => {
     const actions = {
       onOpen: vi.fn(),
       onLaunch: vi.fn(),
@@ -35,14 +35,14 @@ describe("buildAutomationRowMenuItems", () => {
       t,
       actions,
     );
-    const scriptItems = buildAutomationRowMenuItems(
-      baseRow({ kind: "script", id: "S", name: "S" }),
+    const clickerItems = buildAutomationRowMenuItems(
+      baseRow({ kind: "clicker", id: "C", name: "C" }),
       t,
       actions,
     );
     expect(macroItems.find((i) => i.id === "delete")?.label).toBe("Supprimer");
-    expect(scriptItems.find((i) => i.id === "delete")?.label).toBe("Supprimer");
-    expect(scriptItems.find((i) => i.id === "launch")?.label).toBe("Exécuter");
+    expect(clickerItems.find((i) => i.id === "delete")?.label).toBe("Supprimer");
+    expect(macroItems.find((i) => i.id === "launch")?.label).toBe("Lancer");
   });
 
   it("omits current folder and root when already unfiled", () => {
@@ -106,15 +106,7 @@ describe("buildAutomationRowMenuItems", () => {
       actions,
     );
     expect(macro.find((i) => i.id === "convert")?.submenu?.map((s) => s.id)).toEqual([
-      "convert-script",
-    ]);
-    const script = buildAutomationRowMenuItems(
-      baseRow({ kind: "script", id: "S", name: "S" }),
-      t,
-      actions,
-    );
-    expect(script.find((i) => i.id === "convert")?.submenu?.map((s) => s.id)).toEqual([
-      "convert-macro",
+      "convert-clicker",
     ]);
     const clicker = buildAutomationRowMenuItems(
       baseRow({ kind: "clicker", id: "C", name: "C" }),
@@ -123,7 +115,6 @@ describe("buildAutomationRowMenuItems", () => {
     );
     expect(clicker.find((i) => i.id === "convert")?.submenu?.map((s) => s.id)).toEqual([
       "convert-macro",
-      "convert-script",
     ]);
   });
 

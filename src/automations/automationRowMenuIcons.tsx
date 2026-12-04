@@ -1,17 +1,18 @@
 import {
   ArrowRightLeft,
-  Code2,
   Copy,
   Download,
   Folder,
   FolderOpen,
+  Link2,
   Lock,
   LockOpen,
+  MousePointer2,
+  Palette,
   PenLine,
   Play,
   Star,
   Trash2,
-  Workflow,
 } from "lucide-react";
 import type { AutomationRowMenuActions } from "./automationRowMenuItems";
 
@@ -31,9 +32,10 @@ export function automationRowMenuIcons(): NonNullable<
     reveal: <FolderOpen size={14} aria-hidden />,
     goToFolder: <Folder size={14} aria-hidden />,
     convert: <ArrowRightLeft size={14} aria-hidden />,
-    convertMacro: <Workflow size={14} aria-hidden />,
-    convertScript: <Code2 size={14} aria-hidden />,
+    convertMacro: <Link2 size={14} aria-hidden />,
+    convertClicker: <MousePointer2 size={14} aria-hidden />,
     export: <Download size={14} aria-hidden />,
     delete: <Trash2 size={14} aria-hidden />,
+    iconColor: <Palette size={14} aria-hidden />,
   };
 }

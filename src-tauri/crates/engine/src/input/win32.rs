@@ -471,6 +471,7 @@ pub(crate) fn list_visible_process_exes() -> Vec<String> {
         .collect()
 }
 
+#[allow(dead_code)] // reserved for on-demand icon fetch (list poll must stay icon-free)
 fn exe_icon_data_url(path: &str) -> Option<String> {
     unsafe {
         let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
@@ -590,15 +591,14 @@ pub(crate) fn list_visible_process_exe_entries() -> Vec<ProcessExeEntry> {
         );
     }
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    // Do not embed icon data-URLs here: the process picker polls this list and
+    // shipping dozens of base64 PNGs every few seconds OOMs the WebView.
     pairs
         .into_iter()
-        .map(|(name, path)| {
-            let icon_data_url = exe_icon_data_url(&path);
-            ProcessExeEntry {
-                name,
-                path,
-                icon_data_url,
-            }
+        .map(|(name, path)| ProcessExeEntry {
+            name,
+            path,
+            icon_data_url: None,
         })
         .collect()
 }

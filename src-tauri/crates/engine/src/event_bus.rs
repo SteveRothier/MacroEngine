@@ -68,9 +68,6 @@ pub enum EngineEvent {
     RecordProgress {
         count: usize,
     },
-    ScriptStep {
-        method: String,
-    },
     ZoneFeedback {
         kind: ZoneFeedbackKind,
     },

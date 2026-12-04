@@ -137,7 +137,6 @@ type Props = {
   addMenuItems?: ActionPickerEntry[];
   addMenuOpen?: boolean;
   onAddMenuOpenChange?: (open: boolean) => void;
-  onOpenScript?: (scriptId: string, label?: string) => void;
 };
 
 const DRAG_THRESHOLD_PX = 6;
@@ -625,9 +624,7 @@ export function ActionList({
   addMenuItems,
   addMenuOpen,
   onAddMenuOpenChange,
-  onOpenScript: _onOpenScript,
 }: Props) {
-  void _onOpenScript;
   const t = useT();
   const rows: FlatRow[] = flattenTree(actions);
   const displayItems = useMemo(

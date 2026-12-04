@@ -174,7 +174,9 @@ pub enum AccueilFilter {
     All,
     Favorites,
     Recent,
-    Scripts,
+    /// Legacy value from removed Script product; treated as All after load.
+    #[serde(other)]
+    LegacyOther,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -194,14 +196,6 @@ pub struct AccueilPrefs {
     pub confirm_trash: bool,
     #[serde(default = "default_true")]
     pub confirm_delete_folder: bool,
-    #[serde(default = "default_true")]
-    pub show_scripts_in_all: bool,
-    /// When false, hide script modules from Accueil lists (default: hide).
-    #[serde(default)]
-    pub show_modules_in_all: bool,
-    /// Script languages hidden from Accueil lists (`javascript`, `typescript`).
-    #[serde(default)]
-    pub hide_script_languages: Vec<String>,
     #[serde(default = "default_true")]
     pub sync_library_sort_on_reorder: bool,
     #[serde(default = "default_double_click_ms")]
@@ -227,9 +221,6 @@ impl Default for AccueilPrefs {
             open_on_single_click: true,
             confirm_trash: true,
             confirm_delete_folder: true,
-            show_scripts_in_all: true,
-            show_modules_in_all: false,
-            hide_script_languages: Vec::new(),
             sync_library_sort_on_reorder: true,
             double_click_delay_ms: 300,
             drag_threshold_px: 6,
@@ -300,8 +291,6 @@ pub struct ShellPrefs {
     pub last_clicker_id: Option<String>,
     #[serde(default)]
     pub last_macro_id: Option<String>,
-    #[serde(default)]
-    pub last_script_id: Option<String>,
     #[serde(default = "default_journal_max_lines")]
     pub journal_max_lines: u32,
 }
@@ -329,7 +318,6 @@ impl Default for ShellPrefs {
             ui_locale: UiLocale::default(),
             last_clicker_id: None,
             last_macro_id: None,
-            last_script_id: None,
             journal_max_lines: 80,
         }
     }
@@ -382,27 +370,6 @@ impl Default for ConfirmationsPrefs {
             delete_action: true,
             close_dirty_tab: true,
             reset_clicker: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ScriptsPrefs {
-    #[serde(default)]
-    pub default_timeout_ms: u32,
-    #[serde(default)]
-    pub clear_console_on_run: bool,
-    #[serde(default = "default_true")]
-    pub show_perm_badges_on_home: bool,
-}
-
-impl Default for ScriptsPrefs {
-    fn default() -> Self {
-        Self {
-            default_timeout_ms: 0,
-            clear_console_on_run: false,
-            show_perm_badges_on_home: true,
         }
     }
 }
@@ -491,8 +458,6 @@ pub struct AppSettings {
     #[serde(default)]
     pub confirmations: ConfirmationsPrefs,
     #[serde(default)]
-    pub scripts: ScriptsPrefs,
-    #[serde(default)]
     pub appearance: AppearancePrefs,
 }
 
@@ -517,7 +482,6 @@ impl Default for AppSettings {
             shell: ShellPrefs::default(),
             automation: AutomationPrefs::default(),
             confirmations: ConfirmationsPrefs::default(),
-            scripts: ScriptsPrefs::default(),
             appearance: AppearancePrefs::default(),
         }
     }
@@ -536,6 +500,9 @@ pub fn normalize_app_settings(s: &mut AppSettings) {
     s.shell.recent_list_max = s.shell.recent_list_max.min(50);
     s.accueil.double_click_delay_ms = s.accueil.double_click_delay_ms.clamp(150, 800);
     s.accueil.drag_threshold_px = s.accueil.drag_threshold_px.clamp(2, 24);
+    if matches!(s.accueil.default_filter, AccueilFilter::LegacyOther) {
+        s.accueil.default_filter = AccueilFilter::All;
+    }
 }
 
 #[derive(Debug, Error)]
@@ -639,8 +606,7 @@ mod tests {
             obj.remove("shell");
             obj.remove("automation");
             obj.remove("confirmations");
-            obj.remove("scripts");
-            obj.remove("appearance");
+                        obj.remove("appearance");
         }
         fs::write(&path, serde_json::to_string(&legacy).unwrap()).unwrap();
         let loaded = load_settings(&dir).unwrap();
@@ -648,8 +614,7 @@ mod tests {
         assert!(loaded.shell.confirm_quit_if_running);
         assert!(loaded.shell.toast_on_finish);
         assert_eq!(loaded.appearance.density, UiDensity::Comfortable);
-        assert_eq!(loaded.scripts.default_timeout_ms, 0);
-        let _ = fs::remove_dir_all(dir);
+                let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

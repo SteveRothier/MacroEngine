@@ -5,19 +5,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use caster_engine::{
-    assert_not_locked, convert_library_item_lang, create_library_folder, create_macro, delete_library_folder, delete_macro,
-    delete_preset, delete_script, duplicate_macro, duplicate_preset, enrich_macro_summaries,
-    export_macro_to_path, export_preset_to_path, export_script_to_path, get_library_index,
-    import_macro_from_path, import_preset_from_path, import_script_from_path, list_library_items,
+    assert_not_locked, convert_library_item, create_library_folder, create_macro, delete_library_folder, delete_macro,
+    delete_preset, duplicate_macro, duplicate_preset, enrich_macro_summaries,
+    export_macro_to_path, export_preset_to_path, get_library_index,
+    import_macro_from_path, import_preset_from_path, list_library_items,
     list_library_items_from_index, list_macro_summaries, list_macros, list_preset_summaries,
-    list_presets, list_script_summaries, list_scripts, load_macro, load_preset, load_quick_access,
-    load_script, load_settings, list_visible_process_exe_entries,
+    list_presets, load_macro, load_preset, load_quick_access,
+    load_settings, list_visible_process_exe_entries,
     list_visible_process_exes, macro_to_json,
     move_library_item, overlay_bands, overlay_markers_fixed, overlay_markers_points,
     parse_macro_json, prepare_library_index, prune_orphans,
     remove_library_entry, rename_library_entry_key, rename_library_folder,
     reorder_library_folders, rename_macro, rename_preset, save_macro_checked, save_preset,
-    set_library_folder_parent, save_preset_with_trigger, save_quick_access, save_script, save_settings,
+    set_library_folder_parent, save_preset_with_trigger, save_quick_access, save_settings,
     set_favorite, set_library_item_enabled, set_library_item_icon, set_library_item_locked,
     normalize_app_settings, AccueilPrefs,
     AppearancePrefs, AppSettings, AppState, AutomationPrefs, ClickPoint, ClickerConfig,
@@ -25,9 +25,9 @@ use caster_engine::{
     ClickerPreset, ClickerPresetSummary, ConfirmationsPrefs, ConvertMode, ConvertResult, DrawnRect,
     EngineEvent, EngineState, HotkeyBindings, LibraryFolder, LibraryIndexDto, LibraryKind,
     ListLibraryQuery, LogLevel, MacroDocument, MacroSummary, NativeZoneOverlay, PickedPoint,
-    ProcessFilter, ProcessFilterPreset, QuickAccess, QuickKind, RecordOptions, ScreenGeom, ScreenGeomDto, ScriptDoc,
-    ScriptLanguage, ScriptSourceDiagnostic, ScriptSummary, ScriptsPrefs, ShellPrefs, StopZone,
-    ThemeMode, Trigger, UiLocale, WindowBounds, check_script_source, clamp_overlay_opacity,
+    ProcessFilter, ProcessFilterPreset, QuickAccess, QuickKind, RecordOptions, ScreenGeom, ScreenGeomDto,
+    ShellPrefs, StopZone,
+    ThemeMode, Trigger, UiLocale, WindowBounds, clamp_overlay_opacity,
     pick_on_click, settings_path, CancellationToken,
 };
 use serde::{Deserialize, Serialize};
@@ -72,7 +72,6 @@ struct UiPrefs {
     shell: ShellPrefs,
     automation: AutomationPrefs,
     confirmations: ConfirmationsPrefs,
-    scripts: ScriptsPrefs,
     appearance: AppearancePrefs,
 }
 
@@ -641,7 +640,6 @@ fn convert_library_item_cmd(
     id: String,
     to_kind: String,
     mode: String,
-    language: Option<String>,
 ) -> Result<ConvertResult, String> {
     let from = LibraryKind::parse(&from_kind).map_err(|e| e.to_string())?;
     let to = LibraryKind::parse(&to_kind).map_err(|e| e.to_string())?;
@@ -650,14 +648,7 @@ fn convert_library_item_cmd(
         "transpile" => ConvertMode::Transpile,
         _ => ConvertMode::Wrap,
     };
-    let lang = match language.as_deref() {
-        Some("typescript") | Some("Typescript") => ScriptLanguage::Typescript,
-        Some("python") | Some("Python") => {
-            return Err("unsupported language".into());
-        }
-        _ => ScriptLanguage::Javascript,
-    };
-    convert_library_item_lang(&dir.0, from, &id, to, mode, lang).map_err(|e| e.to_string())
+    convert_library_item(&dir.0, from, &id, to, mode).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -716,25 +707,6 @@ fn import_library_macro_path(
     Ok(doc)
 }
 
-#[tauri::command]
-fn export_script_path(
-    dir: State<'_, SettingsDir>,
-    id: String,
-    path: String,
-) -> Result<(), String> {
-    export_script_to_path(&dir.0, &id, Path::new(&path)).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn import_script_path(
-    dir: State<'_, SettingsDir>,
-    engine: State<'_, AppState>,
-    path: String,
-) -> Result<ScriptDoc, String> {
-    let doc = import_script_from_path(&dir.0, Path::new(&path)).map_err(|e| e.to_string())?;
-    rebuild_triggers(&engine);
-    Ok(doc)
-}
 
 #[tauri::command]
 fn list_clicker_library(dir: State<'_, SettingsDir>) -> Result<Vec<ClickerPresetSummary>, String> {
@@ -827,12 +799,7 @@ fn get_quick_access(dir: State<'_, SettingsDir>) -> Result<QuickAccess, String> 
     let mut qa = load_quick_access(&dir.0).map_err(|e| e.to_string())?;
     let clicker = list_presets(&dir.0).unwrap_or_default();
     let macros = list_macros(&dir.0).unwrap_or_default();
-    let scripts = list_scripts(&dir.0)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| s.id)
-        .collect::<Vec<_>>();
-    if prune_orphans(&mut qa, &clicker, &macros, &scripts) {
+    if prune_orphans(&mut qa, &clicker, &macros) {
         let _ = save_quick_access(&dir.0, &qa);
     }
     Ok(qa)
@@ -843,10 +810,8 @@ fn get_quick_access(dir: State<'_, SettingsDir>) -> Result<QuickAccess, String> 
 struct AutomationsHomeDto {
     macros: LibraryIndexDto,
     clickers: LibraryIndexDto,
-    scripts_library: LibraryIndexDto,
     macro_summaries: Vec<MacroSummary>,
     clicker_summaries: Vec<ClickerPresetSummary>,
-    scripts: Vec<ScriptSummary>,
     quick_access: QuickAccess,
     hotkeys: HotkeyBindings,
 }
@@ -863,33 +828,18 @@ fn get_automations_home_cmd(
         favorite_ids: Vec::new(),
     };
     let index = prepare_library_index(&dir.0).map_err(|e| e.to_string())?;
-    let scripts = list_script_summaries(&dir.0).unwrap_or_default();
-    let script_names: std::collections::HashMap<String, String> = scripts
-        .iter()
-        .map(|s| (s.id.clone(), s.name.clone()))
-        .collect();
     let macros = list_library_items_from_index(
         &index,
         &dir.0,
         LibraryKind::Macro,
         empty_q.clone(),
-        None,
     )
     .map_err(|e| e.to_string())?;
     let clickers = list_library_items_from_index(
         &index,
         &dir.0,
         LibraryKind::Clicker,
-        empty_q.clone(),
-        None,
-    )
-    .map_err(|e| e.to_string())?;
-    let scripts_library = list_library_items_from_index(
-        &index,
-        &dir.0,
-        LibraryKind::Script,
         empty_q,
-        Some(&script_names),
     )
     .map_err(|e| e.to_string())?;
     let macro_summaries = enrich_macro_summaries_cmd(&dir.0)?;
@@ -897,18 +847,15 @@ fn get_automations_home_cmd(
     let mut qa = load_quick_access(&dir.0).map_err(|e| e.to_string())?;
     let clicker_ids = list_presets(&dir.0).unwrap_or_default();
     let macro_ids = list_macros(&dir.0).unwrap_or_default();
-    let script_ids: Vec<String> = scripts.iter().map(|s| s.id.clone()).collect();
-    if prune_orphans(&mut qa, &clicker_ids, &macro_ids, &script_ids) {
+    if prune_orphans(&mut qa, &clicker_ids, &macro_ids) {
         let _ = save_quick_access(&dir.0, &qa);
     }
     let hotkeys = engine.hotkey_bindings();
     Ok(AutomationsHomeDto {
         macros,
         clickers,
-        scripts_library,
         macro_summaries,
         clicker_summaries,
-        scripts,
         quick_access: qa,
         hotkeys,
     })
@@ -970,8 +917,7 @@ fn parse_quick_kind(kind: &str) -> Result<QuickKind, String> {
     match kind {
         "clicker" => Ok(QuickKind::Clicker),
         "macro" => Ok(QuickKind::Macro),
-        "script" => Ok(QuickKind::Script),
-        _ => Err(format!("unknown quick kind: {kind}")),
+                _ => Err(format!("unknown quick kind: {kind}")),
     }
 }
 
@@ -1005,7 +951,6 @@ enum ResolvedLocale {
 struct TrayStrings {
     relaunch_clicker: &'static str,
     relaunch_macro: &'static str,
-    relaunch_script: &'static str,
     stop: &'static str,
     overlay: &'static str,
     open: &'static str,
@@ -1017,7 +962,6 @@ struct TrayStrings {
 const TRAY_FR: TrayStrings = TrayStrings {
     relaunch_clicker: "Relancer le dernier clicker",
     relaunch_macro: "Relancer la dernière macro",
-    relaunch_script: "Relancer le dernier script",
     stop: "Arrêter",
     overlay: "Afficher/Masquer overlay",
     open: "Ouvrir Caster",
@@ -1029,7 +973,6 @@ const TRAY_FR: TrayStrings = TrayStrings {
 const TRAY_EN: TrayStrings = TrayStrings {
     relaunch_clicker: "Relaunch last clicker",
     relaunch_macro: "Relaunch last macro",
-    relaunch_script: "Relaunch last script",
     stop: "Stop",
     overlay: "Show/Hide overlay",
     open: "Open Caster",
@@ -1122,11 +1065,7 @@ fn tray_tooltip(engine: &AppState, locale: ResolvedLocale) -> String {
                 Some(n) => format_macro_label(locale, &n),
                 None => "macro".into(),
             },
-            Some("script") => match name {
-                Some(n) => format!("script · {n}"),
-                None => "script".into(),
-            },
-            Some("record") => strings.recording.into(),
+                        Some("record") => strings.recording.into(),
             _ => strings.active.into(),
         };
         return format!("Caster — {detail}");
@@ -1145,9 +1084,7 @@ fn build_tray_menu(
     let start = MenuItem::with_id(app, "start", s.relaunch_clicker, true, None::<&str>)?;
     let start_macro =
         MenuItem::with_id(app, "start_macro", s.relaunch_macro, true, None::<&str>)?;
-    let start_script =
-        MenuItem::with_id(app, "start_script", s.relaunch_script, true, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop", s.stop, true, None::<&str>)?;
+        let stop = MenuItem::with_id(app, "stop", s.stop, true, None::<&str>)?;
     let overlay_item = MenuItem::with_id(app, "overlay", s.overlay, true, None::<&str>)?;
     let show = MenuItem::with_id(app, "show", s.open, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", s.quit, true, None::<&str>)?;
@@ -1156,7 +1093,6 @@ fn build_tray_menu(
         &[
             &start,
             &start_macro,
-            &start_script,
             &stop,
             &overlay_item,
             &show,
@@ -1231,7 +1167,6 @@ fn prefs_to_settings(engine: &AppState, p: &UiPrefs) -> AppSettings {
         shell: p.shell.clone(),
         automation: p.automation.clone(),
         confirmations: p.confirmations.clone(),
-        scripts: p.scripts.clone(),
         appearance: p.appearance.clone(),
     };
     normalize_app_settings(&mut s);
@@ -1255,7 +1190,6 @@ fn apply_prefs(p: &mut UiPrefs, settings: &AppSettings) {
     p.shell = settings.shell.clone();
     p.automation = settings.automation.clone();
     p.confirmations = settings.confirmations.clone();
-    p.scripts = settings.scripts.clone();
     p.appearance = settings.appearance.clone();
 }
 
@@ -1741,71 +1675,6 @@ fn reveal_library_entry(
     }
 }
 
-#[tauri::command]
-fn list_scripts_cmd(dir: State<'_, SettingsDir>) -> Result<Vec<ScriptDoc>, String> {
-    list_scripts(&dir.0).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn load_script_cmd(dir: State<'_, SettingsDir>, id: String) -> Result<ScriptDoc, String> {
-    load_script(&dir.0, &id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn save_script_cmd(
-    dir: State<'_, SettingsDir>,
-    engine: State<'_, AppState>,
-    doc: ScriptDoc,
-) -> Result<(), String> {
-    assert_not_locked(&dir.0, LibraryKind::Script, &doc.id).map_err(|e| e.to_string())?;
-    save_script(&dir.0, &doc).map_err(|e| e.to_string())?;
-    if let Err(e) = engine.rebuild_script_triggers() {
-        log::warn!("rebuild script triggers after save: {e}");
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn delete_script_cmd(dir: State<'_, SettingsDir>, id: String) -> Result<(), String> {
-    delete_script(&dir.0, &id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn run_script_session_cmd(
-    engine: State<'_, AppState>,
-    id: String,
-    dry_run: Option<bool>,
-    step_mode: Option<bool>,
-) -> Result<EngineStatusPayload, String> {
-    engine.start_script_session(
-        &id,
-        dry_run.unwrap_or(false),
-        step_mode.unwrap_or(false),
-    )?;
-    Ok(status_of(&engine, Some("script running".into())))
-}
-
-#[tauri::command]
-fn script_step_continue_cmd(engine: State<'_, AppState>) -> Result<(), String> {
-    engine.script_step_continue();
-    Ok(())
-}
-
-fn parse_script_language(language: &str) -> ScriptLanguage {
-    match language {
-        "typescript" | "Typescript" => ScriptLanguage::Typescript,
-        _ => ScriptLanguage::Javascript,
-    }
-}
-
-#[tauri::command]
-fn check_script_source_cmd(
-    source: String,
-    language: String,
-) -> Result<Vec<ScriptSourceDiagnostic>, String> {
-    let lang = parse_script_language(&language);
-    Ok(check_script_source(&source, lang))
-}
 
 #[tauri::command]
 fn export_app_settings(
@@ -1926,10 +1795,7 @@ fn set_hotkey_bindings(
     if let Err(e) = engine.rebuild_clicker_triggers() {
         log::warn!("rebuild clicker triggers after hotkey change: {e}");
     }
-    if let Err(e) = engine.rebuild_script_triggers() {
-        log::warn!("rebuild script triggers after hotkey change: {e}");
-    }
-    persist(&app, &engine);
+        persist(&app, &engine);
     Ok(engine.hotkey_bindings())
 }
 
@@ -1965,10 +1831,7 @@ fn rebuild_triggers(engine: &AppState) {
     if let Err(e) = engine.rebuild_clicker_triggers() {
         log::warn!("rebuild clicker triggers: {e}");
     }
-    if let Err(e) = engine.rebuild_script_triggers() {
-        log::warn!("rebuild script triggers: {e}");
     }
-}
 
 #[tauri::command]
 fn list_saved_macros(dir: State<'_, SettingsDir>) -> Result<Vec<String>, String> {
@@ -2862,13 +2725,7 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                     serde_json::json!({ "count": count }),
                 );
             }
-            EngineEvent::ScriptStep { method } => {
-                let _ = emit_handle.emit(
-                    "engine://script-step",
-                    serde_json::json!({ "method": method }),
-                );
-            }
-            EngineEvent::ZoneFeedback { kind } => {
+                        EngineEvent::ZoneFeedback { kind } => {
                 let _ = emit_handle.emit(
                     "engine://zone",
                     serde_json::json!({
@@ -2959,7 +2816,6 @@ pub fn run() {
             shell: ShellPrefs::default(),
             automation: AutomationPrefs::default(),
             confirmations: ConfirmationsPrefs::default(),
-            scripts: ScriptsPrefs::default(),
             appearance: AppearancePrefs::default(),
         }))
         .manage(Mutex::new(ZoneOverlaySnap::default()))
@@ -2996,8 +2852,7 @@ pub fn run() {
                 true,
             );
             app.manage(SettingsDir(config_dir.clone()));
-            // So macro VM can resolve scriptId from the same config dir.
-            std::env::set_var("CASTER_CONFIG_DIR", &config_dir);
+                        std::env::set_var("CASTER_CONFIG_DIR", &config_dir);
             engine.set_macros_config_dir(config_dir);
 
             if let Ok(display) = resolve_display(app.handle(), settings.display_id.as_deref()) {
@@ -3156,38 +3011,7 @@ pub fn run() {
                             }
                             update_tray_tooltip(app, &engine);
                         }
-                        "start_script" => {
-                            let shell = app
-                                .try_state::<Mutex<UiPrefs>>()
-                                .and_then(|p| p.lock().ok().map(|g| g.shell.clone()));
-                            if let Some(shell) = shell.as_ref() {
-                                if shell.tray_relaunch_last {
-                                    let id = shell
-                                        .last_script_id
-                                        .clone()
-                                        .filter(|s| !s.trim().is_empty())
-                                        .or_else(|| {
-                                            app.try_state::<SettingsDir>().and_then(|dir| {
-                                                load_settings(&dir.0)
-                                                    .ok()
-                                                    .and_then(|s| s.shell.last_script_id)
-                                                    .filter(|s| !s.trim().is_empty())
-                                            })
-                                        });
-                                    if let Some(id) = id {
-                                        if let Err(e) =
-                                            engine.start_script_session(&id, false, false)
-                                        {
-                                            log::warn!("tray script relaunch failed: {e}");
-                                        }
-                                    } else {
-                                        log::warn!("tray script relaunch: no last script");
-                                    }
-                                }
-                            }
-                            update_tray_tooltip(app, &engine);
-                        }
-                        "stop" => {
+                                                "stop" => {
                             let _ = hide_picker_inner(app, &engine);
                             engine.stop_clicker();
                             persist(app, &engine);
@@ -3258,13 +3082,6 @@ pub fn run() {
             open_url,
             open_path,
             reveal_library_entry,
-            list_scripts_cmd,
-            load_script_cmd,
-            save_script_cmd,
-            delete_script_cmd,
-            run_script_session_cmd,
-            script_step_continue_cmd,
-            check_script_source_cmd,
             export_app_settings,
             import_app_settings,
             export_library_backup,
@@ -3338,8 +3155,6 @@ pub fn run() {
             set_library_item_icon_cmd,
             export_library_macro_path,
             import_library_macro_path,
-            export_script_path,
-            import_script_path,
             list_clicker_library,
             rename_clicker_preset,
             duplicate_clicker_preset,

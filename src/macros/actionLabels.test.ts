@@ -53,7 +53,7 @@ describe("actionTone", () => {
     expect(actionTone("delay")).toBe("wait");
   });
 
-  it("maps data / system / script", () => {
+  it("maps data / system families", () => {
     expect(actionTone("var.set")).toBe("data");
     expect(actionTone("clipboard.set")).toBe("data");
     expect(actionTone("macro.run")).toBe("system");
@@ -61,6 +61,5 @@ describe("actionTone", () => {
     expect(actionTone("http.request")).toBe("system");
     expect(actionTone("json.path")).toBe("system");
     expect(actionTone("process.run")).toBe("system");
-    expect(actionTone("script.run")).toBe("run");
   });
 });

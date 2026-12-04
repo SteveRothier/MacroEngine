@@ -51,11 +51,6 @@ export function sessionLabel(
       ? tStatic(locale, "labels.recordNamed", { name })
       : tStatic(locale, "labels.record");
   }
-  if (kind === "script") {
-    return name
-      ? tStatic(locale, "labels.scriptNamed", { name })
-      : tStatic(locale, "labels.script");
-  }
   return null;
 }
 

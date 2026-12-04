@@ -32,7 +32,6 @@ export function reservedChords(hk: HotkeyBindings | null): Set<HotkeyChordKey> {
   out.add(chordKey(hk.macroVk));
   out.add(chordKey(hk.emergencyVk));
   if (hk.pauseVk) out.add(chordKey(hk.pauseVk));
-  if (hk.scriptVk) out.add(chordKey(hk.scriptVk));
   return out;
 }
 

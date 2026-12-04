@@ -17,6 +17,9 @@ export type ProcessFilterPreset = {
 /** Per-document override of the global filter (macros + clicker presets). */
 export type ProcessFilterScopeMode = "inherit" | "off" | "local";
 
+/** Default scope for new macros / scripts / clicker presets. */
+export const DEFAULT_PROCESS_FILTER_SCOPE: ProcessFilterScopeMode = "off";
+
 export const DEFAULT_PROCESS_FILTER: ProcessFilter = {
   enabled: false,
   mode: "deny",

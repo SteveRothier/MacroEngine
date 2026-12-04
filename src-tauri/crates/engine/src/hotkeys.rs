@@ -58,17 +58,10 @@ pub struct HotkeyBindings {
     pub pause_vk: u16,
     /// Immediate emergency cancel (F8).
     pub emergency_vk: u16,
-    /// Run last script (F10 by default). 0 = unbound.
-    #[serde(default = "default_script_vk")]
-    pub script_vk: u16,
 }
 
 fn default_pause_vk() -> u16 {
     0x76 // VK_F7
-}
-
-fn default_script_vk() -> u16 {
-    0x79 // VK_F10
 }
 
 impl Default for HotkeyBindings {
@@ -81,7 +74,6 @@ impl Default for HotkeyBindings {
             macro_vk: 0x78,     // VK_F9
             pause_vk: 0x76,     // VK_F7
             emergency_vk: 0x77, // VK_F8
-            script_vk: 0x79,    // VK_F10
         }
     }
 }
@@ -98,7 +90,6 @@ impl HotkeyBindings {
                 macro_vk: VK_F9.0,
                 pause_vk: 0x76, // F7
                 emergency_vk: VK_F8.0,
-                script_vk: 0x79, // F10
             }
         }
         #[cfg(not(windows))]
@@ -143,10 +134,8 @@ pub struct HotkeyCallbacks {
     pub on_action_down: Box<dyn Fn() + Send + Sync>,
     pub on_action_up: Box<dyn Fn() + Send + Sync>,
     pub on_macro_down: Box<dyn Fn() + Send + Sync>,
-    pub on_script_down: Box<dyn Fn() + Send + Sync>,
     pub on_named_macro: Box<dyn Fn(String) + Send + Sync>,
     pub on_named_clicker: Box<dyn Fn(String) + Send + Sync>,
-    pub on_named_script: Box<dyn Fn(String) + Send + Sync>,
     pub on_clicker_pause: Box<dyn Fn() + Send + Sync>,
     pub on_emergency: Box<dyn Fn() + Send + Sync>,
 }
@@ -158,11 +147,8 @@ struct HookShared {
     triggers: Mutex<HashMap<TriggerBinding, String>>,
     /// Chord → clicker preset name for per-preset triggers.
     clicker_triggers: Mutex<HashMap<TriggerBinding, String>>,
-    /// Chord → script id for per-script triggers.
-    script_triggers: Mutex<HashMap<TriggerBinding, String>>,
     action_down: AtomicBool,
     macro_down: AtomicBool,
-    script_down: AtomicBool,
     named_down: Mutex<HashSet<TriggerBinding>>,
     ctrl_down: AtomicBool,
     alt_down: AtomicBool,
@@ -198,15 +184,6 @@ pub fn update_live_clicker_triggers(triggers: HashMap<TriggerBinding, String>) {
     if let Ok(guard) = hook_state().lock() {
         if let Some(shared) = guard.as_ref() {
             *shared.clicker_triggers.lock().expect("clicker triggers") = triggers;
-        }
-    }
-}
-
-/// Live-update per-script trigger index.
-pub fn update_live_script_triggers(triggers: HashMap<TriggerBinding, String>) {
-    if let Ok(guard) = hook_state().lock() {
-        if let Some(shared) = guard.as_ref() {
-            *shared.script_triggers.lock().expect("script triggers") = triggers;
         }
     }
 }
@@ -291,12 +268,6 @@ unsafe extern "system" fn low_level_keyboard_proc(
                         .expect("clicker triggers")
                         .get(&binding)
                         .cloned();
-                    let script_name = shared
-                        .script_triggers
-                        .lock()
-                        .expect("script triggers")
-                        .get(&binding)
-                        .cloned();
                     if let Some(name) = macro_name {
                         if is_down {
                             let mut named = shared.named_down.lock().expect("named");
@@ -319,17 +290,6 @@ unsafe extern "system" fn low_level_keyboard_proc(
                             shared.named_down.lock().expect("named").remove(&binding);
                         }
                         handled = true;
-                    } else if let Some(name) = script_name {
-                        if is_down {
-                            let mut named = shared.named_down.lock().expect("named");
-                            if named.insert(binding) {
-                                drop(named);
-                                (shared.callbacks.on_named_script)(name);
-                            }
-                        } else if is_up {
-                            shared.named_down.lock().expect("named").remove(&binding);
-                        }
-                        handled = true;
                     } else if vk == bindings.macro_vk {
                         if is_down {
                             if !shared.macro_down.swap(true, Ordering::SeqCst) {
@@ -338,16 +298,6 @@ unsafe extern "system" fn low_level_keyboard_proc(
                             handled = true;
                         } else if is_up {
                             shared.macro_down.store(false, Ordering::SeqCst);
-                            handled = true;
-                        }
-                    } else if bindings.script_vk != 0 && vk == bindings.script_vk {
-                        if is_down {
-                            if !shared.script_down.swap(true, Ordering::SeqCst) {
-                                (shared.callbacks.on_script_down)();
-                            }
-                            handled = true;
-                        } else if is_up {
-                            shared.script_down.store(false, Ordering::SeqCst);
                             handled = true;
                         }
                     } else if vk == bindings.pause_vk {
@@ -408,10 +358,8 @@ impl HotkeyHook {
                 callbacks,
                 triggers: Mutex::new(HashMap::new()),
                 clicker_triggers: Mutex::new(HashMap::new()),
-                script_triggers: Mutex::new(HashMap::new()),
                 action_down: AtomicBool::new(false),
                 macro_down: AtomicBool::new(false),
-                script_down: AtomicBool::new(false),
                 named_down: Mutex::new(HashSet::new()),
                 ctrl_down: AtomicBool::new(false),
                 alt_down: AtomicBool::new(false),
@@ -465,10 +413,8 @@ pub fn install_test_callbacks(callbacks: HotkeyCallbacks, bindings: HotkeyBindin
         callbacks,
         triggers: Mutex::new(HashMap::new()),
         clicker_triggers: Mutex::new(HashMap::new()),
-        script_triggers: Mutex::new(HashMap::new()),
         action_down: AtomicBool::new(false),
         macro_down: AtomicBool::new(false),
-        script_down: AtomicBool::new(false),
         named_down: Mutex::new(HashSet::new()),
         ctrl_down: AtomicBool::new(false),
         alt_down: AtomicBool::new(false),
@@ -500,16 +446,6 @@ pub fn simulate_key_with_mods(vk: u16, down: bool, ctrl: bool, alt: bool, shift:
             }
         } else {
             shared.macro_down.store(false, Ordering::SeqCst);
-        }
-        return;
-    }
-    if bindings.script_vk != 0 && vk == bindings.script_vk {
-        if down {
-            if !shared.script_down.swap(true, Ordering::SeqCst) {
-                (shared.callbacks.on_script_down)();
-            }
-        } else {
-            shared.script_down.store(false, Ordering::SeqCst);
         }
         return;
     }
@@ -549,10 +485,8 @@ mod tests {
                 on_action_down: Box::new(|| {}),
                 on_action_up: Box::new(|| {}),
                 on_macro_down: Box::new(|| {}),
-                on_script_down: Box::new(|| {}),
                 on_named_macro: Box::new(|_| {}),
                 on_named_clicker: Box::new(|_| {}),
-                on_named_script: Box::new(|_| {}),
                 on_clicker_pause: Box::new(|| {}),
                 on_emergency: Box::new(move || {
                     n2.fetch_add(1, Ordering::SeqCst);
@@ -576,10 +510,8 @@ mod tests {
                 on_macro_down: Box::new(move || {
                     n2.fetch_add(1, Ordering::SeqCst);
                 }),
-                on_script_down: Box::new(|| {}),
                 on_named_macro: Box::new(|_| {}),
                 on_named_clicker: Box::new(|_| {}),
-                on_named_script: Box::new(|_| {}),
                 on_clicker_pause: Box::new(|| {}),
                 on_emergency: Box::new(|| {}),
             },
@@ -605,10 +537,8 @@ mod tests {
                 }),
                 on_action_up: Box::new(|| {}),
                 on_macro_down: Box::new(|| {}),
-                on_script_down: Box::new(|| {}),
                 on_named_macro: Box::new(|_| {}),
                 on_named_clicker: Box::new(|_| {}),
-                on_named_script: Box::new(|_| {}),
                 on_clicker_pause: Box::new(|| {}),
                 on_emergency: Box::new(|| {}),
             },

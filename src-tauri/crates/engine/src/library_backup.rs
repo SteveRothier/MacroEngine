@@ -1,4 +1,4 @@
-//! Pack / unpack Accueil library (macros, clickers, scripts, index) as a zip archive.
+//! Pack / unpack Accueil library (macros, clickers, index) as a zip archive.
 //! Does **not** include `settings.json` (separate settings export).
 
 use std::fs::{self, File};
@@ -29,7 +29,7 @@ struct Manifest {
     kind: String,
 }
 
-const DIRS: &[&str] = &["macros", "clicker-presets", "scripts"];
+const DIRS: &[&str] = &["macros", "clicker-presets"];
 const FILES: &[&str] = &["library.json", "accueil-order.json", "quick-access.json"];
 
 fn add_file(

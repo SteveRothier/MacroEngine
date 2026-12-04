@@ -5,9 +5,7 @@ export function kindTooltip(row: AutomationRow, t: TFunction): string {
   const kind =
     row.kind === "macro"
       ? t("automations.row.kindTipMacro")
-      : row.kind === "clicker"
-        ? t("automations.row.kindTipClicker")
-        : t("automations.row.kindTipScript");
+      : t("automations.row.kindTipClicker");
   if (row.folderLabel && row.folderLabel !== t("common.empty")) {
     return t("automations.row.kindTipWithFolder", {
       kind,
@@ -87,14 +85,10 @@ export function showTriggerLabel(row: AutomationRow, t: TFunction): boolean {
   return Boolean(row.triggerLabel && row.triggerLabel !== manual);
 }
 
-/** Wide-layout Infos column: meta (+ script perm count). */
-export function rowInfoLabel(row: AutomationRow, t: TFunction): string | null {
+/** Wide-layout Infos column: meta. */
+export function rowInfoLabel(row: AutomationRow, _t: TFunction): string | null {
   const parts: string[] = [];
   if (row.meta?.trim()) parts.push(row.meta.trim());
-  if (row.kind === "script") {
-    const n = row.permLabels?.length ?? 0;
-    if (n > 0) parts.push(t("automations.row.permAccess", { count: n }));
-  }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 

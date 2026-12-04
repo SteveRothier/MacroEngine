@@ -12,7 +12,6 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "process.run": "macros.action.title.processRun",
   "http.request": "macros.action.title.httpRequest",
   "json.path": "macros.action.title.jsonPath",
-  "script.run": "macros.action.title.scriptRun",
   "macro.run": "macros.action.title.macroRun",
   "clicker.start": "macros.action.title.clickerStart",
   "key.tap": "macros.action.title.keyTap",
@@ -80,12 +79,6 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
       return action.path.trim()
         ? `${action.sourceVar} → ${action.path}`
         : t("macros.action.detail.empty");
-    case "script.run":
-      return action.scriptId?.trim()
-        ? action.scriptId
-        : action.source?.trim()
-          ? t("macros.action.detail.inline")
-          : t("macros.action.detail.empty");
     case "key.tap":
     case "key.down":
     case "key.up":
@@ -110,7 +103,6 @@ export function isComplexAction(type: MacroAction["type"]): boolean {
   return (
     type === "http.request" ||
     type === "json.path" ||
-    type === "script.run" ||
     type === "macro.run" ||
     type === "clicker.start" ||
     type === "process.run"
@@ -145,8 +137,6 @@ export function actionTone(type: MacroAction["type"]): string {
     case "json.path":
     case "process.run":
       return "system";
-    case "script.run":
-      return "run";
     default:
       return "run";
   }

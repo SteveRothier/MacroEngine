@@ -20,11 +20,6 @@ export type AccueilPrefs = {
   openOnSingleClick: boolean;
   confirmTrash: boolean;
   confirmDeleteFolder: boolean;
-  showScriptsInAll: boolean;
-  /** When false, script modules are hidden from library lists. */
-  showModulesInAll: boolean;
-  /** Script languages hidden from library (`javascript`, `typescript`). */
-  hideScriptLanguages: string[];
   syncLibrarySortOnReorder: boolean;
   dragThresholdPx: number;
 };
@@ -46,7 +41,6 @@ export type ShellPrefs = {
   uiLocale: UiLocale;
   lastClickerId: string | null;
   lastMacroId: string | null;
-  lastScriptId: string | null;
   /** Max retained journal lines (40–500, default 80). */
   journalMaxLines: number;
 };
@@ -66,12 +60,6 @@ export type ConfirmationsPrefs = {
   resetClicker: boolean;
 };
 
-export type ScriptsPrefs = {
-  defaultTimeoutMs: number;
-  clearConsoleOnRun: boolean;
-  showPermBadgesOnHome: boolean;
-};
-
 export type AppearancePrefs = {
   density: UiDensity;
   reduceMotion: boolean;
@@ -84,9 +72,6 @@ export const DEFAULT_ACCUEIL_PREFS: AccueilPrefs = {
   openOnSingleClick: true,
   confirmTrash: true,
   confirmDeleteFolder: true,
-  showScriptsInAll: true,
-  showModulesInAll: false,
-  hideScriptLanguages: [],
   syncLibrarySortOnReorder: true,
   dragThresholdPx: 6,
 };
@@ -107,7 +92,6 @@ export const DEFAULT_SHELL_PREFS: ShellPrefs = {
   uiLocale: "system",
   lastClickerId: null,
   lastMacroId: null,
-  lastScriptId: null,
   journalMaxLines: 80,
 };
 
@@ -124,12 +108,6 @@ export const DEFAULT_CONFIRMATIONS_PREFS: ConfirmationsPrefs = {
   deleteAction: true,
   closeDirtyTab: true,
   resetClicker: true,
-};
-
-export const DEFAULT_SCRIPTS_PREFS: ScriptsPrefs = {
-  defaultTimeoutMs: 0,
-  clearConsoleOnRun: false,
-  showPermBadgesOnHome: true,
 };
 
 export const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
@@ -150,12 +128,18 @@ export function mergeAccueilPrefs(
     defaultSortDir?: unknown;
     defaultFilter?: unknown;
     accueilLayout?: unknown;
+    showScriptsInAll?: unknown;
+    showModulesInAll?: unknown;
+    hideScriptLanguages?: unknown;
   };
   delete legacy.doubleClickDelayMs;
   delete legacy.defaultSortBy;
   delete legacy.defaultSortDir;
   delete legacy.defaultFilter;
   delete legacy.accueilLayout;
+  delete legacy.showScriptsInAll;
+  delete legacy.showModulesInAll;
+  delete legacy.hideScriptLanguages;
   return merged;
 }
 
@@ -180,6 +164,7 @@ export function mergeShellPrefs(partial?: Partial<ShellPrefs> | null): ShellPref
   merged.recentListMax = Number.isFinite(recent)
     ? Math.min(50, Math.max(1, Math.round(recent)))
     : DEFAULT_SHELL_PREFS.recentListMax;
+  delete (merged as ShellPrefs & { lastScriptId?: unknown }).lastScriptId;
   return merged;
 }
 
@@ -196,19 +181,6 @@ export function mergeConfirmationsPrefs(
   // Drop legacy purgeTrash (soft-trash removed).
   delete (merged as ConfirmationsPrefs & { purgeTrash?: unknown }).purgeTrash;
   return merged;
-}
-
-export function mergeScriptsPrefs(
-  partial?: Partial<ScriptsPrefs> | null,
-): ScriptsPrefs {
-  const merged = { ...DEFAULT_SCRIPTS_PREFS, ...partial };
-  // Drop legacy pythonPath if present in persisted JSON.
-  delete (merged as ScriptsPrefs & { pythonPath?: unknown }).pythonPath;
-  return {
-    defaultTimeoutMs: merged.defaultTimeoutMs,
-    clearConsoleOnRun: merged.clearConsoleOnRun,
-    showPermBadgesOnHome: merged.showPermBadgesOnHome,
-  };
 }
 
 export function mergeAppearancePrefs(

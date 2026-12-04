@@ -27,10 +27,6 @@ pub mod quick_access;
 pub mod record;
 pub mod scheduler;
 pub mod schema;
-pub mod script_library;
-pub mod script_params;
-pub mod script_runtime;
-pub mod script_transpile;
 pub mod settings;
 pub mod state;
 pub mod stop_zones;
@@ -52,8 +48,7 @@ pub use clicker_presets::{
     save_preset_with_trigger, ClickerPreset, ClickerPresetSummary, PresetError,
 };
 pub use convert::{
-    convert_library_item, convert_library_item_lang, ConvertError, ConvertMode, ConvertReport,
-    ConvertResult,
+    convert_library_item, ConvertError, ConvertMode, ConvertReport, ConvertResult,
 };
 pub use library_backup::{export_library_zip, import_library_zip, LibraryBackupError};
 pub use library_index::{
@@ -97,19 +92,11 @@ pub use schema::{
     SCHEMA_VERSION_CURRENT,
     SCHEMA_VERSION_V1, SCHEMA_VERSION_V4, SCHEMA_VERSION_V5,
 };
-pub use script_library::{
-    delete_script, export_script_to_path, import_script_from_path, list_script_summaries,
-    list_scripts, load_script, save_script, script_path, scripts_dir, ScriptDoc, ScriptLanguage,
-    ScriptLibraryError, ScriptSummary,
-};
-pub use script_params::{parse_param_defs, ScriptParamDef};
-pub use script_runtime::ScriptStepGate;
-pub use script_transpile::{check_script_source, ScriptSourceDiagnostic};
 pub use settings::{
     clamp_overlay_opacity, load_settings, normalize_app_settings, save_settings, settings_path,
     AccentTheme, AccueilFilter, AccueilPrefs, AccueilSortBy, AccueilSortDir, AppearancePrefs,
     AppSettings, AutomationPrefs, ConfirmationsPrefs, ProcessFilter,
-    ProcessFilterMode, ProcessFilterPreset, ScriptsPrefs, SettingsError, ShellPrefs, StartupView,
+    ProcessFilterMode, ProcessFilterPreset, SettingsError, ShellPrefs, StartupView,
     ThemeMode, UiDensity, UiLocale, WindowBounds,
 };
 pub use state::{EngineError, EngineState, StateTransitionError};

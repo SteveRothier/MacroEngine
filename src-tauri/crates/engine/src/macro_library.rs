@@ -8,6 +8,18 @@ use thiserror::Error;
 use crate::schema::{macro_to_json, parse_macro_json, KeyMods, MacroDocument, Trigger};
 use serde::{Deserialize, Serialize};
 
+/// Default config directory (same as Tauri app data when `CASTER_CONFIG_DIR` is unset).
+pub fn config_dir_default() -> PathBuf {
+    std::env::var("CASTER_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            if let Some(base) = std::env::var_os("APPDATA") {
+                return PathBuf::from(base).join("com.steverothier.caster");
+            }
+            PathBuf::from(".").join("caster-config")
+        })
+}
+
 #[derive(Debug, Error)]
 pub enum MacroLibraryError {
     #[error("io: {0}")]

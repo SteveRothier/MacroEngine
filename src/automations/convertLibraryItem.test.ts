@@ -15,18 +15,22 @@ const t = ((key: string, params?: Record<string, string | number>) => {
 
 describe("commonConvertTargets", () => {
   it("intersects targets across kinds", () => {
+    // macro→clicker and clicker→macro have no shared target
     expect(
       commonConvertTargets([
         { kind: "macro" },
         { kind: "clicker" },
       ]),
-    ).toEqual(["script"]);
+    ).toEqual([]);
+    expect(
+      commonConvertTargets([{ kind: "macro" }, { kind: "macro" }]),
+    ).toEqual(["clicker"]);
   });
 
   it("ignores locked rows", () => {
     expect(
       commonConvertTargets([
-        { kind: "script", locked: true },
+        { kind: "clicker", locked: true },
         { kind: "macro" },
       ]),
     ).toEqual(convertTargetsFor("macro"));
@@ -50,9 +54,7 @@ describe("localizeConvertWarning", () => {
     expect(
       localizeConvertWarning("Generated 3 click(s) at ~100 ms", t),
     ).toContain("automations.convert.warnings.generatedClicks");
-    expect(localizeConvertToken("script.run wrap", t)).toBe(
-      "automations.convert.tokens.scriptRunWrap",
-    );
+    
   });
 
   it("maps soft-fail skipped-actions warning", () => {

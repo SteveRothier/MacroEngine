@@ -14,8 +14,6 @@ export const labels = defineCatalog({
     clicker: "Clicker",
     recordNamed: "Enregistrement « {name} »",
     record: "Enregistrement",
-    scriptNamed: "Script « {name} »",
-    script: "Script",
   },
   en: {
     idle: "Idle",
@@ -30,7 +28,5 @@ export const labels = defineCatalog({
     clicker: "Clicker",
     recordNamed: "Recording “{name}”",
     record: "Recording",
-    scriptNamed: "Script “{name}”",
-    script: "Script",
   },
 });

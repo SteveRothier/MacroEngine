@@ -163,7 +163,7 @@ export const ACCUEIL_NOTES: readonly ClickerBacklogItem[] = [
     id: "accueil-filters",
     title: "Filtres et empty",
     summary:
-      "Vues Tous/Favoris/Récents/Corbeille + search (plus de filtre Types). Empty : Import + Créer. Recherche : surlignage + aller au dossier.",
+      "Vues Tous/Favoris/Récents + search (plus de filtre Types). Empty 0 item : CTA Nouvelle macro / Nouveau clicker / Importer (JSON|ZIP). Recherche : clear + scopes Favoris/Récents → Voir tout.",
     priority: 4,
   },
   {
@@ -201,21 +201,21 @@ export const SETTINGS_SHELL_NOTES: readonly ClickerBacklogItem[] = [
     id: "confirmations-dialogs",
     title: "Confirmations",
     summary:
-      "Skip dialogs selon prefs : deleteAction, closeDirtyTab, resetClicker, confirmTrash, confirmDeleteFolder, confirmLaunchFromHome, confirmStopSession.",
+      "Skip dialogs selon prefs : deleteAction, closeDirtyTab, resetClicker, confirmTrash, confirmDeleteFolder, confirmLaunchFromHome (menu Lancer Accueil), confirmStopSession.",
     priority: 2,
   },
   {
     id: "accueil-launch-prefs",
     title: "Prefs Accueil et lancement",
     summary:
-      "openOnSingleClick, showScriptsInAll, tri défaut, confirmLaunchFromHome, confirmStopSession, autoSaveBeforeRun, focusFollowsRun. runFromRequiresSelection / showSessionPill / warnOnUnsavedQuit / recentListMax branchés.",
+      "openOnSingleClick branché (false = sélection au clic, ouvrir au double-clic ; rename via F2/menu). confirmLaunchFromHome branché. confirmStopSession, autoSaveBeforeRun, focusFollowsRun / runFromRequiresSelection / showSessionPill / warnOnUnsavedQuit / recentListMax branchés.",
     priority: 3,
   },
   {
     id: "library-backup-zip",
     title: "Backup bibliothèque ZIP",
     summary:
-      "export/import_library_backup : macros, clickers, scripts, index.",
+      "export/import_library_backup : macros, clickers, index. Import aussi depuis empty Accueil (JSON|ZIP).",
     priority: 4,
   },
   {
