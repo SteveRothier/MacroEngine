@@ -6664,6 +6664,70 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   gap: 0.4rem 0.65rem;
 }
 
+.caster-root .inline-click-row--button {
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+}
+
+.caster-root .inline-click-mouse-preview {
+  flex-shrink: 0;
+  color: var(--caster-text-muted);
+}
+
+.caster-root .inline-click-mouse-preview-btn {
+  fill: transparent;
+  transition: fill 120ms ease;
+}
+
+.caster-root .inline-click-mouse-preview[data-button="left"] .is-left,
+.caster-root .inline-click-mouse-preview[data-button="right"] .is-right,
+.caster-root .inline-click-mouse-preview[data-button="middle"] .is-middle {
+  fill: var(--caster-accent);
+}
+
+.caster-root .inline-click-advanced {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.caster-root .inline-click-advanced-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  padding: 0.2rem 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--caster-text-secondary);
+}
+
+.caster-root .inline-click-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.caster-root .inline-click-advanced-summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 4px 0 4px 6px;
+  border-color: transparent transparent transparent currentColor;
+  opacity: 0.7;
+  transition: transform 120ms ease;
+}
+
+.caster-root .inline-click-advanced[open] > .inline-click-advanced-summary::before {
+  transform: rotate(90deg);
+}
+
+.caster-root .inline-click-advanced[open] > .inline-click-advanced-summary {
+  color: var(--caster-text-primary);
+  margin-bottom: 0.35rem;
+}
+
 .caster-root .action-props-xy-labeled {
   display: inline-flex;
   align-items: center;
@@ -6974,6 +7038,15 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 .caster-root .action-insert-rail-btn:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.caster-root .action-insert-rail-chips .caster-action-picker-root {
+  display: inline-flex;
+}
+
+.caster-root .action-insert-rail-btn--more {
+  min-width: 26px;
+  padding: 0 7px;
 }
 
 .caster-root .action-props-capture-btn {
@@ -9468,11 +9541,26 @@ body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source)
 }
 
 .action-list-drag-drop-line {
+  position: relative;
   height: 2px;
   border-radius: 1px;
   background: var(--caster-accent, #b8734a);
   box-shadow: none;
   pointer-events: none;
+}
+
+/* Pastille ronde à gauche de la ligne (mock Copie). */
+.action-list-drag-drop-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--caster-accent, #b8734a);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--caster-bg-app, #0e0e10) 70%, transparent);
 }
 
 .action-list-drag-drop-pill {

@@ -1,20 +1,24 @@
 import {
   Clock,
   GitBranch,
-  Image,
   Keyboard,
   MessageSquare,
   MousePointer2,
-  Move,
-  Repeat,
+  Plus,
   Type,
 } from "lucide-react";
 import { useT } from "../i18n";
+import {
+  ActionPickerMenu,
+  type ActionPickerEntry,
+} from "../ui/shell";
 import type { MacroAction } from "./types";
 
 type Props = {
   disabled?: boolean;
   onInsert: (kind: MacroAction["type"]) => void;
+  /** Full catalog for the overflow « + » chip. */
+  moreMenuItems?: ActionPickerEntry[];
   filterQuery?: string;
   onFilterChange?: (query: string) => void;
   onStartRecord?: () => void;
@@ -30,27 +34,26 @@ const RAIL: {
   { kind: "key.tap", icon: Keyboard, labelKey: "macros.menu.add.key" },
   { kind: "text.type", icon: Type, labelKey: "macros.action.title.textType" },
   { kind: "delay", icon: Clock, labelKey: "macros.menu.add.delay" },
-  { kind: "mouse.move", icon: Move, labelKey: "macros.menu.add.move" },
-  { kind: "control.while", icon: Repeat, labelKey: "macros.menu.add.while" },
-  { kind: "control.if", icon: GitBranch, labelKey: "macros.menu.add.if" },
-  { kind: "screen.image", icon: Image, labelKey: "macros.menu.add.screenImage" },
   {
     kind: "meta.comment",
     icon: MessageSquare,
     labelKey: "macros.action.title.metaComment",
   },
+  { kind: "control.if", icon: GitBranch, labelKey: "macros.menu.add.if" },
 ];
 
 /** Horizontal mockup strip: AJOUTER + chips + Filtrer + Enregistrer. */
 export function ActionInsertRail({
   disabled,
   onInsert,
+  moreMenuItems,
   filterQuery = "",
   onFilterChange,
   onStartRecord,
   recording = false,
 }: Props) {
   const t = useT();
+  const moreLabel = t("macros.menu.add.more");
   return (
     <div
       className="action-insert-rail"
@@ -79,6 +82,15 @@ export function ActionInsertRail({
               </button>
             );
           })}
+          {moreMenuItems && moreMenuItems.length > 0 ? (
+            <ActionPickerMenu
+              label={moreLabel}
+              disabled={disabled}
+              items={moreMenuItems}
+              triggerClassName="action-insert-rail-btn action-insert-rail-btn--more"
+              triggerContent={<Plus size={14} aria-hidden />}
+            />
+          ) : null}
         </div>
       </div>
       <div className="action-insert-rail-tools">

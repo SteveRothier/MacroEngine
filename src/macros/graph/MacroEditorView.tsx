@@ -1501,6 +1501,7 @@ export function MacroEditorView({
                     <ActionInsertRail
                       disabled={editorLocked || recording}
                       onInsert={(kind) => addAction(kind)}
+                      moreMenuItems={buildActionAddMenu(addAction, t)}
                       filterQuery={listFilter}
                       onFilterChange={setListFilter}
                       recording={recording}

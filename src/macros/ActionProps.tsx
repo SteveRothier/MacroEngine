@@ -74,6 +74,53 @@ function MouseButtonGlyph({ which }: { which: MouseButton }) {
   );
 }
 
+/** Larger mouse preview for the click expand mockup (active button = accent). */
+function ClickMousePreview({ button }: { button: MouseButton }) {
+  return (
+    <svg
+      width="28"
+      height="36"
+      viewBox="0 0 28 36"
+      aria-hidden
+      className="inline-click-mouse-preview"
+      data-button={button}
+    >
+      <rect
+        x="5"
+        y="2"
+        width="18"
+        height="32"
+        rx="8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M14 2v11"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        className="inline-click-mouse-preview-btn is-left"
+        d="M5 2h9v11H7.2A4.2 4.2 0 0 1 5 8.8V2z"
+      />
+      <path
+        className="inline-click-mouse-preview-btn is-right"
+        d="M14 2h9v6.8A4.2 4.2 0 0 1 20.8 13H14V2z"
+      />
+      <rect
+        className="inline-click-mouse-preview-btn is-middle"
+        x="12.4"
+        y="4.2"
+        width="3.2"
+        height="6.2"
+        rx="1.5"
+      />
+    </svg>
+  );
+}
+
 function mouseButtonSegmentLabel(
   which: MouseButton,
   t: TFunction,
@@ -380,6 +427,7 @@ export function ActionProps({
   if (action.type === "mouse.click") {
     const count = action.count === 2 ? 2 : 1;
     const jitterOn = (action.jitterPx ?? 0) > 0;
+    const button = (action.button ?? "left") as MouseButton;
     return (
       <InlineActionForm
         className="inline-action-form--click-mockup"
@@ -393,12 +441,13 @@ export function ActionProps({
           />
         }
       >
-        <div className="inline-click-row">
+        <div className="inline-click-row inline-click-row--button">
+          <ClickMousePreview button={button} />
           <MouseButtonSegmented
-            value={(action.button ?? "left") as MouseButton}
+            value={button}
             disabled={disabled}
             panelStyle
-            onChange={(button) => onChange({ ...action, button })}
+            onChange={(next) => onChange({ ...action, button: next })}
           />
           <Segmented
             ariaLabel={t("macros.params.clickCount")}
@@ -424,68 +473,76 @@ export function ActionProps({
             onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
           />
         </div>
-        <div className="inline-click-row inline-click-row--opts">
-          <label className="caster-field inline-click-opt">
-            <span>{t("macros.params.postDelayShort")}</span>
-            <span className="action-cell-inline-unit">
-              <WheelNumberInput
-                disabled={disabled}
-                min={0}
-                value={action.postDelayMs ?? 0}
-                onValueChange={(n) =>
-                  onChange({
-                    ...action,
-                    postDelayMs: Math.max(0, Math.floor(n)),
-                  })
-                }
-              />
-              <span className="action-cell-unit">
-                {t("macros.params.unitMs")}
+        <details className="inline-click-advanced">
+          <summary className="inline-click-advanced-summary">
+            <SlidersHorizontal size={13} aria-hidden />
+            {t("macros.inspector.advanced")}
+          </summary>
+          <div className="inline-click-row inline-click-row--opts">
+            <label className="caster-field inline-click-opt">
+              <span>{t("macros.params.postDelayShort")}</span>
+              <span className="action-cell-inline-unit">
+                <WheelNumberInput
+                  disabled={disabled}
+                  min={0}
+                  value={action.postDelayMs ?? 0}
+                  onValueChange={(n) =>
+                    onChange({
+                      ...action,
+                      postDelayMs: Math.max(0, Math.floor(n)),
+                    })
+                  }
+                />
+                <span className="action-cell-unit">
+                  {t("macros.params.unitMs")}
+                </span>
               </span>
-            </span>
-          </label>
-          <label className="inline-click-opt inline-click-jitter">
-            <span>{t("macros.params.jitterShort")}</span>
-            <Switch
-              checked={jitterOn}
-              disabled={disabled}
-              aria-label={t("macros.params.jitterShort")}
-              onChange={(checked) =>
-                onChange({
-                  ...action,
-                  jitterPx: checked ? Math.max(1, action.jitterPx ?? 3) : 0,
-                })
-              }
-            />
-            <span className="inline-click-jitter-amt">
-              <span>±</span>
-              <WheelNumberInput
-                disabled={disabled || !jitterOn}
-                min={1}
-                max={100}
-                value={action.jitterPx && action.jitterPx > 0 ? action.jitterPx : 3}
-                onValueChange={(n) =>
+            </label>
+            <label className="inline-click-opt inline-click-jitter">
+              <span>{t("macros.params.jitterShort")}</span>
+              <Switch
+                checked={jitterOn}
+                disabled={disabled}
+                aria-label={t("macros.params.jitterShort")}
+                onChange={(checked) =>
                   onChange({
                     ...action,
-                    jitterPx: Math.max(1, Math.min(100, Math.floor(n))),
+                    jitterPx: checked ? Math.max(1, action.jitterPx ?? 3) : 0,
                   })
                 }
               />
-              <span>{t("macros.params.unitPx")}</span>
-            </span>
-          </label>
-          <label className="inline-click-opt inline-click-return">
-            <span>{t("macros.params.returnToPosition")}</span>
-            <Switch
-              checked={!!action.returnToPosition}
-              disabled={disabled}
-              aria-label={t("macros.params.returnToPosition")}
-              onChange={(checked) =>
-                onChange({ ...action, returnToPosition: checked })
-              }
-            />
-          </label>
-        </div>
+              <span className="inline-click-jitter-amt">
+                <span>±</span>
+                <WheelNumberInput
+                  disabled={disabled || !jitterOn}
+                  min={1}
+                  max={100}
+                  value={
+                    action.jitterPx && action.jitterPx > 0 ? action.jitterPx : 3
+                  }
+                  onValueChange={(n) =>
+                    onChange({
+                      ...action,
+                      jitterPx: Math.max(1, Math.min(100, Math.floor(n))),
+                    })
+                  }
+                />
+                <span>{t("macros.params.unitPx")}</span>
+              </span>
+            </label>
+            <label className="inline-click-opt inline-click-return">
+              <span>{t("macros.params.returnToPosition")}</span>
+              <Switch
+                checked={!!action.returnToPosition}
+                disabled={disabled}
+                aria-label={t("macros.params.returnToPosition")}
+                onChange={(checked) =>
+                  onChange({ ...action, returnToPosition: checked })
+                }
+              />
+            </label>
+          </div>
+        </details>
       </InlineActionForm>
     );
   }
