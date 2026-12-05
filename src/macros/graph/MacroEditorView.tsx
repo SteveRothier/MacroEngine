@@ -1367,6 +1367,7 @@ export function MacroEditorView({
           onChange={updateDoc}
           onNameCommit={(name) => void commitRename(name)}
           engineState={engineState}
+          actionCount={actionCount}
         />
       }
       onBack={onBack}
@@ -1449,7 +1450,6 @@ export function MacroEditorView({
         <div className="caster-seq-panel">
           {editorTab === "macro" ? <MacroEditorTips /> : null}
           <MacroMetaStrip
-            actionCount={actionCount}
             errorCount={errorCount}
             cycleMs={cycleMs}
             hotkeyLabel={hotkeyLabel}

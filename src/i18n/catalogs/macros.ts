@@ -172,6 +172,7 @@ export const macros = defineCatalog({
       metaHotkeyNone: "Aucun",
       metaNameAria: "Nom de la macro",
       metaActions: "{n} actions",
+      metaStripAria: "Infos macro",
       metaErrors: "{n} erreurs",
       metaCycle: "{cycle} / cycle",
       metaTrigger: "Déclencheur {key}",
@@ -364,7 +365,7 @@ export const macros = defineCatalog({
         moreTitle: "Actions de l’étape",
         dragHandle: "Glisser pour réordonner",
         dropAt: "Déposer en position {n}",
-        addAtPosition: "+ Ajouter une action en position {n} — ou A",
+        addAtPosition: "+ Ajouter une action en position {n}",
         addAtPositionHint: "Ou appuyez sur A",
         dragOriginHint:
           "Emplacement d’origine de l’action déplacée · Échap pour annuler",
@@ -475,7 +476,7 @@ export const macros = defineCatalog({
       lockedReadOnly: "Macro verrouillée — lecture seule.",
     },
     validation: {
-      bannerTitle: "{count} erreurs bloquent l’exécution…",
+      bannerTitle: "{count} erreurs bloquent l’exécution",
       more: "+{count}",
       fixAll: "Tout corriger",
       chipOffscreen: "Hors écran",
@@ -1018,6 +1019,7 @@ export const macros = defineCatalog({
       metaHotkeyNone: "None",
       metaNameAria: "Macro name",
       metaActions: "{n} actions",
+      metaStripAria: "Macro info",
       metaErrors: "{n} errors",
       metaCycle: "{cycle} / cycle",
       metaTrigger: "Trigger {key}",
@@ -1210,7 +1212,7 @@ export const macros = defineCatalog({
         moreTitle: "Step actions",
         dragHandle: "Drag to reorder",
         dropAt: "Drop at position {n}",
-        addAtPosition: "+ Add an action at position {n} — or A",
+        addAtPosition: "+ Add an action at position {n}",
         addAtPositionHint: "Or press A",
         dragOriginHint:
           "Original location of the moved action · Esc to cancel",
@@ -1316,7 +1318,7 @@ export const macros = defineCatalog({
       lockedReadOnly: "Macro locked — read only.",
     },
     validation: {
-      bannerTitle: "{count} errors block execution…",
+      bannerTitle: "{count} errors block execution",
       more: "+{count}",
       fixAll: "Fix all",
       chipOffscreen: "Off-screen",

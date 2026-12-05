@@ -1260,71 +1260,17 @@ export function WorkspaceLibrary({
             emptyForBrowse()
           ) : (
             <>
-              {folderTree.map((node) => (
-                <LibTreeFolder
-                  key={node.id}
-                  node={node}
-                  title={node.folder.name}
-                  open={isNodeOpen(node)}
-                  dropTarget={dropTarget}
-                  dropIndicator={dropIndicator}
-                  activeKey={activeKey}
-                  runningKey={runningKey}
-                  runningLabel={runningLabel}
-                  focusKey={focusKey}
-                  draggingKey={draggingKey}
-                  editingKey={editingKey}
-                  selectedKeys={selectedKeys}
-                  isNodeOpen={isNodeOpen}
-                  handlers={treeHandlers}
-                  draftFolder={draftFolder}
-                  draftNavKey={DRAFT_FOLDER_KEY}
-                  draftAriaLabel={draftAriaLabel}
-                  draftFolderInitialName={draftFolderInitialName}
-                  draftRemountKey={draftRemountKey}
-                  onCommitDraft={(name) => void onCommitDraftFolder(name)}
-                  onCancelDraft={clearDraftFolder}
-                  draftItem={draftItem}
-                  draftItemNavKey={DRAFT_ITEM_KEY}
-                  draftItemAriaLabel={draftItemAriaLabel}
-                  draftItemInitialName={draftItemInitialName}
-                  draftItemRemountKey={draftItemRemountKey}
-                  onCommitDraftItem={(name) => void onCommitDraftItem(name)}
-                  onCancelDraftItem={clearDraftItem}
-                />
-              ))}
-              {draftFolder?.parentId === null ? (
-                <LibDraftFolderRow
-                  navKey={DRAFT_FOLDER_KEY}
-                  focused={focusKey === DRAFT_FOLDER_KEY}
-                  ariaLabel={draftAriaLabel}
-                  initialName={draftFolderInitialName}
-                  remountKey={draftRemountKey}
-                  onCommit={(name) => void onCommitDraftFolder(name)}
-                  onCancel={clearDraftFolder}
-                />
-              ) : null}
-              {unfiledRows.length > 0 ||
-              draggingKey ||
-              draftItem?.folderId === null ? (
-                <div
-                  className={cx(
-                    "caster-lib-unfiled",
-                    dropTarget === UNFILED_ID && "is-drop-target",
-                    draggingKey && unfiledRows.length === 0 && "is-drop-lane",
-                  )}
-                  data-folder-drop-id={UNFILED_ID}
+              {favVisible.length > 0 ? (
+                <section
+                  className="caster-lib-section"
+                  aria-label={t("automations.sections.favorites")}
                 >
-                  {unfiledRows.length === 0 &&
-                  draggingKey &&
-                  draftItem?.folderId !== null ? (
-                    <div className="caster-lib-unfiled-hint" aria-hidden>
-                      {t("automations.row.noFolder")}
-                    </div>
-                  ) : null}
-                  {unfiledRows.map((row) => (
+                  <h3 className="caster-lib-section-label">
+                    {t("automations.sections.favorites")}
+                  </h3>
+                  {favVisible.map((row) => (
                     <BoundLibItem
-                      key={`${row.kind}:${row.id}`}
+                      key={`fav:${row.kind}:${row.id}`}
                       row={row}
                       activeKey={activeKey}
                       runningKey={runningKey}
@@ -1345,19 +1291,124 @@ export function WorkspaceLibrary({
                       onFocusRow={(r) => setFocusKey(rowDomKey(r))}
                     />
                   ))}
-                  {draftItem?.folderId === null ? (
-                    <LibDraftItemRow
-                      kind={draftItem.kind}
-                      navKey={DRAFT_ITEM_KEY}
-                      focused={focusKey === DRAFT_ITEM_KEY}
-                      ariaLabel={draftItemAriaLabel}
-                      initialName={draftItemInitialName}
-                      remountKey={draftItemRemountKey}
-                      onCommit={(name) => void onCommitDraftItem(name)}
-                      onCancel={clearDraftItem}
+                </section>
+              ) : null}
+              {folderTree.length > 0 || draftFolder?.parentId === null ? (
+                <section
+                  className="caster-lib-section"
+                  aria-label={t("automations.sections.folders")}
+                >
+                  <h3 className="caster-lib-section-label">
+                    {t("automations.sections.folders")}
+                  </h3>
+                  {folderTree.map((node) => (
+                    <LibTreeFolder
+                      key={node.id}
+                      node={node}
+                      title={node.folder.name}
+                      open={isNodeOpen(node)}
+                      dropTarget={dropTarget}
+                      dropIndicator={dropIndicator}
+                      activeKey={activeKey}
+                      runningKey={runningKey}
+                      runningLabel={runningLabel}
+                      focusKey={focusKey}
+                      draggingKey={draggingKey}
+                      editingKey={editingKey}
+                      selectedKeys={selectedKeys}
+                      isNodeOpen={isNodeOpen}
+                      handlers={treeHandlers}
+                      draftFolder={draftFolder}
+                      draftNavKey={DRAFT_FOLDER_KEY}
+                      draftAriaLabel={draftAriaLabel}
+                      draftFolderInitialName={draftFolderInitialName}
+                      draftRemountKey={draftRemountKey}
+                      onCommitDraft={(name) => void onCommitDraftFolder(name)}
+                      onCancelDraft={clearDraftFolder}
+                      draftItem={draftItem}
+                      draftItemNavKey={DRAFT_ITEM_KEY}
+                      draftItemAriaLabel={draftItemAriaLabel}
+                      draftItemInitialName={draftItemInitialName}
+                      draftItemRemountKey={draftItemRemountKey}
+                      onCommitDraftItem={(name) => void onCommitDraftItem(name)}
+                      onCancelDraftItem={clearDraftItem}
+                    />
+                  ))}
+                  {draftFolder?.parentId === null ? (
+                    <LibDraftFolderRow
+                      navKey={DRAFT_FOLDER_KEY}
+                      focused={focusKey === DRAFT_FOLDER_KEY}
+                      ariaLabel={draftAriaLabel}
+                      initialName={draftFolderInitialName}
+                      remountKey={draftRemountKey}
+                      onCommit={(name) => void onCommitDraftFolder(name)}
+                      onCancel={clearDraftFolder}
                     />
                   ) : null}
-                </div>
+                </section>
+              ) : null}
+              {unfiledRows.length > 0 ||
+              draggingKey ||
+              draftItem?.folderId === null ? (
+                <section
+                  className="caster-lib-section"
+                  aria-label={t("automations.sections.unfiled")}
+                >
+                  <h3 className="caster-lib-section-label">
+                    {t("automations.sections.unfiled")}
+                  </h3>
+                  <div
+                    className={cx(
+                      "caster-lib-unfiled",
+                      dropTarget === UNFILED_ID && "is-drop-target",
+                      draggingKey && unfiledRows.length === 0 && "is-drop-lane",
+                    )}
+                    data-folder-drop-id={UNFILED_ID}
+                  >
+                    {unfiledRows.length === 0 &&
+                    draggingKey &&
+                    draftItem?.folderId !== null ? (
+                      <div className="caster-lib-unfiled-hint" aria-hidden>
+                        {t("automations.row.noFolder")}
+                      </div>
+                    ) : null}
+                    {unfiledRows.map((row) => (
+                      <BoundLibItem
+                        key={`${row.kind}:${row.id}`}
+                        row={row}
+                        activeKey={activeKey}
+                        runningKey={runningKey}
+                        runningLabel={runningLabel}
+                        focusKey={focusKey}
+                        draggingKey={draggingKey}
+                        dropIndicator={dropIndicator}
+                        editingKey={editingKey}
+                        selectedKeys={selectedKeys}
+                        openOnSingleClick={openOnSingleClick}
+                        onOpen={openRow}
+                        onActivate={activateRow}
+                        onContextMenu={openItemMenu}
+                        onPointerDown={onItemPointerDown}
+                        onStartRename={startRowRename}
+                        onCommitRename={applyRowRename}
+                        onCancelRename={() => setEditingKey(null)}
+                        onFocusRow={(r) => setFocusKey(rowDomKey(r))}
+                      />
+                    ))}
+                    {draftItem?.folderId === null ? (
+                      <LibDraftItemRow
+                        kind={draftItem.kind}
+                        navKey={DRAFT_ITEM_KEY}
+                        focused={focusKey === DRAFT_ITEM_KEY}
+                        ariaLabel={draftItemAriaLabel}
+                        initialName={draftItemInitialName}
+                        remountKey={draftItemRemountKey}
+                        onCommit={(name) => void onCommitDraftItem(name)}
+                        onCancel={clearDraftItem}
+                      />
+                    ) : null}
+                  </div>
+                </section>
               ) : null}
             </>
           )}

@@ -16,10 +16,11 @@ type NameProps = {
   onNameCommit?: (name: string) => void;
   /** Engine runtime: idle | running | paused | … — chip next to name. */
   engineState?: string;
+  /** Action count chip next to status (mock: Idle · N actions). */
+  actionCount?: number;
 };
 
 type StripProps = {
-  actionCount?: number;
   errorCount?: number;
   /** Estimated one-cycle duration in ms. */
   cycleMs?: number;
@@ -58,6 +59,7 @@ export function MacroMetaBar({
   onChange,
   onNameCommit,
   engineState = "idle",
+  actionCount = 0,
 }: NameProps) {
   const t = useT();
   const [editing, setEditing] = useState(false);
@@ -172,38 +174,42 @@ export function MacroMetaBar({
         >
           {t(statusKey)}
         </span>
+        <span className="caster-macro-meta-chip">
+          {t("macros.toolbar.metaActions", { n: actionCount })}
+        </span>
       </div>
     </div>
   );
 }
 
-/** Bande L2 : counts · erreurs · cycle · déclencheur · app (statut = titlebar). */
+/** Bande L2 allégée : erreurs · cycle · déclencheur · app (counts = titlebar). */
 export function MacroMetaStrip({
-  actionCount = 0,
   errorCount = 0,
   cycleMs = 0,
   hotkeyLabel = null,
   targetApp = null,
 }: StripProps) {
   const t = useT();
+  const hasChip =
+    errorCount > 0 || cycleMs > 0 || Boolean(hotkeyLabel) || Boolean(targetApp);
+  if (!hasChip) return null;
 
   return (
     <div
       className="caster-macro-meta-strip"
-      aria-label={t("macros.toolbar.metaActions", { n: actionCount })}
+      aria-label={t("macros.toolbar.metaStripAria")}
     >
       <div className="caster-macro-meta-identity">
-        <span className="caster-macro-meta-chip">
-          {t("macros.toolbar.metaActions", { n: actionCount })}
-        </span>
         {errorCount > 0 ? (
           <span className="caster-macro-meta-chip caster-macro-meta-chip--error">
             {t("macros.toolbar.metaErrors", { n: errorCount })}
           </span>
         ) : null}
-        <span className="caster-macro-meta-chip caster-macro-meta-chip--cycle">
-          {t("macros.toolbar.metaCycle", { cycle: formatCycle(cycleMs) })}
-        </span>
+        {cycleMs > 0 ? (
+          <span className="caster-macro-meta-chip caster-macro-meta-chip--cycle">
+            {t("macros.toolbar.metaCycle", { cycle: formatCycle(cycleMs) })}
+          </span>
+        ) : null}
         {hotkeyLabel ? (
           <span className="caster-macro-meta-chip caster-macro-meta-chip--hotkey">
             {t("macros.toolbar.metaTrigger", { key: hotkeyLabel })}

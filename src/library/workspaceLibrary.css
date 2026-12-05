@@ -670,14 +670,39 @@ body.is-lib-dragging * {
   contain-intrinsic-size: auto 32px;
 }
 
+.caster-lib-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  margin-top: 10px;
+  padding-top: 2px;
+}
+
+.caster-lib-section:first-child {
+  margin-top: 0;
+}
+
+.caster-lib-section-label {
+  margin: 0 0 4px;
+  padding: 0 10px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--caster-text-muted);
+  line-height: 1.2;
+  user-select: none;
+}
+
 .caster-lib-unfiled {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  margin-top: 8px;
-  padding: 8px 0 0;
-  border-top: 1px solid color-mix(in srgb, var(--caster-border-subtle) 80%, transparent);
+  margin-top: 0;
+  padding: 0;
+  border-top: none;
   border-radius: 0;
 }
 

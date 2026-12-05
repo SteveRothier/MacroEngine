@@ -72,10 +72,11 @@ export const automations = defineCatalog({
       status: "État",
     },
     sections: {
-      favorites: "Favoris ({count})",
+      favorites: "Favoris",
+      folders: "Dossiers",
       all: "Toutes les automatisations ({count})",
       folder: "{name} ({count})",
-      unfiled: "Sans dossier ({count})",
+      unfiled: "Non classées",
     },
     empty: {
       noResultsTitle: "Aucun résultat",
@@ -498,10 +499,11 @@ export const automations = defineCatalog({
       status: "Status",
     },
     sections: {
-      favorites: "Favorites ({count})",
+      favorites: "Favorites",
+      folders: "Folders",
       all: "All automations ({count})",
       folder: "{name} ({count})",
-      unfiled: "No folder ({count})",
+      unfiled: "Uncategorized",
     },
     empty: {
       noResultsTitle: "No results",
