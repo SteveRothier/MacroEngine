@@ -257,6 +257,12 @@ export type MacroAction = WithMeta<
       x?: number | null;
       y?: number | null;
       count?: number;
+      /** Delay after the click(s), in ms. */
+      postDelayMs?: number;
+      /** Random ±px jitter around X/Y before click; 0/undefined = off. */
+      jitterPx?: number;
+      /** Restore cursor after click. */
+      returnToPosition?: boolean;
     }
   | { id: string; type: "mouse.move"; x: number; y: number; relative?: boolean }
   | {

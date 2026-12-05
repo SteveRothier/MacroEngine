@@ -8,7 +8,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   CircleDot,
   ClipboardPaste,
@@ -30,6 +32,7 @@ import {
   Undo2,
   Variable,
   Workflow,
+  Wrench,
   X,
 } from "lucide-react";
 import { confirmAction } from "../ui";
@@ -53,7 +56,6 @@ import {
   pathKey,
   pathsEqual,
   actionIsEnabled,
-  actionRepeatCount,
   type ActionPath,
   type FlatRow,
   type MacroAction,
@@ -68,6 +70,10 @@ import {
   branchLabel,
   dragGestureEndIndex,
 } from "./actionLabels";
+import {
+  issuesForPath,
+  type ActionIssue,
+} from "./validateMacroActions";
 import { ActionParamCells } from "./ActionParamCells";
 import { ActionProps } from "./ActionProps";
 import { ControlFlowAdvancedProps } from "./ControlFlowAdvancedProps";
@@ -147,6 +153,14 @@ type Props = {
   addMenuItems?: ActionPickerEntry[];
   addMenuOpen?: boolean;
   onAddMenuOpenChange?: (open: boolean) => void;
+  /** Authoring validation issues keyed by path. */
+  issues?: ActionIssue[];
+  onFixIssue?: (
+    issue: ActionIssue,
+    fix?: import("./validateMacroActions").ActionIssueFix,
+  ) => void;
+  /** Briefly pulse this path after a quick-fix. */
+  pulsePathKey?: string | null;
 };
 
 const DRAG_THRESHOLD_PX = 6;
@@ -248,13 +262,20 @@ type DragSession = {
 
 type DragGhost = {
   title: string;
+  typeLabel: string;
+  primary: string;
+  tone: string;
   indexLabel: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
   offsetX: number;
   offsetY: number;
+};
+
+/** Drop line + pill painted in the same top layer as the ghost (viewport coords). */
+type DropPaint = {
+  left: number;
+  width: number;
+  y: number;
+  slotN: number;
 };
 
 function padIndex(n: number): string {
@@ -578,14 +599,34 @@ function hitTestListDrop(
   const splitY = isLast
     ? rect.top + rect.height * LAST_ROW_AFTER_RATIO
     : rect.top + rect.height / 2;
-  const prevEdge = prev?.index === index ? prev.edge : null;
-  let edge: "before" | "after";
-  if (prevEdge && Math.abs(y - splitY) < EDGE_HYSTERESIS_PX) {
-    edge = prevEdge;
-  } else {
-    edge = y < splitY ? "before" : "after";
+
+  // One insertion slot between two rows: fold "before i" → "after i-1"
+  // so we never show two different drop targets for the same gap.
+  const preferBefore = y < splitY;
+  let edge: "before" | "after" = preferBefore ? "before" : "after";
+  let targetIndex = index;
+
+  if (edge === "before" && index > 0) {
+    targetIndex = index - 1;
+    edge = "after";
   }
-  return { index, edge };
+
+  // Hysteresis only for the same gap (avoid flicker at the midpoint).
+  if (prev && prev.intoBranch == null && Math.abs(y - splitY) < EDGE_HYSTERESIS_PX) {
+    const sameSlot =
+      (prev.index === targetIndex && prev.edge === edge) ||
+      (preferBefore &&
+        index > 0 &&
+        prev.edge === "after" &&
+        prev.index === index - 1) ||
+      (!preferBefore && prev.edge === "after" && prev.index === index);
+    if (sameSlot) {
+      return { index: prev.index, edge: prev.edge };
+    }
+  }
+
+  if (targetIndex === fromIndex) return null;
+  return { index: targetIndex, edge };
 }
 
 function autoScrollNearEdges(list: HTMLElement | null, clientY: number) {
@@ -636,10 +677,22 @@ export function ActionList({
   addMenuItems,
   addMenuOpen,
   onAddMenuOpenChange,
+  issues = [],
+  onFixIssue,
+  pulsePathKey = null,
 }: Props) {
   const t = useT();
   const [announce, setAnnounce] = useState("");
   const rows: FlatRow[] = flattenTree(actions);
+  const issuesByPath = useMemo(() => {
+    const map = new Map<string, ActionIssue[]>();
+    for (const issue of issues) {
+      const list = map.get(issue.pathKey) ?? [];
+      list.push(issue);
+      map.set(issue.pathKey, list);
+    }
+    return map;
+  }, [issues]);
   const displayItems = useMemo(() => {
     const items = buildDisplayItems(actions, rows);
     const needle = filterQuery.trim().toLowerCase();
@@ -661,9 +714,64 @@ export function ActionList({
   const disclosureCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const disclosureSnapshotRef = useRef<MacroAction | null>(null);
+  const disclosurePathRef = useRef<ActionPath | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropEdge, setDropEdge] = useState<DropEdge | null>(null);
   const [ghost, setGhost] = useState<DragGhost | null>(null);
+  const [dropPaint, setDropPaint] = useState<DropPaint | null>(null);
+  const ghostElRef = useRef<HTMLDivElement | null>(null);
+  const ghostPosRef = useRef({ x: 0, y: 0, offsetX: 48, offsetY: 14 });
+  const dropPaintRef = useRef<DropPaint | null>(null);
+
+  function placeGhost(clientX: number, clientY: number) {
+    const pos = ghostPosRef.current;
+    pos.x = clientX;
+    pos.y = clientY;
+    const el = ghostElRef.current;
+    if (!el) return;
+    el.style.transform = `translate3d(${clientX - pos.offsetX}px, ${clientY - pos.offsetY}px, 0)`;
+  }
+
+  function measureDropPaint(hit: DropEdge | null): DropPaint | null {
+    if (!hit) return null;
+    const list = listRef.current;
+    if (!list) return null;
+    const rowEl = list.querySelector(
+      `.action-list-item[data-list-index="${hit.index}"]`,
+    ) as HTMLElement | null;
+    if (!rowEl) return null;
+    const row = rowsRef.current[hit.index];
+    if (!row) return null;
+    const siblingIdx = row.path[row.path.length - 1]!;
+    const slotN =
+      hit.edge === "before" ? siblingIdx + 1 : siblingIdx + 2;
+    const listRect = list.getBoundingClientRect();
+    const rowRect = rowEl.getBoundingClientRect();
+    const y = hit.edge === "before" ? rowRect.top : rowRect.bottom;
+    return {
+      left: listRect.left + 10,
+      width: Math.max(40, listRect.width - 20),
+      y,
+      slotN,
+    };
+  }
+
+  function syncDropPaint(hit: DropEdge | null) {
+    const next = measureDropPaint(hit);
+    const prev = dropPaintRef.current;
+    const same =
+      (prev == null && next == null) ||
+      (prev != null &&
+        next != null &&
+        prev.left === next.left &&
+        prev.width === next.width &&
+        prev.y === next.y &&
+        prev.slotN === next.slotN);
+    if (same) return;
+    dropPaintRef.current = next;
+    setDropPaint(next);
+  }
   const [clipboardTick, setClipboardTick] = useState(0);
   const [multiKeys, setMultiKeys] = useState<Set<string>>(() => new Set());
   const [collapsedControls, setCollapsedControls] = useState<Set<string>>(
@@ -749,25 +857,54 @@ export function ActionList({
     return () => window.clearTimeout(id);
   }, [disclosureKey, disclosureOpen, reducedMotion]);
 
-  function openDisclosure(key: string) {
+  function closeDisclosure() {
+    if (!disclosureKey) return;
     if (disclosureCloseTimer.current) {
       clearTimeout(disclosureCloseTimer.current);
       disclosureCloseTimer.current = null;
     }
-    // Toggle close current
-    if (disclosureKey === key && disclosureOpen) {
-      setDisclosureOpen(false);
-      if (reducedMotion) {
-        setDisclosureKey(null);
-        return;
-      }
-      disclosureCloseTimer.current = setTimeout(() => {
-        setDisclosureKey(null);
-        disclosureCloseTimer.current = null;
-      }, 230);
+    setDisclosureOpen(false);
+    if (reducedMotion) {
+      setDisclosureKey(null);
       return;
     }
-    // Open / switch: mount closed; useLayoutEffect flips to open for animation.
+    disclosureCloseTimer.current = setTimeout(() => {
+      setDisclosureKey(null);
+      disclosureCloseTimer.current = null;
+    }, 230);
+  }
+
+  function commitDisclosure() {
+    disclosureSnapshotRef.current = null;
+    disclosurePathRef.current = null;
+    closeDisclosure();
+  }
+
+  function cancelDisclosure() {
+    const snap = disclosureSnapshotRef.current;
+    const path = disclosurePathRef.current;
+    if (snap && path && onChangeAction) {
+      onChangeAction(path, structuredClone(snap));
+    }
+    disclosureSnapshotRef.current = null;
+    disclosurePathRef.current = null;
+    closeDisclosure();
+  }
+
+  function forceOpenDisclosure(key: string, path: ActionPath) {
+    if (disclosureCloseTimer.current) {
+      clearTimeout(disclosureCloseTimer.current);
+      disclosureCloseTimer.current = null;
+    }
+    const action = getAtPath(actions, path);
+    if (action) {
+      disclosureSnapshotRef.current = structuredClone(action);
+      disclosurePathRef.current = path;
+    } else {
+      disclosureSnapshotRef.current = null;
+      disclosurePathRef.current = null;
+    }
+    if (disclosureKey === key && disclosureOpen) return;
     setDisclosureOpen(false);
     setDisclosureKey(key);
   }
@@ -824,6 +961,14 @@ export function ActionList({
     multiAnchorRef.current = key;
     setMultiKeys(new Set([key]));
     onSelect(path);
+    const action = getAtPath(actions, path);
+    if (action && actionHasDisclosure(action.type)) {
+      forceOpenDisclosure(key, path);
+    } else {
+      disclosureSnapshotRef.current = null;
+      disclosurePathRef.current = null;
+      closeDisclosure();
+    }
   };
 
   const removeSelectedPaths = async () => {
@@ -1125,8 +1270,20 @@ export function ActionList({
       });
     }
 
-    const bpOn = !!ctxAction?.breakpoint;
     if (onChangeAction && ctxAction) {
+      const stepOn = actionIsEnabled(ctxAction);
+      items.push({
+        id: "toggle-enabled",
+        label: stepOn
+          ? t("macros.menu.list.disableStep")
+          : t("macros.menu.list.enableStep"),
+        onSelect: () =>
+          onChangeAction(ctxPath, {
+            ...ctxAction,
+            enabled: stepOn ? false : true,
+          }),
+      });
+      const bpOn = !!ctxAction.breakpoint;
       items.push({
         id: "breakpoint",
         label: bpOn
@@ -1433,6 +1590,32 @@ export function ActionList({
   ]);
 
   useEffect(() => {
+    if (locked || readOnly) return;
+    function onAddHotkey(e: KeyboardEvent) {
+      if (isEditableTarget(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== "a" && e.key !== "A") return;
+      if (!onOpenAddMenu && !onAddMenuOpenChange) return;
+      e.preventDefault();
+      onOpenAddMenu?.();
+      onAddMenuOpenChange?.(true);
+    }
+    window.addEventListener("keydown", onAddHotkey);
+    return () => window.removeEventListener("keydown", onAddHotkey);
+  }, [locked, onAddMenuOpenChange, onOpenAddMenu, readOnly]);
+
+  useEffect(() => {
+    function onDragEsc(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (dragFrom == null) return;
+      e.preventDefault();
+      clearDrag();
+    }
+    window.addEventListener("keydown", onDragEsc);
+    return () => window.removeEventListener("keydown", onDragEsc);
+  }, [dragFrom]);
+
+  useEffect(() => {
     if (locked || multiKeys.size < 1) return;
     function onKey(e: KeyboardEvent) {
       if (isEditableTarget(e.target)) return;
@@ -1442,6 +1625,12 @@ export function ActionList({
         rows.find((r) => multiKeys.has(pathKey(r.path)))?.path ??
         null;
       if (!primary) return;
+
+      if (e.key === "Escape" && disclosureKey) {
+        e.preventDefault();
+        cancelDisclosure();
+        return;
+      }
 
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -1475,6 +1664,11 @@ export function ActionList({
         ) {
           e.preventDefault();
           toggleControlCollapse(primary);
+          return;
+        }
+        if (disclosureKey && disclosureOpen) {
+          e.preventDefault();
+          commitDisclosure();
         }
         return;
       }
@@ -1519,6 +1713,8 @@ export function ActionList({
     actions,
     collapsedControls,
     confirmDeleteAction,
+    disclosureKey,
+    disclosureOpen,
     locked,
     multiKeys,
     rows,
@@ -1529,28 +1725,37 @@ export function ActionList({
   function clearDrag() {
     sessionRef.current = null;
     dropEdgeRef.current = null;
+    ghostElRef.current = null;
+    dropPaintRef.current = null;
     setDragFrom(null);
     setDropEdge(null);
     setGhost(null);
+    setDropPaint(null);
     document.body.classList.remove("action-list-is-dragging");
   }
 
+  function appReduceMotion(): boolean {
+    const root = document.querySelector(".caster-root");
+    return root?.getAttribute("data-reduce-motion") === "true";
+  }
+
+  /** FLIP by stable action id (path keys change on reorder). */
   function captureRowRects(): Map<string, DOMRect> {
     const map = new Map<string, DOMRect>();
     const list = listRef.current;
     if (!list) return map;
     for (const el of list.querySelectorAll<HTMLElement>(
-      ".action-list-item[data-list-path]",
+      ".action-list-item[data-action-id]",
     )) {
-      const key = el.getAttribute("data-list-path");
-      if (key) map.set(key, el.getBoundingClientRect());
+      const id = el.getAttribute("data-action-id");
+      if (id) map.set(id, el.getBoundingClientRect());
     }
     return map;
   }
 
   useLayoutEffect(() => {
     const before = pendingFlipRef.current;
-    if (!before || reducedMotion) {
+    if (!before || appReduceMotion()) {
       pendingFlipRef.current = null;
       return;
     }
@@ -1558,11 +1763,11 @@ export function ActionList({
     const list = listRef.current;
     if (!list) return;
     for (const el of list.querySelectorAll<HTMLElement>(
-      ".action-list-item[data-list-path]",
+      ".action-list-item[data-action-id]",
     )) {
-      const key = el.getAttribute("data-list-path");
-      if (!key) continue;
-      const prev = before.get(key);
+      const id = el.getAttribute("data-action-id");
+      if (!id) continue;
+      const prev = before.get(id);
       if (!prev) continue;
       const next = el.getBoundingClientRect();
       const dy = prev.top - next.top;
@@ -1578,7 +1783,7 @@ export function ActionList({
         },
       );
     }
-  }, [actions, reducedMotion]);
+  }, [actions]);
 
   function onHandlePointerDown(flatIndex: number, e: ReactPointerEvent) {
     if (locked || e.button !== 0) return;
@@ -1633,23 +1838,33 @@ export function ActionList({
         ) as HTMLElement | null;
         const row = rowsRef.current[session.from];
         if (rowEl && row) {
-          const rect = rowEl.getBoundingClientRect();
           const siblings = siblingList(actions, row.path);
           const siblingIdx = row.path[row.path.length - 1]!;
-          setGhost({
-            title: actionTitleInList(siblings, siblingIdx, t),
-            indexLabel: padIndex(siblingIdx + 1),
+          const cols = actionColumnSummaries(row.action, t);
+          // Ancrage au centre du fantôme pour qu’il ne s’aligne pas sur les
+          // colonnes de la ligne (sinon le texte à droite paraît « collé »).
+          const ghostOffsetX = 72;
+          const ghostOffsetY = 16;
+          ghostPosRef.current = {
             x: ev.clientX,
             y: ev.clientY,
-            width: rect.width,
-            height: Math.min(rect.height, 44),
-            offsetX: ev.clientX - rect.left,
-            offsetY: ev.clientY - rect.top,
+            offsetX: ghostOffsetX,
+            offsetY: ghostOffsetY,
+          };
+          setGhost({
+            title: actionTitleInList(siblings, siblingIdx, t),
+            typeLabel: actionTitle(row.action.type, t),
+            primary: cols.primary,
+            tone: actionTone(row.action.type),
+            indexLabel: padIndex(siblingIdx + 1),
+            offsetX: ghostOffsetX,
+            offsetY: ghostOffsetY,
           });
+          requestAnimationFrame(() => placeGhost(ev.clientX, ev.clientY));
         }
       } else {
         ev.preventDefault();
-        setGhost((g) => (g ? { ...g, x: ev.clientX, y: ev.clientY } : g));
+        placeGhost(ev.clientX, ev.clientY);
       }
       autoScrollNearEdges(listRef.current, ev.clientY);
       const hit = hitTestListDrop(
@@ -1660,8 +1875,18 @@ export function ActionList({
         dropEdgeRef.current,
         listRef.current,
       );
+      const prev = dropEdgeRef.current;
+      const same =
+        (prev == null && hit == null) ||
+        (prev != null &&
+          hit != null &&
+          prev.index === hit.index &&
+          prev.edge === hit.edge &&
+          prev.intoBranch === hit.intoBranch);
       dropEdgeRef.current = hit;
-      setDropEdge(hit);
+      if (!same) setDropEdge(hit);
+      // Always remeasure: list may have scrolled under a stable drop edge.
+      syncDropPaint(hit);
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -1696,7 +1921,9 @@ export function ActionList({
         clearDrag();
         return;
       }
-      if (!reducedMotion) pendingFlipRef.current = captureRowRects();
+
+      // Only motion kept: FLIP slide of rows after reorder (+ ghost follow while dragging).
+      if (!appReduceMotion()) pendingFlipRef.current = captureRowRects();
       setCollapsedControls((prev) =>
         remapCollapsedAfterReorder(prev, paths.fromPath, paths.toPath),
       );
@@ -1810,11 +2037,7 @@ export function ActionList({
         {rows.length > 0 ? (
           <li className="action-list-head action-list-head--inline" aria-hidden>
             <span />
-            <span title={t("macros.menu.list.headEnable")}>
-              {t("macros.menu.list.headEnable")}
-            </span>
             <span>{t("macros.menu.list.headIndex")}</span>
-            <span />
             <span className="lbl">{t("macros.menu.list.headAction")}</span>
             <span className="act-col act-col--primary">
               {t("macros.menu.list.headPrimary")}
@@ -1822,13 +2045,6 @@ export function ActionList({
             <span className="act-col act-col--detail">
               {t("macros.menu.list.headDetail")}
             </span>
-            <span className="act-col act-col--extra">
-              {t("macros.menu.list.headExtra")}
-            </span>
-            <span className="act-col act-col--repeat">
-              {t("macros.menu.list.headRepeat")}
-            </span>
-            <span />
             <span />
           </li>
         ) : null}
@@ -1928,22 +2144,6 @@ export function ActionList({
             row.action.type === "control.while";
           const controlCollapsed =
             isControlFlow && collapsedControls.has(pathKey(row.path));
-          const canDropHere =
-            dragFromPath != null &&
-            !pathsEqual(dragFromPath, row.path) &&
-            !isAncestorPath(dragFromPath, row.path);
-          const dropBefore =
-            canDropHere &&
-            dropEdge &&
-            dropEdge.index === flatIndex &&
-            dropEdge.edge === "before";
-          const dropAfter =
-            canDropHere &&
-            dropEdge &&
-            dropEdge.index === flatIndex &&
-            dropEdge.edge === "after" &&
-            dropEdge.intoBranch == null;
-
           const siblings = siblingList(actions, row.path);
           const siblingIdx = row.path[row.path.length - 1]!;
           const dragEnd = dragGestureEndIndex(siblings, siblingIdx);
@@ -1962,10 +2162,13 @@ export function ActionList({
           const propsExpanded =
             disclosureKey === rowKey && disclosureOpen;
           const propsMounted = disclosureKey === rowKey;
+          const rowIssues = issuesByPath.get(rowKey) ?? issuesForPath(issues, rowKey);
+          const rowErrors = rowIssues.filter((i) => i.severity === "error");
 
           return (
               <li
                 key={rowKey}
+                data-action-path={rowKey}
                 className={[
                   "action-list-item",
                   "action-list-item--linear",
@@ -1986,9 +2189,8 @@ export function ActionList({
                   propsMounted ? "is-props-open" : "",
                   !actionIsEnabled(row.action) ? "is-step-disabled" : "",
                   row.action.breakpoint ? "has-breakpoint" : "",
+                  pulsePathKey === rowKey ? "caster-motion-pulse-once" : "",
                   dragFrom === flatIndex ? "is-drag-source" : "",
-                  dropBefore ? "drop-before" : "",
-                  dropAfter ? "drop-after" : "",
                   inDragPath ? "is-drag-gesture" : "",
                 ]
                   .filter(Boolean)
@@ -1996,6 +2198,7 @@ export function ActionList({
                 style={{ ["--nest-depth" as string]: row.depth }}
                 data-list-index={flatIndex}
                 data-list-path={rowKey}
+                data-action-id={row.action.id}
                 data-tone={tone}
                 role="row"
                 aria-rowindex={flatIndex + 1}
@@ -2009,7 +2212,7 @@ export function ActionList({
                   }
                   const el = e.target as HTMLElement;
                   if (el.closest(".row-ops")) return;
-                  if (el.closest(".act-disclose")) return;
+                  if (el.closest(".action-list-inline-props")) return;
                   // Block only real controls inside the edit layer (summary
                   // clicks still select / disclose like Linear rows).
                   if (
@@ -2021,8 +2224,6 @@ export function ActionList({
                   }
                   if (isControlFlow) {
                     toggleControlCollapse(row.path);
-                  } else if (canDisclose) {
-                    openDisclosure(rowKey);
                   }
                   selectRow(row.path, e);
                 }}
@@ -2081,37 +2282,19 @@ export function ActionList({
                       <span />
                     </span>
                   </span>
-                  <label
-                    className="act-enable"
-                    onClick={(e) => e.stopPropagation()}
-                    title={t("macros.menu.list.enableStep")}
-                  >
-                    <input
-                      type="checkbox"
-                      className="act-enable-input"
-                      checked={actionIsEnabled(row.action)}
-                      disabled={locked || readOnly || !onChangeAction}
-                      aria-label={t("macros.menu.list.enableStep")}
-                      onChange={(e) => {
-                        if (!onChangeAction) return;
-                        onChangeAction(row.path, {
-                          ...row.action,
-                          enabled: e.target.checked,
-                        });
-                      }}
-                    />
-                  </label>
                   <span className="idx">{padIndex(siblingIdx + 1)}</span>
-                  <span className="act-icon" aria-hidden>
-                    <ActionToneIcon tone={tone} />
-                  </span>
-                  <span className="lbl">
+                  <span className="lbl act-type-cell">
+                    <span className="act-icon" aria-hidden>
+                      <ActionToneIcon tone={tone} />
+                    </span>
                     <span className="act-type">{typeLabel}</span>
                   </span>
                   {onChangeAction ? (
                     <ActionParamCells
                       action={row.action}
                       disabled={locked || readOnly}
+                      summaryOnly
+                      hasError={rowErrors.length > 0}
                       onChange={(next) => onChangeAction(row.path, next)}
                       onActivate={() => selectRow(row.path)}
                     />
@@ -2126,83 +2309,15 @@ export function ActionList({
                             </span>
                           </div>
                           <div className="act-col act-col--detail">
-                            {cols.detail ? (
+                            {cols.detail && cols.detail !== "delay-bar" ? (
                               <span className="act-params-summary">
                                 {cols.detail}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="act-col act-col--extra">
-                            {cols.extra ? (
-                              <span className="act-params-summary">
-                                {cols.extra}
                               </span>
                             ) : null}
                           </div>
                         </>
                       );
                     })()
-                  )}
-                  <div
-                    className="act-col act-col--repeat"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {onChangeAction &&
-                    row.action.type !== "meta.comment" &&
-                    row.action.type !== "control.if" &&
-                    row.action.type !== "control.while" ? (
-                      <input
-                        type="number"
-                        className="action-cell-input action-cell-num act-repeat-input"
-                        min={1}
-                        max={9999}
-                        disabled={locked || readOnly}
-                        value={actionRepeatCount(row.action)}
-                        title={t("macros.menu.list.repeatStep")}
-                        aria-label={t("macros.menu.list.repeatStep")}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          onChangeAction(row.path, {
-                            ...row.action,
-                            repeat:
-                              Number.isFinite(n) && n > 1
-                                ? Math.min(9999, Math.round(n))
-                                : undefined,
-                          });
-                        }}
-                      />
-                    ) : (
-                      <span className="act-params-summary" aria-hidden>
-                        {actionRepeatCount(row.action) > 1
-                          ? actionRepeatCount(row.action)
-                          : ""}
-                      </span>
-                    )}
-                  </div>
-                  {canDisclose ? (
-                    <button
-                      type="button"
-                      className={[
-                        "act-disclose",
-                        "icon-ghost",
-                        propsExpanded ? "is-open" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      disabled={locked && !propsExpanded}
-                      aria-expanded={propsExpanded}
-                      aria-label={t("macros.params.edit")}
-                      title={t("macros.params.edit")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        selectRow(row.path);
-                        openDisclosure(rowKey);
-                      }}
-                    >
-                      <ChevronDown size={14} aria-hidden />
-                    </button>
-                  ) : (
-                    <span className="act-disclose-spacer" aria-hidden />
                   )}
                   <div
                     className={[
@@ -2238,6 +2353,44 @@ export function ActionList({
                     />
                   ) : null}
                 </div>
+                {dragFrom === flatIndex ? (
+                  <div className="action-list-drag-origin" aria-hidden>
+                    {t("macros.menu.list.dragOriginHint")}
+                  </div>
+                ) : null}
+                {rowErrors.length > 0 ? (
+                  <div className="action-list-row-errors">
+                    {rowErrors.map((issue) => (
+                      <div key={issue.id} className="action-list-row-error">
+                        <AlertTriangle size={13} aria-hidden />
+                        <span className="action-list-row-error-msg">
+                          {t(issue.messageKey, issue.messageParams)}
+                        </span>
+                        {(issue.fixes?.length
+                          ? issue.fixes
+                          : issue.fix
+                            ? [issue.fix]
+                            : []
+                        ).map((fix) =>
+                          onFixIssue ? (
+                            <button
+                              key={fix.labelKey}
+                              type="button"
+                              className="caster-btn caster-btn-ghost action-list-row-error-fix"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onFixIssue(issue, fix);
+                              }}
+                            >
+                              <Wrench size={12} aria-hidden />
+                              {t(fix.labelKey, fix.labelParams)}
+                            </button>
+                          ) : null,
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {propsMounted && onChangeAction ? (
                   <div
                     className={[
@@ -2266,6 +2419,20 @@ export function ActionList({
                               onChange={(next) =>
                                 onChangeAction(row.path, next)
                               }
+                              onDuplicate={
+                                onDuplicate
+                                  ? () => onDuplicate(row.path)
+                                  : undefined
+                              }
+                              onDelete={() => {
+                                onRemove(row.path);
+                                setAnnounce(t("macros.announce.deleted"));
+                                disclosureSnapshotRef.current = null;
+                                disclosurePathRef.current = null;
+                                closeDisclosure();
+                              }}
+                              onCommit={commitDisclosure}
+                              onCancel={cancelDisclosure}
                             />
                           )}
                         </InspectorChromeProvider>
@@ -2278,7 +2445,7 @@ export function ActionList({
         })}
         {rows.length === 0 ? (
           <li className="action-list-empty">
-            <div className="caster-empty-state action-list-empty-state">
+            <div className="caster-empty-state caster-motion-empty action-list-empty-state">
               <strong>{t("macros.empty.noStepsTitle")}</strong>
               <p>{t("macros.empty.noStepsLead")}</p>
               {!readOnly ? (
@@ -2377,7 +2544,9 @@ export function ActionList({
           >
             {addMenuItems ? (
               <ActionPickerMenu
-                label={t("macros.toolbar.add")}
+                label={t("macros.menu.list.addAtPosition", {
+                  n: actions.length + 1,
+                })}
                 disabled={locked || readOnly}
                 items={addMenuItems}
                 open={readOnly ? false : addMenuOpen}
@@ -2540,24 +2709,76 @@ export function ActionList({
       {ghost && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="action-list-drag-ghost"
+              className="action-list-drag-layer"
               style={{
-                width: ghost.width,
-                height: ghost.height,
-                transform: `translate(${ghost.x - ghost.offsetX}px, ${ghost.y - ghost.offsetY}px)`,
+                position: "fixed",
+                inset: 0,
+                zIndex: 2147483646,
+                pointerEvents: "none",
+                overflow: "visible",
               }}
               aria-hidden
             >
-              <span className="act-drag-dots" aria-hidden>
-                <span />
-                <span />
-                <span />
-                <span />
-                <span />
-                <span />
-              </span>
-              <span className="idx">{ghost.indexLabel}</span>
-              <strong className="act-type">{ghost.title}</strong>
+              {dropPaint ? (
+                <>
+                  <div
+                    className="action-list-drag-drop-line"
+                    style={{
+                      position: "absolute",
+                      left: dropPaint.left,
+                      top: dropPaint.y,
+                      width: dropPaint.width,
+                      transform: "translateY(-50%)",
+                    }}
+                  />
+                  <div
+                    className="action-list-drag-drop-pill"
+                    style={{
+                      position: "absolute",
+                      left: dropPaint.left + dropPaint.width,
+                      top: dropPaint.y,
+                      transform: "translate(-100%, -50%)",
+                    }}
+                  >
+                    <ArrowLeft size={11} aria-hidden />
+                    {t("macros.menu.list.dropAt", {
+                      n: padIndex(dropPaint.slotN),
+                    })}
+                  </div>
+                </>
+              ) : null}
+              <div
+                ref={ghostElRef}
+                className="action-list-drag-ghost"
+                data-tone={ghost.tone}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  zIndex: 2,
+                  background: "#1b1b1e",
+                  transform: `translate3d(${ghostPosRef.current.x - ghost.offsetX}px, ${ghostPosRef.current.y - ghost.offsetY}px, 0)`,
+                }}
+              >
+                <span className="act-drag-dots" aria-hidden>
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span className="idx">{ghost.indexLabel}</span>
+                <span className="act-type-cell">
+                  <span className="act-icon" aria-hidden>
+                    <ActionToneIcon tone={ghost.tone} />
+                  </span>
+                  <span className="act-type">{ghost.typeLabel}</span>
+                </span>
+                <span className="act-primary">
+                  {ghost.primary || ghost.title}
+                </span>
+              </div>
             </div>,
             document.body,
           )

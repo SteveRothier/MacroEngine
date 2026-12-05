@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  Crosshair,
+  Copy,
   Database,
   Filter,
   Keyboard,
-  Settings2,
   SlidersHorizontal,
-  Timer,
+  Trash2,
 } from "lucide-react";
 import { Segmented, Switch } from "../ui";
 import {
@@ -36,16 +35,6 @@ import { ConditionInlineFields } from "./ConditionInlineFields";
 import { useT, type TFunction } from "../i18n";
 
 type MouseButton = "left" | "middle" | "right";
-
-function pointSummary(
-  x: number | string | null | undefined,
-  y: number | string | null | undefined,
-): string | null {
-  if (x == null && y == null) return null;
-  const sx = x == null || x === "" ? "—" : String(x);
-  const sy = y == null || y === "" ? "—" : String(y);
-  return `${sx}, ${sy}`;
-}
 
 function MouseButtonGlyph({ which }: { which: MouseButton }) {
   return (
@@ -85,12 +74,18 @@ function MouseButtonGlyph({ which }: { which: MouseButton }) {
   );
 }
 
-function mouseButtonSegmentLabel(which: MouseButton, t: TFunction): ReactNode {
+function mouseButtonSegmentLabel(
+  which: MouseButton,
+  t: TFunction,
+  panelStyle?: boolean,
+): ReactNode {
   const text =
     which === "left"
       ? t("macros.action.button.left")
       : which === "middle"
-        ? t("macros.action.button.middle")
+        ? panelStyle
+          ? t("macros.action.button.middlePanel")
+          : t("macros.action.button.middle")
         : t("macros.action.button.right");
   return (
     <span className="action-props-mouse-seg-label">
@@ -104,10 +99,13 @@ function MouseButtonSegmented({
   value,
   disabled,
   onChange,
+  panelStyle,
 }: {
   value: MouseButton;
   disabled?: boolean;
   onChange: (value: MouseButton) => void;
+  /** Use “Milieu” instead of “Molette”. */
+  panelStyle?: boolean;
 }) {
   const t = useT();
   return (
@@ -116,12 +114,64 @@ function MouseButtonSegmented({
       value={value}
       disabled={disabled}
       options={[
-        { value: "left", label: mouseButtonSegmentLabel("left", t) },
-        { value: "middle", label: mouseButtonSegmentLabel("middle", t) },
-        { value: "right", label: mouseButtonSegmentLabel("right", t) },
+        { value: "left", label: mouseButtonSegmentLabel("left", t, panelStyle) },
+        {
+          value: "middle",
+          label: mouseButtonSegmentLabel("middle", t, panelStyle),
+        },
+        {
+          value: "right",
+          label: mouseButtonSegmentLabel("right", t, panelStyle),
+        },
       ]}
       onChange={onChange}
     />
+  );
+}
+
+/** Footer expand : copy / trash seulement (Entrée/Échap restent au clavier). */
+function DisclosureFooter({
+  disabled,
+  onDuplicate,
+  onDelete,
+}: {
+  disabled?: boolean;
+  onCommit?: () => void;
+  onCancel?: () => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+}) {
+  const t = useT();
+  if (!onDuplicate && !onDelete) return null;
+  return (
+    <div className="inline-click-footer inline-click-footer--actions-only">
+      <div className="inline-click-footer-actions">
+        {onDuplicate ? (
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled}
+            onClick={onDuplicate}
+            aria-label={t("macros.menu.ctx.duplicate")}
+            title={t("macros.menu.ctx.duplicate")}
+          >
+            <Copy size={13} aria-hidden />
+          </button>
+        ) : null}
+        {onDelete ? (
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost inline-click-footer-danger"
+            disabled={disabled}
+            onClick={onDelete}
+            aria-label={t("macros.menu.list.deleteTitle")}
+            title={t("macros.menu.list.deleteTitle")}
+          >
+            <Trash2 size={13} aria-hidden />
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -136,6 +186,12 @@ type Props = {
   action: MacroAction | null;
   disabled?: boolean;
   onChange: (action: MacroAction) => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  /** Commit edits and close disclosure (Enter). */
+  onCommit?: () => void;
+  /** Revert snapshot and close disclosure (Escape). */
+  onCancel?: () => void;
 };
 
 function modsOf(action: { mods?: KeyMods }): KeyMods {
@@ -155,10 +211,18 @@ function KeyActionProps({
   action,
   disabled,
   onChange,
+  onDuplicate,
+  onDelete,
+  onCommit,
+  onCancel,
 }: {
   action: KeyAction;
   disabled?: boolean;
   onChange: (action: MacroAction) => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  onCommit?: () => void;
+  onCancel?: () => void;
 }) {
   const t = useT();
   const mods = modsOf(action);
@@ -216,18 +280,21 @@ function KeyActionProps({
       window.removeEventListener("pointerdown", onPointerDown, true);
   }, [capturing]);
 
-  const keySummary = [action.key?.trim(), mods.ctrl && "Ctrl", mods.alt && "Alt", mods.shift && "Shift"]
-    .filter(Boolean)
-    .join("+") || null;
-
   return (
-    <InspectorSection
-      title={t("macros.inspector.key")}
-      icon={<Keyboard size={15} />}
-      summary={keySummary}
+    <InlineActionForm
+      className="inline-action-form--dense"
+      footer={
+        <DisclosureFooter
+          disabled={disabled}
+          onCommit={onCommit}
+          onCancel={onCancel}
+          onDuplicate={onDuplicate}
+          onDelete={onDelete}
+        />
+      }
     >
-      <div className="props-grid action-props">
-        <label className="caster-field" style={{ gridColumn: "1 / -1" }}>
+      <div className="inline-click-row">
+        <label className="caster-field inline-click-opt">
           <span>
             {keyTitle} {t("macros.params.keyVarOk")}
           </span>
@@ -238,35 +305,6 @@ function KeyActionProps({
             onChange={(e) => onChange({ ...action, key: e.target.value })}
           />
         </label>
-        <div
-          className="action-props-key-mods"
-          style={{ gridColumn: "1 / -1" }}
-        >
-          <Switch
-            checked={!!mods.ctrl}
-            disabled={disabled}
-            label="Ctrl"
-            onChange={(checked) =>
-              onChange({ ...action, mods: { ...mods, ctrl: checked } })
-            }
-          />
-          <Switch
-            checked={!!mods.alt}
-            disabled={disabled}
-            label="Alt"
-            onChange={(checked) =>
-              onChange({ ...action, mods: { ...mods, alt: checked } })
-            }
-          />
-          <Switch
-            checked={!!mods.shift}
-            disabled={disabled}
-            label="Shift"
-            onChange={(checked) =>
-              onChange({ ...action, mods: { ...mods, shift: checked } })
-            }
-          />
-        </div>
         <button
           ref={captureBtnRef}
           type="button"
@@ -284,7 +322,6 @@ function KeyActionProps({
               ? t("macros.params.hotkeyCapturing")
               : t("macros.params.captureKey")
           }
-          style={{ gridColumn: "1 / -1" }}
           onClick={() => setCapturing((v) => !v)}
         >
           <Keyboard size={14} aria-hidden />
@@ -295,7 +332,33 @@ function KeyActionProps({
           </span>
         </button>
       </div>
-    </InspectorSection>
+      <div className="inline-click-row action-props-key-mods">
+        <Switch
+          checked={!!mods.ctrl}
+          disabled={disabled}
+          label="Ctrl"
+          onChange={(checked) =>
+            onChange({ ...action, mods: { ...mods, ctrl: checked } })
+          }
+        />
+        <Switch
+          checked={!!mods.alt}
+          disabled={disabled}
+          label="Alt"
+          onChange={(checked) =>
+            onChange({ ...action, mods: { ...mods, alt: checked } })
+          }
+        />
+        <Switch
+          checked={!!mods.shift}
+          disabled={disabled}
+          label="Shift"
+          onChange={(checked) =>
+            onChange({ ...action, mods: { ...mods, shift: checked } })
+          }
+        />
+      </div>
+    </InlineActionForm>
   );
 }
 
@@ -303,6 +366,10 @@ export function ActionProps({
   action,
   disabled,
   onChange,
+  onDuplicate,
+  onDelete,
+  onCommit,
+  onCancel,
 }: Props) {
   const t = useT();
 
@@ -311,72 +378,139 @@ export function ActionProps({
   }
 
   if (action.type === "mouse.click") {
+    const count = action.count === 2 ? 2 : 1;
+    const jitterOn = (action.jitterPx ?? 0) > 0;
     return (
-      <>
-        <InspectorSection
-          title={t("macros.inspector.position")}
-          icon={<Crosshair size={15} />}
-          summary={pointSummary(action.x, action.y)}
-          defaultOpen
-        >
-          <div className="props-grid action-props">
-            <PointFields
-              x={action.x}
-              y={action.y}
-              optional
-              disabled={disabled}
-              onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
-            />
-          </div>
-        </InspectorSection>
-        <InspectorSection
-          title={t("macros.inspector.options")}
-          icon={<Settings2 size={15} />}
-          summary={String(action.button ?? "left")}
-          defaultOpen={false}
-        >
-          <div className="props-grid action-props">
-            <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
-              <span>{t("macros.params.button")}</span>
-              <MouseButtonSegmented
-                value={(action.button ?? "left") as MouseButton}
-                disabled={disabled}
-                onChange={(button) => onChange({ ...action, button })}
-              />
-            </div>
-            <label className="caster-field">
-              <span>{t("macros.params.clickCount")}</span>
+      <InlineActionForm
+        className="inline-action-form--click-mockup"
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
+      >
+        <div className="inline-click-row">
+          <MouseButtonSegmented
+            value={(action.button ?? "left") as MouseButton}
+            disabled={disabled}
+            panelStyle
+            onChange={(button) => onChange({ ...action, button })}
+          />
+          <Segmented
+            ariaLabel={t("macros.params.clickCount")}
+            value={String(count)}
+            disabled={disabled}
+            options={[
+              { value: "1", label: "x1" },
+              { value: "2", label: "x2" },
+            ]}
+            onChange={(v) =>
+              onChange({ ...action, count: v === "2" ? 2 : 1 })
+            }
+          />
+        </div>
+        <div className="inline-click-row inline-click-row--xy">
+          <PointFields
+            x={action.x}
+            y={action.y}
+            optional
+            disabled={disabled}
+            captureLabel
+            hideModeToggle
+            onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
+          />
+        </div>
+        <div className="inline-click-row inline-click-row--opts">
+          <label className="caster-field inline-click-opt">
+            <span>{t("macros.params.postDelayShort")}</span>
+            <span className="action-cell-inline-unit">
               <WheelNumberInput
                 disabled={disabled}
-                min={1}
-                max={20}
-                value={action.count ?? 1}
+                min={0}
+                value={action.postDelayMs ?? 0}
                 onValueChange={(n) =>
                   onChange({
                     ...action,
-                    count: Math.max(1, Math.min(20, Math.floor(n))),
+                    postDelayMs: Math.max(0, Math.floor(n)),
                   })
                 }
               />
-            </label>
-          </div>
-        </InspectorSection>
-      </>
+              <span className="action-cell-unit">
+                {t("macros.params.unitMs")}
+              </span>
+            </span>
+          </label>
+          <label className="inline-click-opt inline-click-jitter">
+            <span>{t("macros.params.jitterShort")}</span>
+            <Switch
+              checked={jitterOn}
+              disabled={disabled}
+              aria-label={t("macros.params.jitterShort")}
+              onChange={(checked) =>
+                onChange({
+                  ...action,
+                  jitterPx: checked ? Math.max(1, action.jitterPx ?? 3) : 0,
+                })
+              }
+            />
+            <span className="inline-click-jitter-amt">
+              <span>±</span>
+              <WheelNumberInput
+                disabled={disabled || !jitterOn}
+                min={1}
+                max={100}
+                value={action.jitterPx && action.jitterPx > 0 ? action.jitterPx : 3}
+                onValueChange={(n) =>
+                  onChange({
+                    ...action,
+                    jitterPx: Math.max(1, Math.min(100, Math.floor(n))),
+                  })
+                }
+              />
+              <span>{t("macros.params.unitPx")}</span>
+            </span>
+          </label>
+          <label className="inline-click-opt inline-click-return">
+            <span>{t("macros.params.returnToPosition")}</span>
+            <Switch
+              checked={!!action.returnToPosition}
+              disabled={disabled}
+              aria-label={t("macros.params.returnToPosition")}
+              onChange={(checked) =>
+                onChange({ ...action, returnToPosition: checked })
+              }
+            />
+          </label>
+        </div>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "mouse.move") {
     return (
-      <InspectorSection
-          title={t("macros.inspector.position")}
-          icon={<Crosshair size={15} />}
-          summary={pointSummary(action.x, action.y)}
-        >
-        <div className="props-grid action-props">
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
+      >
+        <div className="inline-click-row inline-click-row--xy">
           <PointFields
             x={action.x}
             y={action.y}
             disabled={disabled}
+            captureLabel
+            hideModeToggle
             onChangeXY={(nx, ny) =>
               onChange({
                 ...action,
@@ -385,117 +519,131 @@ export function ActionProps({
               })
             }
           />
-          <div className="caster-settings-row" style={{ gridColumn: "1 / -1" }}>
-            <div className="caster-settings-row-label">
-              <span>{t("macros.params.moveRelative")}</span>
-            </div>
-            <div className="caster-settings-row-control">
-              <Switch
-                checked={!!action.relative}
-                disabled={disabled}
-                aria-label={t("macros.params.moveRelative")}
-                onChange={(checked) =>
-                  onChange({ ...action, relative: checked })
-                }
-              />
-            </div>
-          </div>
         </div>
-      </InspectorSection>
+        <div className="inline-click-row inline-click-row--opts">
+          <label className="inline-click-opt inline-click-return">
+            <span>{t("macros.params.moveRelative")}</span>
+            <Switch
+              checked={!!action.relative}
+              disabled={disabled}
+              aria-label={t("macros.params.moveRelative")}
+              onChange={(checked) =>
+                onChange({ ...action, relative: checked })
+              }
+            />
+          </label>
+        </div>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "mouse.down" || action.type === "mouse.up") {
     return (
-      <>
-        <InspectorSection
-          title={t("macros.inspector.position")}
-          icon={<Crosshair size={15} />}
-          summary={pointSummary(action.x, action.y)}
-        >
-          <div className="props-grid action-props">
-            <PointFields
-              x={action.x}
-              y={action.y}
-              optional
-              disabled={disabled}
-              onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
-            />
-          </div>
-        </InspectorSection>
-        <InspectorSection
-          title={t("macros.inspector.options")}
-          icon={<Settings2 size={15} />}
-          summary={String(action.button ?? "left")}
-          defaultOpen={false}
-        >
-          <div className="props-grid action-props">
-            <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
-              <span>{t("macros.params.button")}</span>
-              <MouseButtonSegmented
-                value={(action.button ?? "left") as MouseButton}
-                disabled={disabled}
-                onChange={(button) => onChange({ ...action, button })}
-              />
-            </div>
-          </div>
-        </InspectorSection>
-      </>
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
+      >
+        <div className="inline-click-row">
+          <MouseButtonSegmented
+            value={(action.button ?? "left") as MouseButton}
+            disabled={disabled}
+            panelStyle
+            onChange={(button) => onChange({ ...action, button })}
+          />
+        </div>
+        <div className="inline-click-row inline-click-row--xy">
+          <PointFields
+            x={action.x}
+            y={action.y}
+            optional
+            disabled={disabled}
+            captureLabel
+            hideModeToggle
+            onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
+          />
+        </div>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "mouse.wheel") {
     return (
-      <>
-        <InspectorSection
-          title={t("macros.inspector.options")}
-          icon={<Settings2 size={15} />}
-        >
-          <div className="props-grid">
-            <label className="caster-field">
-              <span>{t("macros.params.wheelDelta")}</span>
-              <WheelNumberInput
-                disabled={disabled}
-                value={action.delta}
-                onValueChange={(n) => onChange({ ...action, delta: n })}
-              />
-            </label>
-          </div>
-        </InspectorSection>
-        <InspectorSection
-          title={t("macros.inspector.position")}
-          icon={<Crosshair size={15} />}
-        >
-          <div className="props-grid">
-            <PointFields
-              x={action.x}
-              y={action.y}
-              optional
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
+      >
+        <div className="inline-click-row">
+          <label className="caster-field inline-click-opt">
+            <span>{t("macros.params.wheelDelta")}</span>
+            <WheelNumberInput
               disabled={disabled}
-              onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
+              value={action.delta}
+              onValueChange={(n) => onChange({ ...action, delta: n })}
             />
-          </div>
-        </InspectorSection>
-      </>
+          </label>
+        </div>
+        <div className="inline-click-row inline-click-row--xy">
+          <PointFields
+            x={action.x}
+            y={action.y}
+            optional
+            disabled={disabled}
+            captureLabel
+            hideModeToggle
+            onChangeXY={(nx, ny) => onChange({ ...action, x: nx, y: ny })}
+          />
+        </div>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "delay") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.execution")}
-        icon={<Timer size={15} />}
-      >
-        <label className="caster-field">
-          <span>{t("macros.params.durationMs")}</span>
-          <WheelNumberInput
-            min={0}
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
             disabled={disabled}
-            value={action.ms}
-            onValueChange={(n) => onChange({ ...action, ms: n })}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
           />
-        </label>
-      </InspectorSection>
+        }
+      >
+        <div className="inline-click-row">
+          <label className="caster-field inline-click-opt">
+            <span>{t("macros.params.durationMs")}</span>
+            <span className="action-cell-inline-unit">
+              <WheelNumberInput
+                min={0}
+                disabled={disabled}
+                value={action.ms}
+                onValueChange={(n) => onChange({ ...action, ms: n })}
+              />
+              <span className="action-cell-unit">
+                {t("macros.params.unitMs")}
+              </span>
+            </span>
+          </label>
+        </div>
+      </InlineActionForm>
     );
   }
 
@@ -764,45 +912,102 @@ export function ActionProps({
         action={action}
         disabled={disabled}
         onChange={onChange}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+        onCommit={onCommit}
+        onCancel={onCancel}
       />
+    );
+  }
+
+  if (action.type === "text.type" || action.type === "meta.comment") {
+    const label =
+      action.type === "text.type"
+        ? t("macros.action.title.textType")
+        : t("macros.action.title.metaComment");
+    return (
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
+      >
+        <div className="inline-click-row">
+          <label className="caster-field inline-click-opt" style={{ flex: 1 }}>
+            <span>{label}</span>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.text}
+              onChange={(e) => onChange({ ...action, text: e.target.value })}
+            />
+          </label>
+        </div>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "clipboard.set") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.data")}
-        icon={<Database size={15} />}
-      >
-        <label className="caster-field">
-          <span>{t("macros.params.clipboardText")}</span>
-          <input
-            type="text"
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
             disabled={disabled}
-            value={action.text}
-            onChange={(e) => onChange({ ...action, text: e.target.value })}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
           />
-        </label>
-      </InspectorSection>
+        }
+      >
+        <div className="inline-click-row">
+          <label className="caster-field inline-click-opt" style={{ flex: 1 }}>
+            <span>{t("macros.params.clipboardText")}</span>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.text}
+              onChange={(e) => onChange({ ...action, text: e.target.value })}
+            />
+          </label>
+        </div>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "clipboard.get") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.data")}
-        icon={<Database size={15} />}
-      >
-        <label className="caster-field">
-          <span>{t("macros.params.operandVar")}</span>
-          <input
-            type="text"
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
             disabled={disabled}
-            value={action.name}
-            onChange={(e) => onChange({ ...action, name: e.target.value })}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
           />
-        </label>
-      </InspectorSection>
+        }
+      >
+        <div className="inline-click-row">
+          <label className="caster-field inline-click-opt">
+            <span>{t("macros.params.operandVar")}</span>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.name}
+              onChange={(e) => onChange({ ...action, name: e.target.value })}
+            />
+          </label>
+        </div>
+      </InlineActionForm>
     );
   }
 
@@ -1005,7 +1210,17 @@ export function ActionProps({
 
   if (action.type === "screen.image") {
     return (
-      <InlineActionForm>
+      <InlineActionForm
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
+      >
         <InlineZone label={t("macros.params.zonePrimary")}>
           <InlineField label={t("macros.params.imagePath")} full hint={t("macros.params.imagePathHint")}>
             <input

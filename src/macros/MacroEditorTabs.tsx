@@ -13,6 +13,8 @@ type Props = {
   value: MacroEditorTabId;
   onChange: (id: MacroEditorTabId) => void;
   journalBadge?: boolean;
+  actionCount?: number;
+  errorCount?: number;
 };
 
 const TAB_IDS: MacroEditorTabId[] = [
@@ -23,7 +25,13 @@ const TAB_IDS: MacroEditorTabId[] = [
   "journal",
 ];
 
-export function MacroEditorTabs({ value, onChange, journalBadge }: Props) {
+export function MacroEditorTabs({
+  value,
+  onChange,
+  journalBadge,
+  actionCount = 0,
+  errorCount = 0,
+}: Props) {
   const t = useT();
   const items = useMemo(
     () =>
@@ -31,8 +39,17 @@ export function MacroEditorTabs({ value, onChange, journalBadge }: Props) {
         id,
         label: t(`macros.editorTabs.${id}`),
         badge: id === "journal" ? journalBadge : undefined,
+        counts:
+          id === "macro"
+            ? [
+                { value: actionCount, tone: "muted" as const },
+                ...(errorCount > 0
+                  ? [{ value: errorCount, tone: "error" as const }]
+                  : []),
+              ]
+            : undefined,
       })),
-    [journalBadge, t],
+    [actionCount, errorCount, journalBadge, t],
   );
 
   return (

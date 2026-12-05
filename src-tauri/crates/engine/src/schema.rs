@@ -265,6 +265,12 @@ pub enum ActionNode {
         y: Option<i32>,
         #[serde(default = "default_click_count")]
         count: u32,
+        #[serde(default, rename = "postDelayMs", skip_serializing_if = "Option::is_none")]
+        post_delay_ms: Option<u64>,
+        #[serde(default, rename = "jitterPx", skip_serializing_if = "Option::is_none")]
+        jitter_px: Option<u32>,
+        #[serde(default, rename = "returnToPosition", skip_serializing_if = "Option::is_none")]
+        return_to_position: Option<bool>,
     },
     #[serde(rename = "mouse.move")]
     MouseMove {

@@ -160,7 +160,10 @@ fn clicker_to_macro_actions(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertRep
                     button: "left".into(),
                     x: Some(p.x),
                     y: Some(p.y),
-                count: 1
+                    count: 1,
+                    post_delay_ms: None,
+                    jitter_px: None,
+                    return_to_position: None,
                 });
                 if c + 1 < clicks {
                     let gap = if cfg.cps > 0.0 {
@@ -236,7 +239,10 @@ fn clicker_to_macro_actions_burst(cfg: &ClickerConfig) -> (Vec<ActionNode>, Conv
             button: "left".into(),
             x,
             y,
-        count: 1
+            count: 1,
+            post_delay_ms: None,
+            jitter_px: None,
+            return_to_position: None,
         });
         if i + 1 < clicks {
             actions.push(ActionNode::Delay {
@@ -572,7 +578,7 @@ mod tests {
                 id: "c0".into(),
                 button: "left".into(),
                 x: Some(100),
-                y: Some(200), count: 1},
+                y: Some(200), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
             ActionNode::Delay {
                 id: "d0".into(),
                 ms: 50},
@@ -580,7 +586,7 @@ mod tests {
                 id: "c1".into(),
                 button: "left".into(),
                 x: Some(100),
-                y: Some(200), count: 1},
+                y: Some(200), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
         ];
         save_macro(&dir, &id, &m).unwrap();
         let r = convert_library_item(
@@ -616,7 +622,7 @@ mod tests {
                 id: "c1".into(),
                 button: "left".into(),
                 x: Some(10),
-                y: Some(20), count: 1},
+                y: Some(20), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
             ActionNode::Delay {
                 id: "d1".into(),
                 ms: 50},
@@ -624,7 +630,7 @@ mod tests {
                 id: "c2".into(),
                 button: "left".into(),
                 x: Some(10),
-                y: Some(20), count: 1},
+                y: Some(20), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
         ];
         save_macro(&dir, &id, &m).unwrap();
         let r = convert_library_item(
@@ -672,17 +678,42 @@ mod tests {
         m.actions = vec![
             ActionNode::MouseClick {
                 id: "c0".into(),
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
                 button: "left".into(),
                 x: None,
-                y: None, count: 1},
+                y: None,
+                count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None,
+            },
             ActionNode::Delay {
                 id: "d0".into(),
-                ms: 100},
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+                ms: 100,
+            },
             ActionNode::MouseClick {
                 id: "c1".into(),
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
                 button: "left".into(),
                 x: None,
-                y: None, count: 1},
+                y: None,
+                count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None,
+            },
+        ];
+        save_macro(&dir, &id, &m).unwrap();
+        let r = convert_library_item(
+            &dir,
+            LibraryKind::Macro,
+            &id,
+            LibraryKind::Clicker,
+            ConvertMode::Wrap,
         )
         .unwrap();
         let preset = load_preset(&dir, &r.new_id).unwrap();

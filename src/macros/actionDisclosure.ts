@@ -113,11 +113,19 @@ export const CATALOG_DISCLOSURE_KINDS = [
 
 const CATALOG_SET = new Set<string>(CATALOG_DISCLOSURE_KINDS);
 
+const NO_DISCLOSURE = new Set<string>([
+  "control.if",
+  "control.else",
+  "control.elseIf",
+  "control.break",
+  "control.continue",
+]);
+
 export function actionHasDisclosure(type: MacroAction["type"]): boolean {
-  return DISCLOSURE_SET.has(type);
+  return !NO_DISCLOSURE.has(type);
 }
 
-/** Alias historique : même ensemble que le disclosure (sauf while traité à part côté UI). */
+/** Alias historique : colonnes liste = résumé seulement (édition via expand). */
 export function isComplexAction(type: MacroAction["type"]): boolean {
   return type !== "control.while" && DISCLOSURE_SET.has(type);
 }

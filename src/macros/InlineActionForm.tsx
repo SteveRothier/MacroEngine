@@ -3,17 +3,24 @@ import type { ReactNode } from "react";
 type FormProps = {
   children: ReactNode;
   hint?: string;
+  footer?: ReactNode;
   className?: string;
 };
 
 /** Conteneur dense du panneau sous-ligne (disclosure). */
-export function InlineActionForm({ children, hint, className }: FormProps) {
+export function InlineActionForm({
+  children,
+  hint,
+  footer,
+  className,
+}: FormProps) {
   return (
     <div
       className={["inline-action-form", className].filter(Boolean).join(" ")}
     >
       {hint ? <p className="inline-action-hint">{hint}</p> : null}
       <div className="inline-action-grid">{children}</div>
+      {footer ? <div className="inline-action-footer">{footer}</div> : null}
     </div>
   );
 }

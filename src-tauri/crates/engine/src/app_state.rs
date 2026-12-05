@@ -2725,7 +2725,7 @@ mod tests {
                     id: "a1".into(),
                     button: "left".into(),
                     x: None,
-                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
             ],
         });
         app.start_macro().unwrap();
@@ -2765,7 +2765,7 @@ mod tests {
                     id: "a1".into(),
                     button: "left".into(),
                     x: None,
-                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
                 ActionNode::Delay {
                     id: "d1".into(),
                     ms: 200, enabled: None, repeat: None, note: None, breakpoint: None},
@@ -2773,7 +2773,7 @@ mod tests {
                     id: "a2".into(),
                     button: "left".into(),
                     x: None,
-                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
             ],
         });
         app.start_macro().unwrap();

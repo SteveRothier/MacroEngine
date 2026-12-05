@@ -45,7 +45,16 @@ type Props = {
   onActivate?: () => void;
   /** @deprecated Prefer per-slot summaries from actionColumnSummaries. */
   summary?: string;
+  /** Closed-row mockup: summaries only (default true). */
+  summaryOnly?: boolean;
+  /** Show warning mark in DÉTAIL when the row has validation errors. */
+  hasError?: boolean;
 };
+
+function detailLooksLikeCoords(detail: string | undefined): boolean {
+  if (!detail) return false;
+  return /^X\s|-?\d/.test(detail) || detail.includes(" Y ");
+}
 
 function modsOf(action: { mods?: KeyMods }): KeyMods {
   return {
@@ -350,14 +359,84 @@ function MouseWheelCols({
   );
 }
 
-/** Three-column param cells: PRINCIPAL / DÉTAIL / EXTRA. */
+/** Param cells: closed rows = ACTION / DÉTAIL summaries; editors live in expand. */
 export function ActionParamCells({
   action,
   disabled,
   onChange,
+  summaryOnly = true,
+  hasError = false,
 }: Props) {
   const t = useT();
   const cols = actionColumnSummaries(action, t);
+
+  if (summaryOnly) {
+    if (action.type === "delay") {
+      const pct = Math.max(
+        4,
+        Math.min(100, (Math.max(0, action.ms) / 1000) * 100),
+      );
+      return (
+        <>
+          <Col slot="primary" summary={cols.primary} />
+          <div className="act-col act-col--detail">
+            {hasError ? (
+              <span className="act-detail-warn" title={t("macros.validation.chipNegativeDelay")}>
+                <span className="act-detail-warn-mark" aria-hidden>
+                  △
+                </span>
+                {t("macros.action.detail.invalid")}
+              </span>
+            ) : (
+              <span
+                className="act-delay-bar"
+                style={{ ["--delay-pct" as string]: `${pct}%` }}
+                title={`${action.ms} ${t("macros.params.unitMs")}`}
+                aria-hidden
+              />
+            )}
+          </div>
+        </>
+      );
+    }
+    const detail =
+      cols.detail === "delay-bar" ? undefined : cols.detail;
+    const showCrosshair = detailLooksLikeCoords(detail);
+    return (
+      <>
+        <Col slot="primary" summary={cols.primary} />
+        <div className="act-col act-col--detail">
+          {detail ? (
+            <span className="act-params-summary" title={detail}>
+              {hasError ? (
+                <span className="act-detail-warn-mark" aria-hidden>
+                  △
+                </span>
+              ) : null}
+              {showCrosshair && !hasError ? (
+                <span className="act-detail-crosshair" aria-hidden>
+                  ⌖
+                </span>
+              ) : null}
+              {detail}
+            </span>
+          ) : hasError ? (
+            <span className="act-detail-warn">
+              <span className="act-detail-warn-mark" aria-hidden>
+                △
+              </span>
+              {t("macros.action.detail.invalid")}
+            </span>
+          ) : (
+            <div
+              className="act-params-editors act-params-editors--empty"
+              aria-hidden
+            />
+          )}
+        </div>
+      </>
+    );
+  }
 
   if (action.type === "control.if" || action.type === "control.while") {
     const family = conditionFamily(action.condition);

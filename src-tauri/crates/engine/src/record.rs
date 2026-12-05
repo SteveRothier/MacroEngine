@@ -242,7 +242,7 @@ fn mouse_rec_to_action(id: String, rec: MouseRec) -> ActionNode {
             id,
             button,
             x: Some(x),
-            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
+            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
         MouseRec::Down { button, x, y } => ActionNode::MouseDown {
             id,
             button,

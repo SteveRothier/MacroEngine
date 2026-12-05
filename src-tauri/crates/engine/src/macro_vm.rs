@@ -367,14 +367,41 @@ impl MacroVm {
                     x,
                     y,
                     count,
+                    post_delay_ms,
+                    jitter_px,
+                    return_to_position,
                     ..
                 } => {
+                    let return_pos = if return_to_position.unwrap_or(false) {
+                        Some(
+                            self.injector
+                                .cursor_position()
+                                .unwrap_or(Point { x: 0, y: 0 }),
+                        )
+                    } else {
+                        None
+                    };
+
                     let mut params = serde_json::json!({ "button": button, "id": id });
+                    let jitter = jitter_px.unwrap_or(0);
+                    let (jx, jy) = if jitter > 0 {
+                        let nanos = Instant::now().elapsed().as_nanos() as u64;
+                        let seed = nanos
+                            ^ (std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_nanos() as u64)
+                                .unwrap_or(1));
+                        let rx = ((seed % (2 * jitter as u64 + 1)) as i32) - jitter as i32;
+                        let ry = (((seed / 7) % (2 * jitter as u64 + 1)) as i32) - jitter as i32;
+                        (rx, ry)
+                    } else {
+                        (0, 0)
+                    };
                     if let Some(x) = x {
-                        params["x"] = serde_json::json!(x);
+                        params["x"] = serde_json::json!(x + jx);
                     }
                     if let Some(y) = y {
-                        params["y"] = serde_json::json!(y);
+                        params["y"] = serde_json::json!(y + jy);
                     }
                     let ctx = ActionContext {
                         parameters: &params,
@@ -383,6 +410,21 @@ impl MacroVm {
                     };
                     for _ in 0..(*count).max(1) {
                         self.registry.dispatch("mouse.click", &ctx)?;
+                    }
+                    if let Some(ms) = post_delay_ms.as_ref().copied().filter(|m| *m > 0) {
+                        let scaled = ((ms as f64) * delay_scale).round().max(0.0) as u64;
+                        let delay_params = serde_json::json!({ "ms": scaled, "id": id });
+                        let delay_ctx = ActionContext {
+                            parameters: &delay_params,
+                            cancel,
+                            bus,
+                        };
+                        self.registry.dispatch("delay", &delay_ctx)?;
+                    }
+                    if let Some(p) = return_pos {
+                        self.injector
+                            .move_to(p)
+                            .map_err(|e| ActionError::Message(e.to_string()))?;
                     }
                     trace.push(format!("click:{id}:{button}"));
                 }

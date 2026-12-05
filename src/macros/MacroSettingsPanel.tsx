@@ -237,6 +237,7 @@ export function MacroSettingsPanel({
 
   return (
     <div className="caster-macro-settings">
+      {showProperties ? (
       <InspectorSection
         title={t("macros.settings.description")}
         icon={<AlignLeft size={15} />}
@@ -256,7 +257,9 @@ export function MacroSettingsPanel({
           onChange={(e) => onChange({ ...doc, description: e.target.value })}
         />
       </InspectorSection>
+      ) : null}
 
+      {showActivation ? (
       <InspectorSection
         title={t("macros.settings.trigger")}
         icon={<Keyboard size={15} />}
@@ -274,9 +277,6 @@ export function MacroSettingsPanel({
               options={[
                 { value: "manual", label: t("macros.settings.triggerManual") },
                 { value: "hotkey", label: t("macros.settings.triggerHotkey") },
-                {
-                  value: "schedule",
-                  label: t("macros.settings.triggerSchedule"),
                 { value: "mouse", label: t("macros.settings.triggerMouse") },
                 {
                   value: "schedule",
@@ -428,6 +428,9 @@ export function MacroSettingsPanel({
               </p>
             </>
           ) : null}
+          {triggerKind === "hotkey" ? (
+            <button
+              ref={hotkeyBtnRef}
               type="button"
               className={[
                 "caster-macro-settings-hotkey",
@@ -571,9 +574,6 @@ export function MacroSettingsPanel({
               />
             </label>
           ) : null}
-        </div>
-      </InspectorSection>
-
           {triggerKind === "file_watch" && trigger.type === "file_watch" ? (
             <>
               <label className="caster-field">
@@ -726,8 +726,8 @@ export function MacroSettingsPanel({
               </label>
             </>
           ) : null}
-      <InspectorSection
-        title={t("macros.settings.execution")}
+        </div>
+      </InspectorSection>
       ) : null}
 
       {showActivation ? (
@@ -909,3 +909,6 @@ export function MacroSettingsPanel({
       </InspectorSection>
       </>
       ) : null}
+    </div>
+  );
+}

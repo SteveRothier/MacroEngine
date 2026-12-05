@@ -1,9 +1,15 @@
 import type { ReactNode } from "react";
 
+export type EditorTabCount = {
+  value: number | string;
+  tone?: "muted" | "error";
+};
+
 export type EditorTabItem<T extends string = string> = {
   id: T;
   label: string;
   badge?: boolean;
+  counts?: EditorTabCount[];
 };
 
 type TabsProps<T extends string> = {
@@ -43,7 +49,20 @@ export function EditorTabs<T extends string>({
             .join(" ")}
           onClick={() => onChange(item.id)}
         >
-          {item.label}
+          <span className="caster-editor-tab-label">{item.label}</span>
+          {item.counts?.map((c, i) => (
+            <span
+              key={`${item.id}-c-${i}`}
+              className={[
+                "caster-editor-tab-count",
+                c.tone === "error" ? "is-error" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              {c.value}
+            </span>
+          ))}
         </button>
       ))}
     </div>

@@ -13,6 +13,7 @@ import { mergeShellPrefs } from "./settings/settingsTypes";
 import "./App.css";
 import "./ui/shell/tokens.css";
 import "./ui/shell/shell.css";
+import "./ui/shell/motion.css";
 
 function OverlayView() {
   const prefs = mergeShellPrefs();

@@ -17,7 +17,11 @@ export function EmptyState({
   className,
 }: Props) {
   return (
-    <div className={["caster-empty-state", className].filter(Boolean).join(" ")}>
+    <div
+      className={["caster-empty-state", "caster-motion-empty", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <strong>{title}</strong>
       {lead ? <p>{lead}</p> : null}
       {children}

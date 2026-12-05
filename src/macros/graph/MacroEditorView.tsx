@@ -25,9 +25,10 @@ import {
   type MacroEditorTabId,
 } from "../MacroEditorTabs";
 import { MacroEditorTips } from "../MacroEditorTips";
-import { MacroMetaBar } from "../MacroMetaBar";
+import { MacroMetaBar, MacroMetaStrip } from "../MacroMetaBar";
 import { MacroJournalPreview } from "../MacroJournalPreview";
 import { MacroSettingsPanel } from "../MacroSettingsPanel";
+import { MacroValidationBanner } from "../MacroValidationBanner";
 import { RuntimeVarsPanel } from "../RuntimeVarsPanel";
 import { EditorPane } from "../../ui/shell";
 import { setLibraryItemTags } from "../../library/libraryItemTags";
@@ -44,6 +45,7 @@ import {
   duplicateAtPath,
   duplicateManyAtPaths,
   emptyMacro,
+  flattenTree,
   sanitizeMacroDocument,
   getAtPath,
   insertAtPath,
@@ -54,12 +56,27 @@ import {
   removeAtPath,
   removeManyAtPaths,
   reorderAtPath,
+  triggerHotkeyLabel,
   updateAtPath,
   type ActionPath,
   type EngineStatus,
   type MacroAction,
   type MacroDocument,
 } from "../types";
+import { estimateCycleMs } from "../estimateCycleMs";
+import {
+  applyAllIssueFixes,
+  applyIssueFix,
+  hasBlockingIssues,
+  validateMacroActions,
+  type ActionIssue,
+  type ActionIssueFix,
+} from "../validateMacroActions";
+import { pickScreenPointDetailed } from "../../pick";
+import {
+  FALLBACK_SCREEN_GEOM,
+  type ScreenGeomDto,
+} from "../../clicker/clickerTypes";
 import { MacroTitleBarTools } from "./MacroTitleBarTools";
 import { useTitleBarSlot } from "../../ui/shell/TitleBarContext";
 import {
@@ -204,6 +221,22 @@ export function MacroEditorView({
   selectedPathRef.current = selectedPath;
 
   const editorLocked = locked || recording;
+  const [screenGeom, setScreenGeom] =
+    useState<ScreenGeomDto>(FALLBACK_SCREEN_GEOM);
+  const [pulsePathKey, setPulsePathKey] = useState<string | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    void invoke<ScreenGeomDto>("get_screen_geom")
+      .then(setScreenGeom)
+      .catch(() => setScreenGeom(FALLBACK_SCREEN_GEOM));
+  }, [macroId]);
+
+  const focusValidationBanner = useCallback(() => {
+    document
+      .querySelector("[data-macro-validation-banner]")
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, []);
 
   useEffect(() => {
     setAutomationPrefs(mergeAutomationPrefs(automationPrefsProp));
@@ -606,6 +639,19 @@ export function MacroEditorView({
 
   const onPlay = useCallback(async () => {
     if (recording) return;
+    const issues = validateMacroActions(docRef.current.actions, {
+      screen: {
+        x: screenGeom.x,
+        y: screenGeom.y,
+        width: screenGeom.width,
+        height: screenGeom.height,
+      },
+    });
+    if (hasBlockingIssues(issues)) {
+      toast.error(t("macros.validation.blockedRun"));
+      focusValidationBanner();
+      return;
+    }
     try {
       if (automationPrefs.autoSaveBeforeRun && !lockedRef.current) {
         await flushAutosave();
@@ -628,9 +674,11 @@ export function MacroEditorView({
     automationPrefs.autoSaveBeforeRun,
     dryRun,
     flushAutosave,
+    focusValidationBanner,
     onOpenJournal,
     onStatus,
     recording,
+    screenGeom,
     t,
     toast,
   ]);
@@ -669,6 +717,19 @@ export function MacroEditorView({
         }
         return;
       }
+      const issues = validateMacroActions(docRef.current.actions, {
+        screen: {
+          x: screenGeom.x,
+          y: screenGeom.y,
+          width: screenGeom.width,
+          height: screenGeom.height,
+        },
+      });
+      if (hasBlockingIssues(issues)) {
+        toast.error(t("macros.validation.blockedRun"));
+        focusValidationBanner();
+        return;
+      }
       try {
         if (automationPrefs.autoSaveBeforeRun && !lockedRef.current) {
           await flushAutosave();
@@ -700,8 +761,10 @@ export function MacroEditorView({
       automationPrefs.autoSaveBeforeRun,
       automationPrefs.runFromRequiresSelection,
       flushAutosave,
+      focusValidationBanner,
       onStatus,
       recording,
+      screenGeom,
       t,
       toast,
     ],
@@ -1125,8 +1188,115 @@ export function MacroEditorView({
 
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [listFilter, setListFilter] = useState("");
   const [editorTab, setEditorTab] = useState<MacroEditorTabId>("macro");
+  const [listFilter, setListFilter] = useState("");
+
+  const validationIssues = useMemo(
+    () =>
+      validateMacroActions(doc.actions, {
+        screen: {
+          x: screenGeom.x,
+          y: screenGeom.y,
+          width: screenGeom.width,
+          height: screenGeom.height,
+        },
+      }),
+    [doc.actions, screenGeom],
+  );
+  const blockingValidation = hasBlockingIssues(validationIssues);
+  const actionCount = useMemo(
+    () => flattenTree(doc.actions).length,
+    [doc.actions],
+  );
+  const errorCount = useMemo(
+    () => validationIssues.filter((i) => i.severity === "error").length,
+    [validationIssues],
+  );
+  const cycleMs = useMemo(() => estimateCycleMs(doc.actions), [doc.actions]);
+  const hotkeyLabel = useMemo(() => {
+    if (doc.trigger.type !== "hotkey") return null;
+    return triggerHotkeyLabel(doc.trigger);
+  }, [doc.trigger]);
+  const targetApp = useMemo(() => {
+    const mode = doc.processFilter ?? "off";
+    if (mode === "off") return null;
+    const filter =
+      mode === "local"
+        ? (doc.localProcessFilter ?? globalProcessFilter)
+        : globalProcessFilter;
+    if (!filter.enabled || filter.names.length === 0) return null;
+    return filter.names[0] ?? null;
+  }, [doc.localProcessFilter, doc.processFilter, globalProcessFilter]);
+
+  const focusIssueRow = useCallback((issue: ActionIssue) => {
+    setSelectedPath(issue.path);
+    requestAnimationFrame(() => {
+      const el = document.querySelector(
+        `[data-action-path="${CSS.escape(issue.pathKey)}"]`,
+      );
+      el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }, []);
+
+  const pulseRow = useCallback((key: string) => {
+    if (pulseTimerRef.current != null) {
+      window.clearTimeout(pulseTimerRef.current);
+    }
+    setPulsePathKey(key);
+    pulseTimerRef.current = window.setTimeout(() => {
+      setPulsePathKey(null);
+      pulseTimerRef.current = null;
+    }, 560);
+  }, []);
+
+  const onFixIssue = useCallback(
+    async (issue: ActionIssue, fix?: ActionIssueFix) => {
+      if (editorLocked) return;
+      const chosen = fix ?? issue.fix;
+      if (!chosen) return;
+      if (chosen.kind === "recapture") {
+        focusIssueRow(issue);
+        const result = await pickScreenPointDetailed();
+        if (!result.ok) return;
+        const { x, y } = result.point;
+        const current = getAtPath(docRef.current.actions, issue.path);
+        if (!current) return;
+        let nextAction: MacroAction = current;
+        if (current.type === "mouse.drag") {
+          if (issue.id.endsWith(":from")) {
+            nextAction = { ...current, x1: x, y1: y };
+          } else if (issue.id.endsWith(":to")) {
+            nextAction = { ...current, x2: x, y2: y };
+          }
+        } else if ("x" in current && "y" in current) {
+          nextAction = { ...current, x, y } as MacroAction;
+        }
+        const nextActions = updateAtPath(
+          docRef.current.actions,
+          issue.path,
+          nextAction,
+        );
+        updateDoc({ ...docRef.current, actions: nextActions });
+        pulseRow(issue.pathKey);
+        return;
+      }
+      const nextActions = applyIssueFix(docRef.current.actions, issue, chosen);
+      updateDoc({ ...docRef.current, actions: nextActions });
+      focusIssueRow(issue);
+      pulseRow(issue.pathKey);
+    },
+    [editorLocked, focusIssueRow, pulseRow, updateDoc],
+  );
+
+  const onFixAllIssues = useCallback(() => {
+    if (editorLocked) return;
+    const nextActions = applyAllIssueFixes(
+      docRef.current.actions,
+      validationIssues,
+    );
+    updateDoc({ ...docRef.current, actions: nextActions });
+  }, [editorLocked, updateDoc, validationIssues]);
+
   useCommandPaletteHotkey(() => {
     if (active !== false) setPaletteOpen(true);
   });
@@ -1196,6 +1366,7 @@ export function MacroEditorView({
           dirty={dirty}
           onChange={updateDoc}
           onNameCommit={(name) => void commitRename(name)}
+          engineState={engineState}
         />
       }
       onBack={onBack}
@@ -1229,6 +1400,9 @@ export function MacroEditorView({
       recordPaused={recordPaused}
       recordCount={recordCount}
       onPlay={() => void onPlay()}
+      playBlocked={blockingValidation}
+      playBlockedReason={t("macros.validation.blockedRun")}
+      runHotkeyLabel={hotkeyLabel}
       onResume={() => void onResumeSession()}
       onStop={() => void onStopSession()}
       onStartRecord={() => void onStartRecord()}
@@ -1274,7 +1448,19 @@ export function MacroEditorView({
       <div className="caster-editor-layout caster-editor-layout--full">
         <div className="caster-seq-panel">
           {editorTab === "macro" ? <MacroEditorTips /> : null}
-          <MacroEditorTabs value={editorTab} onChange={setEditorTab} />
+          <MacroMetaStrip
+            actionCount={actionCount}
+            errorCount={errorCount}
+            cycleMs={cycleMs}
+            hotkeyLabel={hotkeyLabel}
+            targetApp={targetApp}
+          />
+          <MacroEditorTabs
+            value={editorTab}
+            onChange={setEditorTab}
+            actionCount={actionCount}
+            errorCount={errorCount}
+          />
           <div
             className="caster-seq-scroll"
             onClick={(e) => {
@@ -1315,18 +1501,20 @@ export function MacroEditorView({
                     <ActionInsertRail
                       disabled={editorLocked || recording}
                       onInsert={(kind) => addAction(kind)}
+                      filterQuery={listFilter}
+                      onFilterChange={setListFilter}
+                      recording={recording}
+                      onStartRecord={
+                        recording ? undefined : () => void onStartRecord()
+                      }
                     />
                     <div className="action-list-workspace-main">
-                      <div className="action-list-filter-bar">
-                        <input
-                          type="search"
-                          className="action-list-filter-input"
-                          value={listFilter}
-                          placeholder={t("shell.filterActions")}
-                          aria-label={t("shell.filterActionsAria")}
-                          onChange={(e) => setListFilter(e.target.value)}
-                        />
-                      </div>
+                      <MacroValidationBanner
+                        issues={validationIssues}
+                        onSelectIssue={focusIssueRow}
+                        onFixIssue={onFixIssue}
+                        onFixAll={onFixAllIssues}
+                      />
                       <ActionList
                         actions={doc.actions}
                         filterQuery={listFilter}
@@ -1334,6 +1522,9 @@ export function MacroEditorView({
                         activePath={activePath}
                         readOnly={editorLocked}
                         confirmDeleteAction={confirmationsPrefs.deleteAction}
+                        issues={validationIssues}
+                        onFixIssue={onFixIssue}
+                        pulsePathKey={pulsePathKey}
                         onSelect={(path) => setSelectedPath(path)}
                         onReorder={(from, to) => {
                           const next = reorderAtPath(doc.actions, from, to);

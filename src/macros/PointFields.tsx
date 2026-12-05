@@ -15,6 +15,10 @@ export type PointFieldsProps = {
   y: number | null | undefined;
   optional?: boolean;
   disabled?: boolean;
+  /** Show “Capturer” text button (mockup) instead of ⌖ only. */
+  captureLabel?: boolean;
+  /** Hide Curseur/Position toggle — X/Y + Capturer only. */
+  hideModeToggle?: boolean;
   onChangeXY: (x: number | null, y: number | null) => void;
 };
 
@@ -23,6 +27,8 @@ export function PointFields({
   y,
   optional = false,
   disabled,
+  captureLabel = false,
+  hideModeToggle = false,
   onChangeXY,
 }: PointFieldsProps) {
   const t = useT();
@@ -61,7 +67,26 @@ export function PointFields({
     />
   );
 
-  const pickButton = (
+  const captureText = t("macros.params.capture");
+  const pickButton = captureLabel ? (
+    <button
+      type="button"
+      className={[
+        "caster-btn",
+        "action-props-capture-btn",
+        picking ? "is-capturing" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      disabled={disabled}
+      aria-label={captureText}
+      aria-pressed={picking}
+      onClick={() => void onPickScreen()}
+    >
+      <span aria-hidden>⌖</span>
+      {captureText}
+    </button>
+  ) : (
     <Tooltip side="top" content={t("macros.params.pickScreen")}>
       <button
         type="button"
@@ -84,6 +109,38 @@ export function PointFields({
   );
 
   if (optional) {
+    if (hideModeToggle) {
+      return (
+        <>
+          {banner}
+          <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
+            <div className="action-props-xy-row">
+              <label className="action-props-xy-labeled">
+                <span>{t("macros.params.coordX")}</span>
+                <WheelNumberInput
+                  className="action-props-xy-input"
+                  disabled={disabled || picking}
+                  value={x ?? 0}
+                  aria-label={t("macros.params.coordX")}
+                  onValueChange={(n) => onChangeXY(n, y ?? 0)}
+                />
+              </label>
+              <label className="action-props-xy-labeled">
+                <span>{t("macros.params.coordY")}</span>
+                <WheelNumberInput
+                  className="action-props-xy-input"
+                  disabled={disabled || picking}
+                  value={y ?? 0}
+                  aria-label={t("macros.params.coordY")}
+                  onValueChange={(n) => onChangeXY(x ?? 0, n)}
+                />
+              </label>
+              {pickButton}
+            </div>
+          </div>
+        </>
+      );
+    }
     return (
       <>
         {banner}

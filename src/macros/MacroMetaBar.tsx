@@ -14,20 +14,56 @@ type NameProps = {
   dirty?: boolean;
   onChange: (next: MacroDocument) => void;
   onNameCommit?: (name: string) => void;
+  /** Engine runtime: idle | running | paused | … — chip next to name. */
+  engineState?: string;
 };
 
-/** Document identity: name · dirty — L1 chrome (trigger lives on L2 strip). */
+type StripProps = {
+  actionCount?: number;
+  errorCount?: number;
+  /** Estimated one-cycle duration in ms. */
+  cycleMs?: number;
+  hotkeyLabel?: string | null;
+  targetApp?: string | null;
+};
+
+function formatCycle(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "≈ 0 s";
+  if (ms < 1000) return `≈ ${Math.round(ms)} ms`;
+  const s = ms / 1000;
+  return `≈ ${s < 10 ? s.toFixed(2) : s.toFixed(1)} s`;
+}
+
+function statusParts(engineState: string) {
+  const statusKey =
+    engineState === "running"
+      ? "shell.exec.running"
+      : engineState === "paused"
+        ? "shell.exec.paused"
+        : "shell.exec.ready";
+  const statusTone =
+    engineState === "running"
+      ? "is-running"
+      : engineState === "paused"
+        ? "is-paused"
+        : "is-idle";
+  return { statusKey, statusTone };
+}
+
+/** Nom + statut dans la titlebar (compact — sans chips L2). */
 export function MacroMetaBar({
   doc,
   locked,
   dirty = false,
   onChange,
   onNameCommit,
+  engineState = "idle",
 }: NameProps) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const labelRef = useRef<HTMLSpanElement>(null);
   const doneRef = useRef(false);
+  const { statusKey, statusTone } = statusParts(engineState);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -126,11 +162,59 @@ export function MacroMetaBar({
             {editing ? null : doc.name}
           </span>
         </span>
-      </div>
-      <div className="caster-macro-meta-identity">
         {dirty ? (
           <span className="caster-dirty-pill caster-dirty-pill--compact">
             {t("shell.dirty")}
+          </span>
+        ) : null}
+        <span
+          className={`caster-macro-meta-chip caster-macro-meta-chip--status ${statusTone}`}
+        >
+          {t(statusKey)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Bande L2 : counts · erreurs · cycle · déclencheur · app (statut = titlebar). */
+export function MacroMetaStrip({
+  actionCount = 0,
+  errorCount = 0,
+  cycleMs = 0,
+  hotkeyLabel = null,
+  targetApp = null,
+}: StripProps) {
+  const t = useT();
+
+  return (
+    <div
+      className="caster-macro-meta-strip"
+      aria-label={t("macros.toolbar.metaActions", { n: actionCount })}
+    >
+      <div className="caster-macro-meta-identity">
+        <span className="caster-macro-meta-chip">
+          {t("macros.toolbar.metaActions", { n: actionCount })}
+        </span>
+        {errorCount > 0 ? (
+          <span className="caster-macro-meta-chip caster-macro-meta-chip--error">
+            {t("macros.toolbar.metaErrors", { n: errorCount })}
+          </span>
+        ) : null}
+        <span className="caster-macro-meta-chip caster-macro-meta-chip--cycle">
+          {t("macros.toolbar.metaCycle", { cycle: formatCycle(cycleMs) })}
+        </span>
+        {hotkeyLabel ? (
+          <span className="caster-macro-meta-chip caster-macro-meta-chip--hotkey">
+            {t("macros.toolbar.metaTrigger", { key: hotkeyLabel })}
+          </span>
+        ) : null}
+        {targetApp ? (
+          <span
+            className="caster-macro-meta-chip caster-macro-meta-chip--app"
+            title={targetApp}
+          >
+            {targetApp}
           </span>
         ) : null}
       </div>

@@ -114,8 +114,22 @@ function positionSummary(
   optional?: boolean,
 ): string {
   if (optional && (x == null || y == null)) return t("macros.params.cursor");
-  if (x != null && y != null) return `${x}, ${y}`;
+  if (x != null && y != null) return t("macros.action.detail.xy", { x, y });
   return t("macros.params.xy");
+}
+
+function clickPhrase(
+  button: string | null | undefined,
+  t: TFunction,
+): string {
+  switch (button) {
+    case "right":
+      return t("macros.action.desc.clickRight");
+    case "middle":
+      return t("macros.action.desc.clickMiddle");
+    default:
+      return t("macros.action.desc.clickLeft");
+  }
 }
 
 function modsSummary(mods?: { ctrl?: boolean; alt?: boolean; shift?: boolean } | null): string {
@@ -139,6 +153,10 @@ export function actionColumnSummaries(
 ): ActionColumnSummaries {
   switch (action.type) {
     case "mouse.click":
+      return {
+        primary: clickPhrase(action.button, t),
+        detail: positionSummary(action.x, action.y, t, true),
+      };
     case "mouse.down":
     case "mouse.up":
       return {
@@ -146,7 +164,7 @@ export function actionColumnSummaries(
         detail: positionSummary(action.x, action.y, t, true),
       };
     case "mouse.move":
-      return { primary: `${action.x}, ${action.y}` };
+      return { primary: t("macros.action.detail.xy", { x: action.x, y: action.y }) };
     case "mouse.wheel":
       return {
         primary: String(action.delta),
@@ -154,7 +172,8 @@ export function actionColumnSummaries(
       };
     case "delay":
       return {
-        primary: `${action.ms} ${t("macros.params.unitMs")}`,
+        primary: t("macros.action.desc.waitMs", { ms: action.ms }),
+        detail: "delay-bar",
       };
     case "key.tap":
     case "key.down":
@@ -557,7 +576,34 @@ export function actionTone(type: MacroAction["type"]): string {
     case "text.typeDate":
     case "text.typeEnv":
       return "key";
-  return actionTitleInList(list, index, t);
+    default:
+      return "run";
+  }
+}
+
+/** Short category pill label for Linear action rows (mock). */
+export function actionCategoryPill(
+  type: MacroAction["type"],
+  t: TFunction,
+): string {
+  switch (actionTone(type)) {
+    case "mouse":
+      return t("macros.action.pill.mouse");
+    case "wait":
+      return t("macros.action.pill.wait");
+    case "key":
+      return t("macros.action.pill.key");
+    case "logic":
+      return t("macros.action.pill.logic");
+    case "data":
+      return t("macros.action.pill.data");
+    case "system":
+      return t("macros.action.pill.system");
+    case "run":
+      return t("macros.action.pill.run");
+    default:
+      return t("macros.action.pill.run");
+  }
 }
 
 export function branchLabel(

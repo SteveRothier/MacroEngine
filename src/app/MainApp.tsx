@@ -28,9 +28,7 @@ import { useZoneFeedbackToasts } from "../clicker/useZoneFeedbackToasts";
 import { usePixelFeedbackToasts } from "../clicker/usePixelFeedbackToasts";
 import {
   AppShell,
-  ShortcutsCheatSheet,
   ToastProvider,
-  useShortcutsCheatHotkey,
   useToast,
   WindowTitleBar,
   type BarContextAction,

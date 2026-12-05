@@ -22,6 +22,7 @@ import "./styles/tokens.css";
 import "./ui/shell/tokens.css";
 import "./ui/ui.css";
 import "./ui/shell/shell.css";
+import "./ui/shell/motion.css";
 import "./library/workspaceLibrary.css";
 
 applyTheme(readStoredTheme());

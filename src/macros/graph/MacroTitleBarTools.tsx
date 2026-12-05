@@ -50,6 +50,9 @@ type Props = {
   recordPaused: boolean;
   recordCount: number;
   onPlay: () => void;
+  /** When true, Play is disabled (authoring validation errors). */
+  playBlocked?: boolean;
+  playBlockedReason?: string;
   onResume?: () => void;
   onStop?: () => void;
   onStartRecord: () => void;
@@ -77,6 +80,8 @@ type Props = {
   onDryRunChange?: (dryRun: boolean) => void;
   stepMode?: boolean;
   onStepModeChange?: (stepMode: boolean) => void;
+  /** Hotkey shown on the Exécuter button (e.g. F9). */
+  runHotkeyLabel?: string | null;
 };
 
 export function MacroTitleBarTools({
@@ -92,6 +97,8 @@ export function MacroTitleBarTools({
   recordPaused,
   recordCount: _recordCount,
   onPlay,
+  playBlocked = false,
+  playBlockedReason,
   onResume,
   onStop,
   onStartRecord,
@@ -119,6 +126,7 @@ export function MacroTitleBarTools({
   onDryRunChange,
   stepMode = false,
   onStepModeChange,
+  runHotkeyLabel = null,
 }: Props) {
   const t = useT();
   const toolbarCtx = useContextMenuState();
@@ -128,7 +136,9 @@ export function MacroTitleBarTools({
   const isResume = running && engineState === "paused" && Boolean(onResume);
   const isStop = running && !isResume;
   const runLabel = !running
-    ? t("shell.exec.run")
+    ? runHotkeyLabel
+      ? t("macros.toolbar.runWithHotkey", { key: runHotkeyLabel })
+      : t("shell.exec.run")
     : isResume
       ? t("shell.exec.resume")
       : t("shell.exec.stop");
@@ -400,8 +410,13 @@ export function MacroTitleBarTools({
                 className="caster-titlebar-btn caster-btn-run caster-btn-run--solo"
                 disabled={
                   !running
-                    ? recording || loading
+                    ? recording || loading || playBlocked
                     : loading || (isStop && !onStop)
+                }
+                title={
+                  !running && playBlocked
+                    ? (playBlockedReason ?? undefined)
+                    : undefined
                 }
                 aria-label={runLabel}
                 onClick={() => {

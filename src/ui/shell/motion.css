@@ -1,0 +1,102 @@
+/* Caster motion utilities — CSS only, tokens from tokens.css */
+
+@keyframes caster-motion-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes caster-motion-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes caster-motion-pulse-once {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--caster-accent) 0%, transparent);
+  }
+  35% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--caster-accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--caster-accent) 0%, transparent);
+  }
+}
+
+.caster-motion-fade-in {
+  animation: caster-motion-fade-in var(--caster-dur-med) var(--caster-ease-out) both;
+}
+
+.caster-motion-slide-down {
+  animation: caster-motion-slide-down var(--caster-dur-med) var(--caster-ease-out) both;
+}
+
+.caster-motion-empty {
+  animation: caster-motion-fade-in var(--caster-dur-slow) var(--caster-ease-out) both;
+}
+
+.caster-motion-pulse-once {
+  animation: caster-motion-pulse-once 520ms var(--caster-ease-out) 1;
+}
+
+.caster-motion-expand {
+  overflow: hidden;
+  max-height: 0;
+  opacity: 0;
+  transition:
+    max-height var(--caster-dur-slow) var(--caster-ease),
+    opacity var(--caster-dur-med) var(--caster-ease-out);
+}
+
+.caster-motion-expand.is-open {
+  max-height: 480px;
+  opacity: 1;
+}
+
+.caster-motion-stagger > * {
+  animation: caster-motion-fade-in var(--caster-dur-med) var(--caster-ease-out) both;
+}
+
+.caster-motion-stagger > *:nth-child(1) {
+  animation-delay: 0ms;
+}
+.caster-motion-stagger > *:nth-child(2) {
+  animation-delay: 40ms;
+}
+.caster-motion-stagger > *:nth-child(3) {
+  animation-delay: 80ms;
+}
+.caster-motion-stagger > *:nth-child(4) {
+  animation-delay: 120ms;
+}
+.caster-motion-stagger > *:nth-child(5) {
+  animation-delay: 160ms;
+}
+.caster-motion-stagger > *:nth-child(n + 6) {
+  animation-delay: 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caster-motion-fade-in,
+  .caster-motion-slide-down,
+  .caster-motion-empty,
+  .caster-motion-pulse-once,
+  .caster-motion-stagger > * {
+    animation: none !important;
+  }
+
+  .caster-motion-expand {
+    transition: none;
+  }
+}
