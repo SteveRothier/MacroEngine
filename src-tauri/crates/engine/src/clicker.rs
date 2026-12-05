@@ -71,6 +71,8 @@ pub enum DutyMode {
     Pulse,
     /// Real press hold for `duty_cycle × period`, then release.
     HoldPct,
+    /// Real press hold for a fixed duration in ms (`hold_duration_ms`).
+    HoldMs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -117,6 +119,18 @@ fn default_pixel_tolerance() -> u8 {
 pub enum ClickTarget {
     CurrentCursor,
     Fixed { x: i32, y: i32 },
+    /// Sample points evenly on a circle (center + radius + point count).
+    Circle {
+        x: i32,
+        y: i32,
+        radius: i32,
+        #[serde(default = "default_circle_count")]
+        count: u32,
+    },
+}
+
+fn default_circle_count() -> u32 {
+    8
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -182,6 +196,18 @@ pub struct ClickerConfig {
     pub duty_cycle: f64,
     #[serde(default)]
     pub duty_mode: DutyMode,
+    /// Absolute hold duration when `duty_mode == HoldMs`.
+    #[serde(default = "default_hold_duration_ms")]
+    pub hold_duration_ms: u64,
+    /// Emit N clicks then pause (`0` = disabled / continuous).
+    #[serde(default)]
+    pub burst_count: u32,
+    /// Pause after each burst, ms.
+    #[serde(default)]
+    pub burst_pause_ms: u64,
+    /// When process filter blocks, slow period by this factor (`1` = off).
+    #[serde(default = "default_adaptive_factor")]
+    pub adaptive_block_factor: f64,
     #[serde(default)]
     pub limits_enabled: bool,
     #[serde(default)]
@@ -218,6 +244,14 @@ pub struct ClickerConfig {
 }
 
 fn default_duty() -> f64 {
+    1.0
+}
+
+fn default_hold_duration_ms() -> u64 {
+    50
+}
+
+fn default_adaptive_factor() -> f64 {
     1.0
 }
 
@@ -260,6 +294,10 @@ impl Default for ClickerConfig {
             click_kind: ClickKind::Single,
             duty_cycle: 1.0,
             duty_mode: DutyMode::Pulse,
+            hold_duration_ms: default_hold_duration_ms(),
+            burst_count: 0,
+            burst_pause_ms: 0,
+            adaptive_block_factor: default_adaptive_factor(),
             limits_enabled: false,
             limit_mode: LimitMode::Clicks,
             max_clicks: None,
@@ -323,7 +361,24 @@ impl ClickerConfig {
     fn period_secs(&self, rng: &mut Rng) -> f64 {
         match self.timing_mode {
             TimingMode::Interval => {
-                let ms = self.interval_ms.max(1.0);
+                let base = self.interval_ms.max(1.0);
+                let ms = if self.cps_min > 0.0 || self.cps_max > 0.0 {
+                    // Reuse cps_min/max as interval bounds in ms when set.
+                    let lo = if self.cps_min > 0.0 {
+                        self.cps_min
+                    } else {
+                        base
+                    };
+                    let hi = if self.cps_max > 0.0 {
+                        self.cps_max
+                    } else {
+                        base
+                    };
+                    let (a, b) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+                    rng.range(a, b)
+                } else {
+                    base
+                };
                 (ms / 1000.0).max(1.0 / CPS_SOFT_CAP)
             }
             TimingMode::Rate => {
@@ -678,6 +733,8 @@ impl ClickerSession {
         };
         let mut point_idx = 0usize;
         let mut clicks_on_point = 0u32;
+        let mut circle_idx = 0u32;
+        let mut burst_emitted = 0u32;
         let mut points_done = false;
         let mut cached_exe: Option<String> = None;
         let mut cached_at: Option<Instant> = None;
@@ -839,7 +896,7 @@ impl ClickerSession {
                     let ms = session_start.elapsed().as_millis() % 1000;
                     ms < ((duty * 1000.0) as u128)
                 }
-                DutyMode::HoldPct => true,
+                DutyMode::HoldPct | DutyMode::HoldMs => true,
             };
 
             if !wait_until(next_deadline, cancel) {
@@ -871,14 +928,37 @@ impl ClickerSession {
                 }
             }
 
-            if pause_tick || filter_blocked || !in_duty {
+            let adaptive =
+                if filter_blocked && config.adaptive_block_factor > 1.0 {
+                    config.adaptive_block_factor.clamp(1.0, 20.0)
+                } else {
+                    1.0
+                };
+
+            if pause_tick || (filter_blocked && config.adaptive_block_factor <= 1.0) || !in_duty
+            {
                 // skip emission (pause zone / process filter / duty pulse)
-            } else {
+            } else if !filter_blocked {
                 let at = if !points.is_empty() && !points_done {
                     let p = &points[point_idx];
                     Some(Point {
                         x: p.x + rng.offset_i32(p.radius),
                         y: p.y + rng.offset_i32(p.radius),
+                    })
+                } else if let ClickTarget::Circle {
+                    x,
+                    y,
+                    radius,
+                    count,
+                } = config.target
+                {
+                    let n = count.max(1) as f64;
+                    let angle =
+                        std::f64::consts::TAU * (circle_idx as f64) / n;
+                    circle_idx = (circle_idx + 1) % count.max(1);
+                    Some(Point {
+                        x: x + ((radius as f64) * angle.cos()).round() as i32,
+                        y: y + ((radius as f64) * angle.sin()).round() as i32,
                     })
                 } else if config.input_kind == InputKind::Mouse {
                     click_zone_point(
@@ -894,7 +974,12 @@ impl ClickerSession {
                 let result = match config.duty_mode {
                     DutyMode::Pulse => emit_pulse(config, injector, at),
                     DutyMode::HoldPct => {
-                        let hold = Duration::from_secs_f64(period * duty.clamp(0.01, 1.0));
+                        let hold =
+                            Duration::from_secs_f64(period * duty.clamp(0.01, 1.0));
+                        emit_hold(config, injector, at, hold, cancel)
+                    }
+                    DutyMode::HoldMs => {
+                        let hold = Duration::from_millis(config.hold_duration_ms.max(1));
                         emit_hold(config, injector, at, hold, cancel)
                     }
                 };
@@ -904,6 +989,7 @@ impl ClickerSession {
                     break;
                 }
                 completed += 1;
+                burst_emitted += 1;
 
                 if !points.is_empty() && !points_done {
                     clicks_on_point += 1;
@@ -925,9 +1011,20 @@ impl ClickerSession {
                         }
                     }
                 }
+
+                if config.burst_count > 0
+                    && burst_emitted >= config.burst_count
+                    && config.burst_pause_ms > 0
+                {
+                    burst_emitted = 0;
+                    if !sleep_cancellable(config.burst_pause_ms, cancel) {
+                        end_natural = false;
+                        break;
+                    }
+                }
             }
 
-            let step = Duration::from_secs_f64(period);
+            let step = Duration::from_secs_f64(period * adaptive);
             next_deadline += step;
             if next_deadline + step < Instant::now() {
                 next_deadline = Instant::now() + step;

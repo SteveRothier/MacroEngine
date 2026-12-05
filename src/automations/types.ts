@@ -71,6 +71,8 @@ export type AutomationFolderOption = {
   name: string;
   sortOrder?: number;
   parentId?: string | null;
+  /** Foreground exe that auto-enables items in this folder. */
+  linkedExe?: string | null;
 };
 
 export function folderOptionKey(

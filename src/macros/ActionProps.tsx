@@ -4,28 +4,26 @@ import {
   Crosshair,
   Database,
   Filter,
-  Globe,
   Keyboard,
   Settings2,
   SlidersHorizontal,
-  Target,
   Timer,
 } from "lucide-react";
 import { Segmented, Switch } from "../ui";
 import {
   InspectorSection,
   Select,
-  Tooltip,
-  useToast,
 } from "../ui/shell";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
-import {
-  cancelScreenPick,
-  pickScreenPointDetailed,
-  type PixelPickPreview,
-} from "../pick";
-import { PixelPickBanner } from "../ui/PixelPickBanner";
 import type { KeyMods, MacroAction } from "./types";
+import { PointFields } from "./PointFields";
+import { isCatalogAction } from "./actionDisclosure";
+import { CatalogActionProps } from "./CatalogActionProps";
+import {
+  InlineActionForm,
+  InlineField,
+  InlineZone,
+} from "./InlineActionForm";
 import {
   CONDITION_FAMILY_OPTS,
   conditionFamily,
@@ -38,6 +36,16 @@ import { ConditionInlineFields } from "./ConditionInlineFields";
 import { useT, type TFunction } from "../i18n";
 
 type MouseButton = "left" | "middle" | "right";
+
+function pointSummary(
+  x: number | string | null | undefined,
+  y: number | string | null | undefined,
+): string | null {
+  if (x == null && y == null) return null;
+  const sx = x == null || x === "" ? "—" : String(x);
+  const sy = y == null || y === "" ? "—" : String(y);
+  return `${sx}, ${sy}`;
+}
 
 function MouseButtonGlyph({ which }: { which: MouseButton }) {
   return (
@@ -138,163 +146,6 @@ function modsOf(action: { mods?: KeyMods }): KeyMods {
   };
 }
 
-type PointFieldsProps = {
-  x: number | null | undefined;
-  y: number | null | undefined;
-  optional?: boolean;
-  disabled?: boolean;
-  onChangeXY: (x: number | null, y: number | null) => void;
-};
-
-function PointFields({
-  x,
-  y,
-  optional = false,
-  disabled,
-  onChangeXY,
-}: PointFieldsProps) {
-  const t = useT();
-  const toast = useToast();
-  const [picking, setPicking] = useState(false);
-  const [pickPreview, setPickPreview] = useState<PixelPickPreview>(null);
-  const mode: "cursor" | "position" =
-    optional && x == null && y == null ? "cursor" : "position";
-
-  async function onPickScreen() {
-    if (disabled) return;
-    if (picking) {
-      void cancelScreenPick();
-      return;
-    }
-    setPicking(true);
-    setPickPreview(null);
-    try {
-      const result = await pickScreenPointDetailed(setPickPreview);
-      if (result.ok) {
-        onChangeXY(result.point.x, result.point.y);
-      } else if (result.reason !== "cancel") {
-        toast.error(t("macros.params.pickCancelled"));
-      }
-    } finally {
-      setPickPreview(null);
-      setPicking(false);
-    }
-  }
-
-  const banner = (
-    <PixelPickBanner
-      active={picking}
-      preview={pickPreview}
-      showColor={false}
-    />
-  );
-
-  const pickButton = (
-    <Tooltip side="top" content={t("macros.params.pickScreen")}>
-      <button
-        type="button"
-        className={[
-          "caster-btn",
-          "caster-btn-ghost",
-          "action-props-pick-btn",
-          picking ? "is-capturing" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        disabled={disabled}
-        aria-label={t("macros.params.pickScreen")}
-        aria-pressed={picking}
-        onClick={() => void onPickScreen()}
-      >
-        <span aria-hidden>⌖</span>
-      </button>
-    </Tooltip>
-  );
-
-  if (optional) {
-    return (
-      <>
-        {banner}
-        <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
-          <div className="action-props-point-mode-row">
-            <Segmented
-              ariaLabel={t("macros.params.positionModeAria")}
-              value={mode}
-              disabled={disabled || picking}
-              options={[
-                { value: "cursor", label: t("macros.params.cursor") },
-                { value: "position", label: t("macros.params.position") },
-              ]}
-              onChange={(v) => {
-                if (v === "cursor") {
-                  onChangeXY(null, null);
-                } else if (x == null && y == null) {
-                  onChangeXY(0, 0);
-                }
-              }}
-            />
-          </div>
-          {mode === "position" ? (
-            <div className="action-props-xy-row">
-              <WheelNumberInput
-                className="action-props-xy-input"
-                disabled={disabled || picking}
-                value={x ?? ""}
-                aria-label={t("macros.params.coordX")}
-                onValueChange={(n) => onChangeXY(n, y ?? null)}
-                onEmptyChange={() => onChangeXY(null, y ?? null)}
-              />
-              <span className="action-props-xy-sep" aria-hidden>
-                ×
-              </span>
-              <WheelNumberInput
-                className="action-props-xy-input"
-                disabled={disabled || picking}
-                value={y ?? ""}
-                aria-label={t("macros.params.coordY")}
-                onValueChange={(n) => onChangeXY(x ?? null, n)}
-                onEmptyChange={() => onChangeXY(x ?? null, null)}
-              />
-              {pickButton}
-            </div>
-          ) : null}
-        </div>
-      </>
-    );
-  }
-
-  return (
-    <>
-      {banner}
-      <div
-        className="caster-field action-props-xy-field"
-        style={{ gridColumn: "1 / -1" }}
-      >
-        <div className="action-props-xy-row">
-          <WheelNumberInput
-            className="action-props-xy-input"
-            disabled={disabled || picking}
-            value={x ?? ""}
-            aria-label={t("macros.params.coordX")}
-            onValueChange={(n) => onChangeXY(n, y ?? 0)}
-          />
-          <span className="action-props-xy-sep" aria-hidden>
-            ×
-          </span>
-          <WheelNumberInput
-            className="action-props-xy-input"
-            disabled={disabled || picking}
-            value={y ?? ""}
-            aria-label={t("macros.params.coordY")}
-            onValueChange={(n) => onChangeXY(x ?? 0, n)}
-          />
-          {pickButton}
-        </div>
-      </div>
-    </>
-  );
-}
-
 type KeyAction = Extract<
   MacroAction,
   { type: "key.tap" | "key.down" | "key.up" }
@@ -365,10 +216,15 @@ function KeyActionProps({
       window.removeEventListener("pointerdown", onPointerDown, true);
   }, [capturing]);
 
+  const keySummary = [action.key?.trim(), mods.ctrl && "Ctrl", mods.alt && "Alt", mods.shift && "Shift"]
+    .filter(Boolean)
+    .join("+") || null;
+
   return (
     <InspectorSection
       title={t("macros.inspector.key")}
       icon={<Keyboard size={15} />}
+      summary={keySummary}
     >
       <div className="props-grid action-props">
         <label className="caster-field" style={{ gridColumn: "1 / -1" }}>
@@ -460,6 +316,8 @@ export function ActionProps({
         <InspectorSection
           title={t("macros.inspector.position")}
           icon={<Crosshair size={15} />}
+          summary={pointSummary(action.x, action.y)}
+          defaultOpen
         >
           <div className="props-grid action-props">
             <PointFields
@@ -474,6 +332,8 @@ export function ActionProps({
         <InspectorSection
           title={t("macros.inspector.options")}
           icon={<Settings2 size={15} />}
+          summary={String(action.button ?? "left")}
+          defaultOpen={false}
         >
           <div className="props-grid action-props">
             <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
@@ -484,6 +344,21 @@ export function ActionProps({
                 onChange={(button) => onChange({ ...action, button })}
               />
             </div>
+            <label className="caster-field">
+              <span>{t("macros.params.clickCount")}</span>
+              <WheelNumberInput
+                disabled={disabled}
+                min={1}
+                max={20}
+                value={action.count ?? 1}
+                onValueChange={(n) =>
+                  onChange({
+                    ...action,
+                    count: Math.max(1, Math.min(20, Math.floor(n))),
+                  })
+                }
+              />
+            </label>
           </div>
         </InspectorSection>
       </>
@@ -495,6 +370,7 @@ export function ActionProps({
       <InspectorSection
           title={t("macros.inspector.position")}
           icon={<Crosshair size={15} />}
+          summary={pointSummary(action.x, action.y)}
         >
         <div className="props-grid action-props">
           <PointFields
@@ -509,6 +385,21 @@ export function ActionProps({
               })
             }
           />
+          <div className="caster-settings-row" style={{ gridColumn: "1 / -1" }}>
+            <div className="caster-settings-row-label">
+              <span>{t("macros.params.moveRelative")}</span>
+            </div>
+            <div className="caster-settings-row-control">
+              <Switch
+                checked={!!action.relative}
+                disabled={disabled}
+                aria-label={t("macros.params.moveRelative")}
+                onChange={(checked) =>
+                  onChange({ ...action, relative: checked })
+                }
+              />
+            </div>
+          </div>
         </div>
       </InspectorSection>
     );
@@ -520,6 +411,7 @@ export function ActionProps({
         <InspectorSection
           title={t("macros.inspector.position")}
           icon={<Crosshair size={15} />}
+          summary={pointSummary(action.x, action.y)}
         >
           <div className="props-grid action-props">
             <PointFields
@@ -534,6 +426,8 @@ export function ActionProps({
         <InspectorSection
           title={t("macros.inspector.options")}
           icon={<Settings2 size={15} />}
+          summary={String(action.button ?? "left")}
+          defaultOpen={false}
         >
           <div className="props-grid action-props">
             <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
@@ -607,12 +501,8 @@ export function ActionProps({
 
   if (action.type === "http.request") {
     return (
-      <>
-        <InspectorSection
-          title={t("macros.inspector.request")}
-          icon={<Globe size={15} />}
-        >
-          <div className="props-grid">
+      <InlineActionForm>
+        <InlineZone label={t("macros.inspector.request")}>
             <label className="caster-field">
               <span>{t("macros.params.httpMethod")}</span>
               <Select
@@ -629,13 +519,14 @@ export function ActionProps({
                 type="text"
                 disabled={disabled}
                 value={action.url}
+                placeholder="https://…"
                 onChange={(e) => onChange({ ...action, url: e.target.value })}
               />
             </label>
-            <label className="caster-field" style={{ gridColumn: "1 / -1" }}>
+            <label className="caster-field inline-action-field--full">
               <span>{t("macros.params.httpBody")}</span>
               <textarea
-                rows={4}
+                rows={3}
                 disabled={disabled}
                 value={action.body ?? ""}
                 onChange={(e) =>
@@ -650,93 +541,92 @@ export function ActionProps({
                 }}
               />
             </label>
-            <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
-              <span>{t("macros.params.httpHeaders")}</span>
-              {(action.headers ?? []).map((h, i) => (
-                <div key={i} className="props-grid" style={{ marginTop: 6 }}>
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    placeholder={t("macros.params.httpHeaderName")}
-                    value={h.name}
-                    onChange={(e) => {
-                      const headers = [...(action.headers ?? [])];
-                      headers[i] = { ...headers[i], name: e.target.value };
-                      onChange({ ...action, headers });
-                    }}
-                  />
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    placeholder={t("macros.params.httpHeaderValue")}
-                    value={h.value}
-                    onChange={(e) => {
-                      const headers = [...(action.headers ?? [])];
-                      headers[i] = { ...headers[i], value: e.target.value };
-                      onChange({ ...action, headers });
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={disabled}
-                    onClick={() => {
-                      const headers = (action.headers ?? []).filter(
-                        (_, j) => j !== i,
-                      );
-                      onChange({ ...action, headers });
-                    }}
-                  >
-                    {t("macros.params.httpRemoveHeader")}
-                  </button>
-                </div>
-              ))}
-              <div className="actions wrap" style={{ marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="ghost"
+        </InlineZone>
+        <InlineZone label={t("macros.params.httpHeaders")}>
+          <p className="caster-settings-group-hint">
+            {t("macros.params.httpAdvancedHint")}
+          </p>
+          <div className="caster-field" style={{ gridColumn: "1 / -1" }}>
+            {(action.headers ?? []).map((h, i) => (
+              <div key={i} className="props-grid" style={{ marginTop: 6 }}>
+                <input
+                  type="text"
                   disabled={disabled}
-                  onClick={() =>
-                    onChange({
-                      ...action,
-                      headers: [
-                        ...(action.headers ?? []),
-                        { name: "", value: "" },
-                      ],
-                    })
-                  }
-                >
-                  {t("macros.params.httpAddHeader")}
-                </button>
+                  placeholder={t("macros.params.httpHeaderName")}
+                  value={h.name}
+                  onChange={(e) => {
+                    const headers = [...(action.headers ?? [])];
+                    headers[i] = { ...headers[i], name: e.target.value };
+                    onChange({ ...action, headers });
+                  }}
+                />
+                <input
+                  type="text"
+                  disabled={disabled}
+                  placeholder={t("macros.params.httpHeaderValue")}
+                  value={h.value}
+                  onChange={(e) => {
+                    const headers = [...(action.headers ?? [])];
+                    headers[i] = { ...headers[i], value: e.target.value };
+                    onChange({ ...action, headers });
+                  }}
+                />
                 <button
                   type="button"
                   className="ghost"
                   disabled={disabled}
                   onClick={() => {
-                    const headers = [...(action.headers ?? [])];
-                    const idx = headers.findIndex(
-                      (h) => h.name.toLowerCase() === "authorization",
+                    const headers = (action.headers ?? []).filter(
+                      (_, j) => j !== i,
                     );
-                    const bearer = {
-                      name: "Authorization",
-                      value: "Bearer {{token}}",
-                    };
-                    if (idx >= 0) headers[idx] = bearer;
-                    else headers.push(bearer);
                     onChange({ ...action, headers });
                   }}
                 >
-                  {t("macros.params.httpAddBearer")}
+                  {t("macros.params.httpRemoveHeader")}
                 </button>
               </div>
+            ))}
+            <div className="actions wrap" style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="ghost"
+                disabled={disabled}
+                onClick={() =>
+                  onChange({
+                    ...action,
+                    headers: [
+                      ...(action.headers ?? []),
+                      { name: "", value: "" },
+                    ],
+                  })
+                }
+              >
+                {t("macros.params.httpAddHeader")}
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={disabled}
+                onClick={() => {
+                  const headers = [...(action.headers ?? [])];
+                  const idx = headers.findIndex(
+                    (h) => h.name.toLowerCase() === "authorization",
+                  );
+                  const bearer = {
+                    name: "Authorization",
+                    value: "Bearer {{token}}",
+                  };
+                  if (idx >= 0) headers[idx] = bearer;
+                  else headers.push(bearer);
+                  onChange({ ...action, headers });
+                }}
+              >
+                {t("macros.params.httpAddBearer")}
+              </button>
             </div>
           </div>
-        </InspectorSection>
-        <InspectorSection
-          title={t("macros.inspector.response")}
-          icon={<SlidersHorizontal size={15} />}
-        >
-          <div className="props-grid">
+        </InlineZone>
+        <InlineZone label={t("macros.inspector.response")}>
             <label className="caster-field">
               <span>{t("macros.params.httpTimeout")}</span>
               <WheelNumberInput
@@ -745,6 +635,9 @@ export function ActionProps({
                 value={action.timeoutMs ?? 10000}
                 onValueChange={(n) => onChange({ ...action, timeoutMs: n })}
               />
+              <span className="caster-field-hint">
+                {t("macros.params.httpTimeoutHint")}
+              </span>
             </label>
             <div className="caster-settings-row">
               <div className="caster-settings-row-label">
@@ -791,59 +684,47 @@ export function ActionProps({
                 }
               />
             </label>
-          </div>
-        </InspectorSection>
-      </>
+        </InlineZone>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "json.path") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.data")}
-        icon={<Database size={15} />}
-      >
-        <div className="props-grid">
-          <label className="caster-field">
-            <span>{t("macros.params.jsonSourceVar")}</span>
-            <input
-              type="text"
-              disabled={disabled}
-              value={action.sourceVar}
-              onChange={(e) =>
-                onChange({ ...action, sourceVar: e.target.value })
-              }
-            />
-          </label>
-          <label className="caster-field">
-            <span>{t("macros.params.jsonPath")}</span>
-            <input
-              type="text"
-              disabled={disabled}
-              value={action.path}
-              onChange={(e) => onChange({ ...action, path: e.target.value })}
-            />
-          </label>
-          <label className="caster-field">
-            <span>{t("macros.params.jsonDestVar")}</span>
-            <input
-              type="text"
-              disabled={disabled}
-              value={action.destVar}
-              onChange={(e) => onChange({ ...action, destVar: e.target.value })}
-            />
-          </label>
-        </div>
-      </InspectorSection>
+      <InlineActionForm>
+        <InlineField label={t("macros.params.jsonSourceVar")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.sourceVar}
+            onChange={(e) =>
+              onChange({ ...action, sourceVar: e.target.value })
+            }
+          />
+        </InlineField>
+        <InlineField label={t("macros.params.jsonPath")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.path}
+            onChange={(e) => onChange({ ...action, path: e.target.value })}
+          />
+        </InlineField>
+        <InlineField label={t("macros.params.jsonDestVar")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.destVar}
+            onChange={(e) => onChange({ ...action, destVar: e.target.value })}
+          />
+        </InlineField>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "macro.run") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.target")}
-        icon={<Target size={15} />}
-      >
+      <InlineActionForm>
         <LibraryIdPickerProps
           kind="macro"
           label={t("macros.params.macroId")}
@@ -853,16 +734,13 @@ export function ActionProps({
           emptyLabel={t("macros.library.choose")}
           onChange={(macroId) => onChange({ ...action, macroId })}
         />
-      </InspectorSection>
+      </InlineActionForm>
     );
   }
 
   if (action.type === "clicker.start") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.target")}
-        icon={<Target size={15} />}
-      >
+      <InlineActionForm>
         <LibraryIdPickerProps
           kind="clicker"
           label={t("macros.params.clickerPresetId")}
@@ -872,7 +750,7 @@ export function ActionProps({
           emptyLabel={t("macros.library.choose")}
           onChange={(presetId) => onChange({ ...action, presetId })}
         />
-      </InspectorSection>
+      </InlineActionForm>
     );
   }
 
@@ -1040,43 +918,237 @@ export function ActionProps({
     );
   }
 
+  if (action.type === "window.focus") {
+    return (
+      <InlineActionForm>
+        <InlineField label={t("macros.params.windowTitle")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.title}
+            placeholder={t("macros.params.windowTitlePlaceholder")}
+            onChange={(e) => onChange({ ...action, title: e.target.value })}
+          />
+        </InlineField>
+      </InlineActionForm>
+    );
+  }
+
+  if (action.type === "app.notify") {
+    return (
+      <InlineActionForm>
+        <InlineField label={t("macros.params.notifyTitle")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.title}
+            onChange={(e) => onChange({ ...action, title: e.target.value })}
+          />
+        </InlineField>
+        <InlineField label={t("macros.params.notifyBody")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.body ?? ""}
+            onChange={(e) => onChange({ ...action, body: e.target.value })}
+          />
+        </InlineField>
+      </InlineActionForm>
+    );
+  }
+
+  if (action.type === "file.copy") {
+    return (
+      <InlineActionForm>
+        <InlineField label={t("macros.params.fileFrom")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.from}
+            onChange={(e) => onChange({ ...action, from: e.target.value })}
+          />
+        </InlineField>
+        <InlineField label={t("macros.params.fileTo")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.to}
+            onChange={(e) => onChange({ ...action, to: e.target.value })}
+          />
+        </InlineField>
+      </InlineActionForm>
+    );
+  }
+
+  if (action.type === "checkpoint.save" || action.type === "checkpoint.resume") {
+    const isSave = action.type === "checkpoint.save";
+    return (
+      <InlineActionForm
+        hint={t(
+          isSave
+            ? "macros.params.checkpointSaveHint"
+            : "macros.params.checkpointResumeHint",
+        )}
+      >
+        <InlineField label={t("macros.params.checkpointName")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.name}
+            placeholder="main"
+            onChange={(e) => onChange({ ...action, name: e.target.value })}
+          />
+        </InlineField>
+      </InlineActionForm>
+    );
+  }
+
+  if (action.type === "screen.image") {
+    return (
+      <InlineActionForm>
+        <InlineZone label={t("macros.params.zonePrimary")}>
+          <InlineField label={t("macros.params.imagePath")} full hint={t("macros.params.imagePathHint")}>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.path}
+              placeholder="C:\\templates\\btn.png"
+              onChange={(e) => onChange({ ...action, path: e.target.value })}
+            />
+          </InlineField>
+          <InlineField label={t("macros.params.imageRegionStart")} full hint={t("macros.params.imageCoordsHint")}>
+            <PointFields
+              x={action.x}
+              y={action.y}
+              disabled={disabled}
+              onChangeXY={(x, y) =>
+                onChange({
+                  ...action,
+                  x: Math.floor(x ?? 0),
+                  y: Math.floor(y ?? 0),
+                })
+              }
+            />
+          </InlineField>
+          <InlineField label={t("macros.params.imageRegionEnd")} full>
+            <PointFields
+              x={action.x2 ?? null}
+              y={action.y2 ?? null}
+              optional
+              disabled={disabled}
+              onChangeXY={(x, y) =>
+                onChange({
+                  ...action,
+                  x2: x == null ? null : Math.floor(x),
+                  y2: y == null ? null : Math.floor(y),
+                })
+              }
+            />
+          </InlineField>
+          <InlineField label={t("macros.params.imageThreshold")} hint={t("macros.params.imageThresholdHint")}>
+            <WheelNumberInput
+              disabled={disabled}
+              min={1}
+              max={100}
+              value={action.threshold ?? 85}
+              onValueChange={(n) =>
+                onChange({
+                  ...action,
+                  threshold: Math.max(1, Math.min(100, Math.floor(n))),
+                })
+              }
+            />
+          </InlineField>
+          <InlineField label={t("macros.params.imageTimeout")}>
+            <WheelNumberInput
+              disabled={disabled}
+              min={0}
+              value={action.timeoutMs ?? 0}
+              onValueChange={(n) =>
+                onChange({
+                  ...action,
+                  timeoutMs: Math.max(0, Math.floor(n)),
+                })
+              }
+            />
+          </InlineField>
+        </InlineZone>
+        <InlineZone label={t("macros.params.zoneOptions")}>
+          <InlineField label={t("macros.params.destX")}>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.destX ?? ""}
+              onChange={(e) =>
+                onChange({ ...action, destX: e.target.value || null })
+              }
+            />
+          </InlineField>
+          <InlineField label={t("macros.params.destY")}>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.destY ?? ""}
+              onChange={(e) =>
+                onChange({ ...action, destY: e.target.value || null })
+              }
+            />
+          </InlineField>
+          <InlineField label={t("macros.params.moveCursor")} full>
+            <Switch
+              checked={!!action.moveCursor}
+              disabled={disabled}
+              aria-label={t("macros.params.moveCursor")}
+              onChange={(checked) =>
+                onChange({ ...action, moveCursor: checked })
+              }
+            />
+          </InlineField>
+        </InlineZone>
+      </InlineActionForm>
+    );
+  }
+
+  if (isCatalogAction(action.type)) {
+    return (
+      <CatalogActionProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    );
+  }
+
   if (action.type !== "process.run") {
     return null;
   }
 
   return (
-    <InspectorSection
-        title={t("macros.inspector.execution")}
-        icon={<Timer size={15} />}
-      >
-      <div className="props-grid">
-        <label className="caster-field">
-          <span>{t("macros.params.processCommand")}</span>
-          <input
-            type="text"
-            disabled={disabled}
-            value={action.command}
-            onChange={(e) => onChange({ ...action, command: e.target.value })}
-          />
-        </label>
-        <label className="caster-field">
-          <span>{t("macros.params.processArgs")}</span>
-          <input
-            type="text"
-            disabled={disabled}
-            value={(action.args ?? []).join(" ")}
-            onChange={(e) =>
-              onChange({
-                ...action,
-                args: e.target.value.trim()
-                  ? e.target.value.trim().split(/\s+/)
-                  : [],
-              })
-            }
-          />
-        </label>
-      </div>
-    </InspectorSection>
+    <InlineActionForm>
+      <InlineField label={t("macros.params.processCommand")} full>
+        <input
+          type="text"
+          disabled={disabled}
+          value={action.command}
+          onChange={(e) => onChange({ ...action, command: e.target.value })}
+        />
+      </InlineField>
+      <InlineField label={t("macros.params.processArgs")} full>
+        <input
+          type="text"
+          disabled={disabled}
+          value={(action.args ?? []).join(" ")}
+          onChange={(e) =>
+            onChange({
+              ...action,
+              args: e.target.value.trim()
+                ? e.target.value.trim().split(/\s+/)
+                : [],
+            })
+          }
+        />
+      </InlineField>
+    </InlineActionForm>
   );
 }
 

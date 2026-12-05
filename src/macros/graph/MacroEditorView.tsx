@@ -4,17 +4,12 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { confirmAction, confirmChoice } from "../../ui";
-import {
-  InspectorPanel,
-  useToast,
-} from "../../ui/shell";
-import { Box, Zap } from "lucide-react";
+import { useToast } from "../../ui/shell";
 import {
   ActionList,
   hasActionClipboard,
@@ -22,10 +17,28 @@ import {
   subscribeActionClipboard,
   writeActionClipboard,
 } from "../ActionList";
-import { ActionProps } from "../ActionProps";
+import { ActionInsertRail } from "../ActionInsertRail";
 import { buildActionAddMenu, makeAction } from "../actionFactory";
+import {
+  MacroEditorTabPanel,
+  MacroEditorTabs,
+  type MacroEditorTabId,
+} from "../MacroEditorTabs";
+import { MacroEditorTips } from "../MacroEditorTips";
 import { MacroMetaBar } from "../MacroMetaBar";
+import { MacroJournalPreview } from "../MacroJournalPreview";
 import { MacroSettingsPanel } from "../MacroSettingsPanel";
+import { RuntimeVarsPanel } from "../RuntimeVarsPanel";
+import { EditorPane } from "../../ui/shell";
+import { setLibraryItemTags } from "../../library/libraryItemTags";
+import {
+  buildTemplateActions,
+  type MacroTemplateId,
+} from "../macroTemplates";
+import {
+  CommandPalette,
+  useCommandPaletteHotkey,
+} from "../../ui/shell/CommandPalette";
 import {
   appendChild,
   duplicateAtPath,
@@ -60,7 +73,6 @@ import {
   DEFAULT_PROCESS_FILTER,
   type ProcessFilter,
   type ProcessFilterPreset,
-  type ProcessFilterScopeMode,
   withLocalEnabled,
 } from "../../process";
 
@@ -157,6 +169,9 @@ export function MacroEditorView({
   const [recording, setRecording] = useState(false);
   const [recordPaused, setRecordPaused] = useState(false);
   const [dryRun, setDryRun] = useState(false);
+  const [stepMode, setStepMode] = useState(false);
+  const stepModeRef = useRef(false);
+  stepModeRef.current = stepMode;
   const [clipboardTick, setClipboardTick] = useState(0);
 
   useEffect(() => subscribeActionClipboard(() => setClipboardTick((n) => n + 1)), []);
@@ -189,73 +204,6 @@ export function MacroEditorView({
   selectedPathRef.current = selectedPath;
 
   const editorLocked = locked || recording;
-  const selectedAction = useMemo(
-    () => (selectedPath ? getAtPath(doc.actions, selectedPath) : null),
-    [doc.actions, selectedPath],
-  );
-  type InspectorMode = "step" | "macro";
-  const [inspectorMode, setInspectorMode] = useState<InspectorMode>("macro");
-  const [propsWidth, setPropsWidth] = useState(() => {
-    try {
-      const n = Number(localStorage.getItem("caster-macro-props-w"));
-      if (Number.isFinite(n)) return Math.max(190, Math.min(360, Math.round(n)));
-    } catch {
-      /* ignore */
-    }
-    return 250;
-  });
-  const propsWidthRef = useRef(propsWidth);
-  propsWidthRef.current = propsWidth;
-  const propsDragRef = useRef<{ startX: number; startW: number } | null>(null);
-
-  const onPropsResizePointerDown = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      propsDragRef.current = {
-        startX: e.clientX,
-        startW: propsWidthRef.current,
-      };
-      document.body.classList.add("is-inspector-resizing");
-    },
-    [],
-  );
-
-  const onPropsResizePointerMove = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      const drag = propsDragRef.current;
-      if (!drag) return;
-      const next = Math.max(
-        190,
-        Math.min(360, Math.round(drag.startW + (drag.startX - e.clientX))),
-      );
-      propsWidthRef.current = next;
-      setPropsWidth(next);
-    },
-    [],
-  );
-
-  const onPropsResizePointerUp = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (!propsDragRef.current) return;
-      propsDragRef.current = null;
-      document.body.classList.remove("is-inspector-resizing");
-      try {
-        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
-      }
-      try {
-        localStorage.setItem(
-          "caster-macro-props-w",
-          String(propsWidthRef.current),
-        );
-      } catch {
-        /* ignore */
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
     setAutomationPrefs(mergeAutomationPrefs(automationPrefsProp));
@@ -492,6 +440,11 @@ export function MacroEditorView({
       }>("engine://action", (e) => {
         const path = e.payload.path ?? [e.payload.index];
         setActivePath(path);
+        const action = getAtPath(docRef.current.actions, path);
+        const hitBreakpoint = !!action?.breakpoint;
+        if (stepModeRef.current || hitBreakpoint) {
+          void invoke("pause_macro").catch(() => {});
+        }
       });
       if (cancelled) {
         actionUn();
@@ -797,13 +750,29 @@ export function MacroEditorView({
         if (outcome === "cancel") return;
         replace = outcome === "confirm";
       }
+      // Capture filter: confirm = mouse-only, discard = keyboard-only, cancel = both.
+      const captureMode = await confirmChoice({
+        title: t("macros.params.recordCaptureTitle"),
+        message: t("macros.params.recordCaptureMessage"),
+        confirmLabel: t("macros.params.recordMouseOnly"),
+        discardLabel: t("macros.params.recordKeyboardOnly"),
+        cancelLabel: t("macros.params.recordBoth"),
+        danger: false,
+      });
+      const mouseOnly = captureMode === "confirm";
+      const keyboardOnly = captureMode === "discard";
+
       await flushAutosave();
       await invoke("set_macro", { doc: docRef.current });
       await invoke("start_record", {
         args: {
           replace,
-          mouseOnly: false,
-          keyboardOnly: false,
+          mouseOnly,
+          keyboardOnly,
+          ignoreMouseMoves: true,
+          mergeDelayBelowMs: 40,
+          normalizeDelayMs: 10,
+          windowRelative: false,
         },
       });
       setRecording(true);
@@ -1155,6 +1124,12 @@ export function MacroEditorView({
   ]);
 
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [listFilter, setListFilter] = useState("");
+  const [editorTab, setEditorTab] = useState<MacroEditorTabId>("macro");
+  useCommandPaletteHotkey(() => {
+    if (active !== false) setPaletteOpen(true);
+  });
 
   const restoreEngineMacro = useCallback(async () => {
     await invoke<MacroDocument>("load_saved_macro", {
@@ -1221,10 +1196,6 @@ export function MacroEditorView({
           dirty={dirty}
           onChange={updateDoc}
           onNameCommit={(name) => void commitRename(name)}
-          onFocusTrigger={() => {
-            setSelectedPath(null);
-            setInspectorMode("macro");
-          }}
         />
       }
       onBack={onBack}
@@ -1282,6 +1253,8 @@ export function MacroEditorView({
       onMoveDown={onMoveDown}
       addMenuItems={buildActionAddMenu(addAction, t)}
       dryRun={dryRun}
+      stepMode={stepMode}
+      onStepModeChange={setStepMode}
       onDryRunChange={(next) => {
         setDryRun(next);
         toast.info(
@@ -1298,216 +1271,317 @@ export function MacroEditorView({
       aria-busy={loading || undefined}
     >
       {titleBarPortal}
-      <div className="caster-editor-layout">
+      <div className="caster-editor-layout caster-editor-layout--full">
         <div className="caster-seq-panel">
-            <div
-              className="caster-seq-scroll"
-              onClick={(e) => {
-                const el = e.target as HTMLElement;
-                if (
-                  el.closest(
-                    ".action-list-item, .action-list-bulk, .action-list-empty, .action-list-shell, .caster-action-picker-root, .caster-dropdown-menu-root, .caster-menu-popover, .caster-context-menu, button, a, input, select, textarea, label, [role='button']",
-                  )
-                ) {
-                  return;
-                }
-                setSelectedPath(null);
-                setInspectorMode("macro");
-              }}
-              onContextMenu={
-                editorLocked
-                  ? undefined
-                  : (e) => {
-                      const el = e.target as HTMLElement;
-                      if (el.closest(".action-list-item")) return;
-                      if (el.closest(".caster-context-menu")) return;
-                      if (!el.closest(".action-list")) {
-                        e.preventDefault();
-                      }
+          {editorTab === "macro" ? <MacroEditorTips /> : null}
+          <MacroEditorTabs value={editorTab} onChange={setEditorTab} />
+          <div
+            className="caster-seq-scroll"
+            onClick={(e) => {
+              if (editorTab !== "macro") return;
+              const el = e.target as HTMLElement;
+              if (
+                el.closest(
+                  ".action-list-item, .action-list-bulk, .action-list-empty, .action-list-shell, .action-list-inline-props, .caster-action-picker-root, .caster-dropdown-menu-root, .caster-menu-popover, .caster-context-menu, .caster-display-popover, button, a, input, select, textarea, label, [role='button']",
+                )
+              ) {
+                return;
+              }
+              setSelectedPath(null);
+            }}
+            onContextMenu={
+              editorLocked || editorTab !== "macro"
+                ? undefined
+                : (e) => {
+                    const el = e.target as HTMLElement;
+                    if (el.closest(".action-list-item")) return;
+                    if (el.closest(".caster-context-menu")) return;
+                    if (!el.closest(".action-list")) {
+                      e.preventDefault();
                     }
-              }
-            >
-              {!hydrated ? (
-                <div
-                  className="caster-seq-loading"
-                  aria-busy="true"
-                  aria-live="polite"
-                />
-              ) : (
-                <ActionList
-                  actions={doc.actions}
-                  selectedPath={selectedPath}
-                  activePath={activePath}
-                  readOnly={editorLocked}
-                  confirmDeleteAction={confirmationsPrefs.deleteAction}
-                  onSelect={(path) => {
-                    setSelectedPath(path);
-                    setInspectorMode("step");
-                  }}
-                  onReorder={(from, to) => {
-                    const next = reorderAtPath(doc.actions, from, to);
-                    if (next) updateDoc({ ...doc, actions: next });
-                  }}
-                  onRemove={onRemove}
-                  onRemoveMany={onRemoveMany}
-                  onDuplicate={onDuplicate}
-                  onDuplicateMany={onDuplicateMany}
-                  onMove={onMove}
-                  onMoveMany={onMoveMany}
-                  onRunFrom={
-                    recording ? undefined : (path) => void onRunFrom(path)
                   }
-                  onInsertBefore={onInsertBefore}
-                  onInsertAfter={onInsertAfter}
-                  onPasteAfter={onPasteAfter}
-                  onAddKind={addAction}
-                  onOpenAddMenu={() => setAddMenuOpen(true)}
-                  onEmptyAdd={() => addAction("mouse.click")}
-                  addMenuItems={buildActionAddMenu(addAction, t)}
-                  addMenuOpen={addMenuOpen}
-                  onAddMenuOpenChange={setAddMenuOpen}
-                  onStartRecord={
-                    recording ? undefined : () => void onStartRecord()
-                  }
-                  onApplyPreset={(name) => void onApplyPreset(name)}
-                  onClearSelection={() => {
-                    setSelectedPath(null);
-                    setInspectorMode("macro");
-                  }}
-                  onUndo={editorLocked ? undefined : undo}
-                  onRedo={editorLocked ? undefined : redo}
-                  canUndo={canUndo}
-                  canRedo={canRedo}
-                  onChangeAction={(path, a) =>
-                    updateDoc({
-                      ...doc,
-                      actions: updateAtPath(doc.actions, path, a),
-                    })
-                  }
-                  onAddToBranch={addToBranchAt}
-                />
-              )}
-            </div>
-        </div>
-        <div
-          className="caster-inspector-shell"
-          style={{ width: propsWidth }}
-        >
-            <div
-              className="caster-inspector-splitter"
-              role="separator"
-              aria-orientation="vertical"
-              onPointerDown={onPropsResizePointerDown}
-              onPointerMove={onPropsResizePointerMove}
-              onPointerUp={onPropsResizePointerUp}
-              onPointerCancel={onPropsResizePointerUp}
-            />
-            <InspectorPanel
-              title={false}
-              ariaLabel={t("macros.settings.modeAria")}
-              trailing={
-                <div
-                  className="ui-segmented caster-inspector-mode-seg"
-                  role="tablist"
-                  aria-label={t("macros.settings.modeAria")}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorMode === "step"}
-                    className={cx(
-                      "ui-segment",
-                      inspectorMode === "step" && "active",
-                    )}
-                    disabled={!selectedAction}
-                    onClick={() => setInspectorMode("step")}
-                  >
-                    <Zap size={13} aria-hidden />
-                    {t("macros.settings.modeStep")}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorMode === "macro"}
-                    className={cx(
-                      "ui-segment",
-                      inspectorMode === "macro" && "active",
-                    )}
-                    onClick={() => setInspectorMode("macro")}
-                  >
-                    <Box size={13} aria-hidden />
-                    {t("macros.settings.modeMacro")}
-                  </button>
-                </div>
-              }
-            >
-              {inspectorMode === "step" && selectedAction ? (
-                  <ActionProps
-                    action={selectedAction}
-                    disabled={editorLocked}
-                    onChange={(a) => {
-                      if (!selectedPath) return;
-                      updateDoc({
-                        ...doc,
-                        actions: updateAtPath(
-                          doc.actions,
-                          selectedPath,
-                          a,
-                        ),
-                      });
-                    }}
-                  />
-              ) : inspectorMode === "step" && !selectedAction ? (
-                <div className="caster-macro-tab-empty">
-                  <strong>{t("macros.inspector.empty")}</strong>
-                  <p>{t("macros.inspector.emptyLead")}</p>
-                </div>
-              ) : (
-                <MacroSettingsPanel
-                  doc={doc}
-                  macroId={macroId}
-                  locked={editorLocked || loading}
-                  onChange={updateDoc}
-                  onError={(msg) => toast.error(msg)}
-                  processFilter={globalProcessFilter}
-                  processFilterMode={doc.processFilter ?? "off"}
-                  onProcessFilterModeChange={(mode: ProcessFilterScopeMode) => {
-                    const cur = docRef.current;
-                    updateDoc({
-                      ...cur,
-                      processFilter: mode,
-                      ...(mode === "local"
-                        ? {
-                            localProcessFilter: withLocalEnabled(
-                              cur.localProcessFilter ?? DEFAULT_PROCESS_FILTER,
-                            ),
-                          }
-                        : {}),
-                    });
-                  }}
-                  localProcessFilter={
-                    doc.localProcessFilter ?? DEFAULT_PROCESS_FILTER
-                  }
-                  onLocalProcessFilterChange={(localProcessFilter) =>
-                    updateDoc({ ...docRef.current, localProcessFilter })
-                  }
-                  onOpenProcessSettings={onOpenProcessSettings}
-                  onGlobalProcessFilterChange={(next) => {
-                    void persistGlobalProcessFilter(next);
-                  }}
-                  processFilterPresets={processFilterPresets}
-                  onProcessFilterPresetsChange={(next) => {
-                    void persistProcessFilterPresets(next);
-                  }}
-                />
-              )}
-            </InspectorPanel>
+            }
+          >
+            {!hydrated ? (
+              <div
+                className="caster-seq-loading"
+                aria-busy="true"
+                aria-live="polite"
+              />
+            ) : (
+              <>
+                <MacroEditorTabPanel id="macro" active={editorTab}>
+                  <div className="action-list-workspace">
+                    <ActionInsertRail
+                      disabled={editorLocked || recording}
+                      onInsert={(kind) => addAction(kind)}
+                    />
+                    <div className="action-list-workspace-main">
+                      <div className="action-list-filter-bar">
+                        <input
+                          type="search"
+                          className="action-list-filter-input"
+                          value={listFilter}
+                          placeholder={t("shell.filterActions")}
+                          aria-label={t("shell.filterActionsAria")}
+                          onChange={(e) => setListFilter(e.target.value)}
+                        />
+                      </div>
+                      <ActionList
+                        actions={doc.actions}
+                        filterQuery={listFilter}
+                        selectedPath={selectedPath}
+                        activePath={activePath}
+                        readOnly={editorLocked}
+                        confirmDeleteAction={confirmationsPrefs.deleteAction}
+                        onSelect={(path) => setSelectedPath(path)}
+                        onReorder={(from, to) => {
+                          const next = reorderAtPath(doc.actions, from, to);
+                          if (next) updateDoc({ ...doc, actions: next });
+                        }}
+                        onRemove={onRemove}
+                        onRemoveMany={onRemoveMany}
+                        onDuplicate={onDuplicate}
+                        onDuplicateMany={onDuplicateMany}
+                        onMove={onMove}
+                        onMoveMany={onMoveMany}
+                        onRunFrom={
+                          recording ? undefined : (path) => void onRunFrom(path)
+                        }
+                        onInsertBefore={onInsertBefore}
+                        onInsertAfter={onInsertAfter}
+                        onPasteAfter={onPasteAfter}
+                        onAddKind={addAction}
+                        onOpenAddMenu={() => setAddMenuOpen(true)}
+                        onEmptyAdd={() => addAction("mouse.click")}
+                        addMenuItems={buildActionAddMenu(addAction, t)}
+                        addMenuOpen={addMenuOpen}
+                        onAddMenuOpenChange={setAddMenuOpen}
+                        onStartRecord={
+                          recording ? undefined : () => void onStartRecord()
+                        }
+                        onApplyPreset={(name) => void onApplyPreset(name)}
+                        onApplyTemplate={(id) => {
+                          if (editorLocked || recording) return;
+                          const built = buildTemplateActions(
+                            id as MacroTemplateId,
+                          );
+                          if (!built.length) return;
+                          updateDoc({
+                            ...docRef.current,
+                            actions: [...docRef.current.actions, ...built],
+                          });
+                          toast.success(t("macros.announce.inserted"));
+                        }}
+                        onClearSelection={() => setSelectedPath(null)}
+                        onUndo={editorLocked ? undefined : undo}
+                        onRedo={editorLocked ? undefined : redo}
+                        canUndo={canUndo}
+                        canRedo={canRedo}
+                        onChangeAction={(path, a) =>
+                          updateDoc({
+                            ...doc,
+                            actions: updateAtPath(doc.actions, path, a),
+                          })
+                        }
+                        onAddToBranch={addToBranchAt}
+                      />
+                    </div>
+                  </div>
+                </MacroEditorTabPanel>
+                <MacroEditorTabPanel id="activation" active={editorTab}>
+                  <EditorPane narrow>
+                    <MacroSettingsPanel
+                      section="activation"
+                      doc={doc}
+                      macroId={macroId}
+                      locked={editorLocked || loading}
+                      onChange={updateDoc}
+                      onError={(msg) => toast.error(msg)}
+                      processFilter={globalProcessFilter}
+                      processFilterMode={doc.processFilter ?? "off"}
+                      onProcessFilterModeChange={(mode) => {
+                        const cur = docRef.current;
+                        updateDoc({
+                          ...cur,
+                          processFilter: mode,
+                          ...(mode === "local"
+                            ? {
+                                localProcessFilter: withLocalEnabled(
+                                  cur.localProcessFilter ??
+                                    DEFAULT_PROCESS_FILTER,
+                                ),
+                              }
+                            : {}),
+                        });
+                      }}
+                      localProcessFilter={
+                        doc.localProcessFilter ?? DEFAULT_PROCESS_FILTER
+                      }
+                      onLocalProcessFilterChange={(localProcessFilter) =>
+                        updateDoc({ ...docRef.current, localProcessFilter })
+                      }
+                      onOpenProcessSettings={onOpenProcessSettings}
+                      onGlobalProcessFilterChange={(next) => {
+                        void persistGlobalProcessFilter(next);
+                      }}
+                      processFilterPresets={processFilterPresets}
+                      onProcessFilterPresetsChange={(next) => {
+                        void persistProcessFilterPresets(next);
+                      }}
+                    />
+                  </EditorPane>
+                </MacroEditorTabPanel>
+                <MacroEditorTabPanel id="scope" active={editorTab}>
+                  <EditorPane narrow>
+                    <MacroSettingsPanel
+                      section="scope"
+                      doc={doc}
+                      macroId={macroId}
+                      locked={editorLocked || loading}
+                      onChange={updateDoc}
+                      onError={(msg) => toast.error(msg)}
+                      processFilter={globalProcessFilter}
+                      processFilterMode={doc.processFilter ?? "off"}
+                      onProcessFilterModeChange={(mode) => {
+                        const cur = docRef.current;
+                        updateDoc({
+                          ...cur,
+                          processFilter: mode,
+                          ...(mode === "local"
+                            ? {
+                                localProcessFilter: withLocalEnabled(
+                                  cur.localProcessFilter ??
+                                    DEFAULT_PROCESS_FILTER,
+                                ),
+                              }
+                            : {}),
+                        });
+                      }}
+                      localProcessFilter={
+                        doc.localProcessFilter ?? DEFAULT_PROCESS_FILTER
+                      }
+                      onLocalProcessFilterChange={(localProcessFilter) =>
+                        updateDoc({ ...docRef.current, localProcessFilter })
+                      }
+                      onOpenProcessSettings={onOpenProcessSettings}
+                      onGlobalProcessFilterChange={(next) => {
+                        void persistGlobalProcessFilter(next);
+                      }}
+                      processFilterPresets={processFilterPresets}
+                      onProcessFilterPresetsChange={(next) => {
+                        void persistProcessFilterPresets(next);
+                      }}
+                    />
+                  </EditorPane>
+                </MacroEditorTabPanel>
+                <MacroEditorTabPanel id="properties" active={editorTab}>
+                  <EditorPane narrow>
+                    <label className="caster-field">
+                      <span>{t("macros.editorTabs.tags")}</span>
+                      <input
+                        type="text"
+                        className="caster-macro-settings-input"
+                        disabled={editorLocked}
+                        value={(doc.tags ?? []).join(", ")}
+                        placeholder={t("macros.editorTabs.tagsHint")}
+                        onChange={(e) => {
+                          const tags = e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          updateDoc({ ...docRef.current, tags });
+                          setLibraryItemTags(macroId, tags);
+                        }}
+                      />
+                    </label>
+                    <label className="caster-field">
+                      <span>{t("macros.editorTabs.speed")}</span>
+                      <input
+                        type="range"
+                        min={0.25}
+                        max={4}
+                        step={0.25}
+                        disabled={editorLocked}
+                        value={doc.delayScale ?? 1}
+                        aria-label={t("macros.editorTabs.speed")}
+                        onChange={(e) =>
+                          updateDoc({
+                            ...docRef.current,
+                            delayScale: Number(e.target.value) || 1,
+                          })
+                        }
+                      />
+                      <span className="caster-macro-tab-speed-val">
+                        {(doc.delayScale ?? 1).toFixed(2)}×
+                      </span>
+                    </label>
+                    <RuntimeVarsPanel actions={doc.actions} />
+                    <MacroSettingsPanel
+                      section="properties"
+                      doc={doc}
+                      macroId={macroId}
+                      locked={editorLocked || loading}
+                      onChange={updateDoc}
+                      onError={(msg) => toast.error(msg)}
+                      processFilter={globalProcessFilter}
+                      processFilterMode={doc.processFilter ?? "off"}
+                      onProcessFilterModeChange={(mode) => {
+                        const cur = docRef.current;
+                        updateDoc({
+                          ...cur,
+                          processFilter: mode,
+                          ...(mode === "local"
+                            ? {
+                                localProcessFilter: withLocalEnabled(
+                                  cur.localProcessFilter ??
+                                    DEFAULT_PROCESS_FILTER,
+                                ),
+                              }
+                            : {}),
+                        });
+                      }}
+                      localProcessFilter={
+                        doc.localProcessFilter ?? DEFAULT_PROCESS_FILTER
+                      }
+                      onLocalProcessFilterChange={(localProcessFilter) =>
+                        updateDoc({ ...docRef.current, localProcessFilter })
+                      }
+                      onOpenProcessSettings={onOpenProcessSettings}
+                      onGlobalProcessFilterChange={(next) => {
+                        void persistGlobalProcessFilter(next);
+                      }}
+                      processFilterPresets={processFilterPresets}
+                      onProcessFilterPresetsChange={(next) => {
+                        void persistProcessFilterPresets(next);
+                      }}
+                    />
+                  </EditorPane>
+                </MacroEditorTabPanel>
+                <MacroEditorTabPanel id="journal" active={editorTab}>
+                  <EditorPane narrow>
+                    <MacroJournalPreview onOpenJournal={onOpenJournal} />
+                    <RuntimeVarsPanel actions={doc.actions} live />
+                  </EditorPane>
+                </MacroEditorTabPanel>
+              </>
+            )}
+          </div>
         </div>
       </div>
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onInsertAction={
+          editorLocked || recording
+            ? undefined
+            : (action) => {
+                const path = selectedPath;
+                if (path) onInsertAfter(path, action.type);
+                else addAction(action.type);
+              }
+        }
+      />
     </div>
   );
-}
-
-function cx(...parts: Array<string | false | null | undefined>): string {
-  return parts.filter(Boolean).join(" ");
 }

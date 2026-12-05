@@ -18,6 +18,7 @@ pub mod input;
 pub mod json_path;
 pub mod library_backup;
 pub mod library_index;
+pub mod macro_catalog;
 pub mod macro_library;
 pub mod macro_vm;
 pub mod metrics;
@@ -27,6 +28,9 @@ pub mod quick_access;
 pub mod record;
 pub mod scheduler;
 pub mod schema;
+pub mod screen_match;
+pub mod uia_ops;
+pub mod window_ops;
 pub mod settings;
 pub mod state;
 pub mod stop_zones;
@@ -56,8 +60,9 @@ pub use library_index::{
     get_library_index, is_locked, list_library_items, list_library_items_from_index, load_index,
     move_library_item, prepare_library_index, remove_library_entry,
     rename_library_entry_key,
-    rename_library_folder, reorder_library_folders, set_library_folder_parent,
-    set_library_item_enabled, set_library_item_icon, set_library_item_locked,
+    rename_library_folder, reorder_library_folders, set_library_folder_linked_exe,
+    set_library_folder_parent, set_library_item_enabled, set_library_item_icon,
+    set_library_item_locked, apply_linked_exe_profiles,
     LibraryFolder, LibraryIndex, LibraryIndexDto, LibraryIndexError, LibraryItemDto, LibraryKind,
     ListLibraryQuery,
 };

@@ -56,8 +56,8 @@ export const automations = defineCatalog({
       clickerDesc: "Preset CPS",
     },
     search: {
-      placeholder: "Rechercher…",
-      aria: "Rechercher les automations",
+      placeholder: "Nom, raccourci, tag…",
+      aria: "Rechercher les automations (nom, raccourci, tag)",
     },
     columns: {
       orderTitle: "Ordre manuel (glisser-déposer) — clic pour basculer nom / ordre",
@@ -148,6 +148,9 @@ export const automations = defineCatalog({
         newFolder: "Nouveau dossier",
         folderMacros: "Macros",
         folderClickers: "Clickers",
+        linkedExe: "Lier à un .exe…",
+        linkedExeOn: "Lié · {exe}",
+        linkedExePrompt: "Exe au premier plan (ex. game.exe). Vide pour retirer.",
         renameFolder: "Renommer le dossier",
         refresh: "Actualiser",
         showFavorites: "Afficher les favoris",
@@ -221,6 +224,8 @@ export const automations = defineCatalog({
       folderCreateFail: "Impossible de créer le dossier",
       filterFolderToRename: "Filtrez d’abord un dossier à renommer",
       folderRenamed: "Dossier renommé · {name}",
+      folderLinked: "Profil lié · {name}",
+      folderUnlinked: "Profil .exe retiré",
       folderRenameFail: "Impossible de renommer le dossier",
       filterFolderToDelete: "Filtrez d’abord un dossier à supprimer",
       folderDeleted: "Dossier supprimé · {name}",
@@ -312,6 +317,10 @@ export const automations = defineCatalog({
       schedule: "{hh}:{mm}",
       foreground: "FG · {exe}",
       windowTitle: "Titre · {title}",
+      fileWatch: "Fichier",
+      clipboard: "Presse-papiers",
+      idle: "Inactivité",
+      pixel: "Pixel",
     },
     toolbar: {
       aria: "Barre d’outils Accueil",
@@ -339,14 +348,30 @@ export const automations = defineCatalog({
         "L’import ZIP remplace macros, clickers et index. Continuer ?",
       zipConfirm: "Remplacer",
     },
+    guide: {
+      title: "Macro ou Clicker ?",
+      macro:
+        "Macro : séquences structurées (conditions, délais, texte, HTTP) — idéales pour des scénarios multi-étapes.",
+      clicker:
+        "Clicker : cadence de clics/touche continue avec zones et garde-fous — idéal pour un spam précis.",
+      convert:
+        "La conversion est lossy : certains réglages (jitter, zones stop, duty…) peuvent être abandonnés.",
+      dismiss: "Compris",
+      tagFilter: "Tag",
+      tagFilterAria: "Filtrer par tag",
+    },
     convert: {
       kind: {
         macro: "Macro",
         clicker: "Clicker",
       },
+      preflightMacro:
+        "Souvent conservé : clics fixes + délais. Souvent perdu : conditions, boucles, HTTP, texte, checkpoints.",
+      preflightClicker:
+        "Souvent conservé : séquence de clics. Souvent perdu : zones stop, jitter, duty, pixel, multi-points avancés.",
       confirmTitle: "Convertir",
       confirmMessage:
-        "Créer un nouvel élément « {to} » à partir de « {name} » ? L’original est conservé.",
+        "Créer un nouvel élément « {to} » à partir de « {name} » ? L’original est conservé. Certains réglages peuvent être perdus (voir le rapport).",
       confirm: "Convertir",
       confirmOpen: "Convertir et ouvrir",
       confirmOnly: "Convertir seulement",
@@ -457,8 +482,8 @@ export const automations = defineCatalog({
       clickerDesc: "CPS preset",
     },
     search: {
-      placeholder: "Search…",
-      aria: "Search automations",
+      placeholder: "Name, shortcut, tag…",
+      aria: "Search automations (name, shortcut, tag)",
     },
     columns: {
       orderTitle: "Manual order (drag and drop) — click to toggle name / order",
@@ -547,6 +572,9 @@ export const automations = defineCatalog({
         newFolder: "New folder",
         folderMacros: "Macros",
         folderClickers: "Clickers",
+        linkedExe: "Link to .exe…",
+        linkedExeOn: "Linked · {exe}",
+        linkedExePrompt: "Foreground exe (e.g. game.exe). Empty to clear.",
         renameFolder: "Rename folder",
         refresh: "Refresh",
         showFavorites: "Show favorites",
@@ -620,6 +648,8 @@ export const automations = defineCatalog({
       folderCreateFail: "Could not create folder",
       filterFolderToRename: "Filter a folder first to rename it",
       folderRenamed: "Folder renamed · {name}",
+      folderLinked: "Profile linked · {name}",
+      folderUnlinked: "Exe profile cleared",
       folderRenameFail: "Could not rename folder",
       filterFolderToDelete: "Filter a folder first to delete it",
       folderDeleted: "Folder deleted · {name}",
@@ -711,6 +741,10 @@ export const automations = defineCatalog({
       schedule: "{hh}:{mm}",
       foreground: "FG · {exe}",
       windowTitle: "Title · {title}",
+      fileWatch: "File",
+      clipboard: "Clipboard",
+      idle: "Idle",
+      pixel: "Pixel",
     },
     toolbar: {
       aria: "Home toolbar",
@@ -738,14 +772,30 @@ export const automations = defineCatalog({
         "ZIP import replaces macros, clickers, and the index. Continue?",
       zipConfirm: "Replace",
     },
+    guide: {
+      title: "Macro or Clicker?",
+      macro:
+        "Macro: structured sequences (conditions, delays, text, HTTP) — best for multi-step scenarios.",
+      clicker:
+        "Clicker: continuous click/key cadence with zones and guards — best for precise spam.",
+      convert:
+        "Conversion is lossy: some settings (jitter, stop zones, duty…) may be dropped.",
+      dismiss: "Got it",
+      tagFilter: "Tag",
+      tagFilterAria: "Filter by tag",
+    },
     convert: {
       kind: {
         macro: "Macro",
         clicker: "Clicker",
       },
+      preflightMacro:
+        "Usually kept: fixed clicks + delays. Often dropped: conditions, loops, HTTP, text, checkpoints.",
+      preflightClicker:
+        "Usually kept: click sequence. Often dropped: stop zones, jitter, duty, pixel, advanced multi-points.",
       confirmTitle: "Convert",
       confirmMessage:
-        "Create a new “{to}” from “{name}”? The original is kept.",
+        "Create a new “{to}” from “{name}”? The original is kept. Some settings may be lost (see the report).",
       confirm: "Convert",
       confirmOpen: "Convert and open",
       confirmOnly: "Convert only",

@@ -1,5 +1,24 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { ChevronDown, Sparkles, X } from "lucide-react";
+
+/** `plain` = accordion body without card borders (row disclosure). */
+export type InspectorChrome = "card" | "plain";
+
+const InspectorChromeContext = createContext<InspectorChrome>("card");
+
+export function InspectorChromeProvider({
+  variant,
+  children,
+}: {
+  variant: InspectorChrome;
+  children: ReactNode;
+}) {
+  return (
+    <InspectorChromeContext.Provider value={variant}>
+      {children}
+    </InspectorChromeContext.Provider>
+  );
+}
 
 type Props = {
   /** Panel title; `false` hides the title row and keeps trailing as the header. */
@@ -76,14 +95,38 @@ export function InspectorPanel({
 export function InspectorSection({
   title,
   icon,
+  summary,
   children,
   defaultOpen = true,
 }: {
   title: string;
   icon?: ReactNode;
+  /** Short status shown on the summary row (VS Code–style). */
+  summary?: string | null;
   children: ReactNode;
   defaultOpen?: boolean;
 }) {
+  const chrome = useContext(InspectorChromeContext);
+
+  if (chrome === "plain") {
+    return (
+      <div className="caster-inspector-section caster-inspector-section--plain">
+        <div className="caster-inspector-section-plain-head">
+          {icon ? (
+            <span className="caster-inspector-section-icon" aria-hidden>
+              {icon}
+            </span>
+          ) : null}
+          <span className="caster-inspector-section-title">{title}</span>
+          {summary ? (
+            <span className="caster-inspector-section-summary">{summary}</span>
+          ) : null}
+        </div>
+        <div className="caster-inspector-section-body">{children}</div>
+      </div>
+    );
+  }
+
   return (
     <details className="caster-inspector-section" open={defaultOpen}>
       <summary>
@@ -94,6 +137,9 @@ export function InspectorSection({
             </span>
           ) : null}
           <span className="caster-inspector-section-title">{title}</span>
+          {summary ? (
+            <span className="caster-inspector-section-summary">{summary}</span>
+          ) : null}
         </span>
         <ChevronDown
           size={14}

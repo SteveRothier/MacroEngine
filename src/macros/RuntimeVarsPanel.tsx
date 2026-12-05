@@ -1,0 +1,102 @@
+import { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { useT } from "../i18n";
+import type { MacroAction } from "./types";
+
+function collectVars(actions: MacroAction[], into: Set<string>) {
+  for (const a of actions) {
+    if (a.type === "var.set" || a.type === "var.math") into.add(a.name);
+    if (a.type === "clipboard.get") into.add(a.name);
+    if (a.type === "http.request") {
+      if (a.statusVar) into.add(a.statusVar);
+      if (a.bodyVar) into.add(a.bodyVar);
+    }
+    if (a.type === "json.path") into.add(a.destVar);
+    if (a.type === "dialog.confirm" || a.type === "dialog.prompt") {
+      if (a.destVar) into.add(a.destVar);
+    }
+    if (a.type === "file.read" || a.type === "var.datetime") into.add(a.destVar);
+    if (a.type === "screen.pixel") into.add(a.destVar);
+    if (a.type === "screen.findPixel" || a.type === "screen.image") {
+      if (a.destX) into.add(a.destX);
+      if (a.destY) into.add(a.destY);
+    }
+    if (a.type === "text.replace" || a.type === "text.transform") {
+      into.add(a.destVar);
+    }
+    if (a.type === "window.get") {
+      const p = a.outPrefix ?? "win_";
+      into.add(`${p}x`);
+      into.add(`${p}y`);
+      into.add(`${p}w`);
+      into.add(`${p}h`);
+    }
+    if (a.type === "control.if") {
+      collectVars(a.then, into);
+      if (a.else) collectVars(a.else, into);
+    }
+    if (a.type === "control.while") collectVars(a.body, into);
+  }
+}
+
+type Props = {
+  actions: MacroAction[];
+  /** When true, subscribe to engine://env snapshots during playback. */
+  live?: boolean;
+};
+
+/** Inspecteur des variables déclarées (+ valeurs live pendant un run). */
+export function RuntimeVarsPanel({ actions, live = false }: Props) {
+  const t = useT();
+  const names = useMemo(() => {
+    const set = new Set<string>();
+    collectVars(actions, set);
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [actions]);
+  const [liveVars, setLiveVars] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!live) return;
+    let un: (() => void) | undefined;
+    void listen<{ vars: Record<string, string> }>("engine://env", (e) => {
+      setLiveVars(e.payload.vars ?? {});
+    }).then((fn) => {
+      un = fn;
+    });
+    return () => un?.();
+  }, [live]);
+
+  const rows =
+    live && Object.keys(liveVars).length > 0
+      ? Object.keys(liveVars)
+          .sort((a, b) => a.localeCompare(b))
+          .map((name) => ({ name, value: liveVars[name] }))
+      : names.map((name) => ({
+          name,
+          value: live ? liveVars[name] : undefined,
+        }));
+
+  return (
+    <div className="caster-runtime-vars">
+      <p className="caster-runtime-vars-lead">
+        {t("macros.editorTabs.variablesLead")}
+      </p>
+      {rows.length === 0 ? (
+        <p className="caster-runtime-vars-empty">
+          {t("macros.editorTabs.variablesEmpty")}
+        </p>
+      ) : (
+        <ul className="caster-runtime-vars-list">
+          {rows.map(({ name, value }) => (
+            <li key={name}>
+              <code>{name}</code>
+              {value != null && value !== "" ? (
+                <span className="caster-runtime-vars-value">{value}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

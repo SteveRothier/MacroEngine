@@ -88,6 +88,7 @@ function toFolderOptions(folders: LibraryFolder[]): AutomationFolderOption[] {
       name: f.name,
       sortOrder: f.sortOrder ?? 0,
       parentId: f.parentId ?? null,
+      linkedExe: f.linkedExe ?? null,
     });
   }
   out.sort(
@@ -145,6 +146,10 @@ function macroTriggerLabel(m: MacroSummary, t: TFunction): string {
       title: (m.windowTitle ?? "").trim() || "…",
     });
   }
+  if (kind === "file_watch") return t("automations.trigger.fileWatch");
+  if (kind === "clipboard") return t("automations.trigger.clipboard");
+  if (kind === "idle") return t("automations.trigger.idle");
+  if (kind === "pixel") return t("automations.trigger.pixel");
   const key = m.triggerKey?.trim();
   if (!key || key === "0") return t("automations.trigger.manual");
   const n = Number(key);
@@ -177,6 +182,10 @@ function clickerPresetTriggerLabel(
         title: (c.windowTitle ?? "").trim() || "…",
       });
     }
+    if (kind === "file_watch") return t("automations.trigger.fileWatch");
+    if (kind === "clipboard") return t("automations.trigger.clipboard");
+    if (kind === "idle") return t("automations.trigger.idle");
+    if (kind === "pixel") return t("automations.trigger.pixel");
     const key = c.triggerKey?.trim();
     if (key && key !== "0") {
       const n = Number(key);

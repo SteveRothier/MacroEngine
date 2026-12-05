@@ -11,6 +11,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 ureq = { version = "2", default-features = false, features = ["tls"] }
+png = "0.17"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
@@ -20,6 +21,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
@@ -27,5 +29,7 @@ windows = { version = "0.61", features = [
     "Win32_System_DataExchange",
     "Win32_System_Memory",
 ] }
+
+# GetLastInputInfo lives under KeyboardAndMouse; GetTickCount under SystemInformation (already).
+
 base64 = "0.22"
-png = "0.17"

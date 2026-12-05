@@ -88,11 +88,42 @@ export function ClickerMetaTools({ editor: e }: Props) {
   const hotkeyToolRef = useRef<HTMLDivElement>(null);
   const hotkeyBtnRef = useRef<HTMLButtonElement>(null);
 
-  const triggerLabel =
-    e.trigger.type === "hotkey" ? triggerHotkeyLabel(e.trigger) : null;
+  const trigger = e.trigger ?? MANUAL_TRIGGER;
+  const isHotkey = trigger.type === "hotkey";
+  const triggerLabel = isHotkey ? triggerHotkeyLabel(trigger) : null;
+  const summary =
+    trigger.type === "hotkey"
+      ? (triggerLabel ?? t("clicker.trigger.none"))
+      : trigger.type === "mouse"
+        ? t(
+            trigger.button === "right"
+              ? "clicker.trigger.kindMouseRight"
+              : trigger.button === "middle"
+                ? "clicker.trigger.kindMouseMiddle"
+                : "clicker.trigger.kindMouseLeft",
+          )
+        : trigger.type === "schedule"
+          ? t("automations.trigger.schedule", {
+              hh: String(trigger.hour).padStart(2, "0"),
+              mm: String(trigger.minute).padStart(2, "0"),
+            })
+          : trigger.type === "foreground_process"
+            ? trigger.exe || t("clicker.trigger.kindForeground")
+            : trigger.type === "window_title"
+              ? trigger.pattern || t("clicker.trigger.kindWindowTitle")
+              : trigger.type === "file_watch"
+                ? trigger.path || t("clicker.trigger.kindFileWatch")
+                : trigger.type === "clipboard"
+                  ? trigger.contains?.trim() ||
+                    t("clicker.trigger.kindClipboard")
+                  : trigger.type === "idle"
+                    ? `${trigger.idleMs ?? 60000} ms`
+                    : trigger.type === "pixel"
+                      ? `${trigger.x},${trigger.y} ${trigger.color}`
+                      : t("clicker.trigger.kindManual");
 
   useEffect(() => {
-    if (!capturing || e.locked) return;
+    if (!capturing || e.locked || !isHotkey) return;
     const onKey = (ev: KeyboardEvent) => {
       ev.preventDefault();
       ev.stopPropagation();

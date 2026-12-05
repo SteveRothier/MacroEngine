@@ -5,9 +5,8 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { Keyboard } from "lucide-react";
 import { useT } from "../i18n";
-import { triggerHotkeyLabel, type MacroDocument } from "./types";
+import type { MacroDocument } from "./types";
 
 type NameProps = {
   doc: MacroDocument;
@@ -15,29 +14,20 @@ type NameProps = {
   dirty?: boolean;
   onChange: (next: MacroDocument) => void;
   onNameCommit?: (name: string) => void;
-  onFocusTrigger?: () => void;
 };
 
-/** Document identity: name · hotkey · dirty/lock — single chrome line. */
+/** Document identity: name · dirty — L1 chrome (trigger lives on L2 strip). */
 export function MacroMetaBar({
   doc,
   locked,
   dirty = false,
   onChange,
   onNameCommit,
-  onFocusTrigger,
 }: NameProps) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const labelRef = useRef<HTMLSpanElement>(null);
   const doneRef = useRef(false);
-
-  const hotkeyLabel =
-    doc.trigger &&
-    typeof doc.trigger === "object" &&
-    doc.trigger.type === "hotkey"
-      ? triggerHotkeyLabel(doc.trigger)
-      : null;
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -138,20 +128,6 @@ export function MacroMetaBar({
         </span>
       </div>
       <div className="caster-macro-meta-identity">
-        {hotkeyLabel ? (
-          <button
-            type="button"
-            className="caster-macro-meta-chip"
-            disabled={!onFocusTrigger}
-            aria-label={t("macros.params.hotkeyValue", {
-              label: hotkeyLabel,
-            })}
-            onClick={() => onFocusTrigger?.()}
-          >
-            <Keyboard size={12} aria-hidden />
-            <span>{hotkeyLabel}</span>
-          </button>
-        ) : null}
         {dirty ? (
           <span className="caster-dirty-pill caster-dirty-pill--compact">
             {t("shell.dirty")}

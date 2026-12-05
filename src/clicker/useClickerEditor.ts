@@ -115,6 +115,13 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
   const [clickKind, setClickKind] = useState<ClickKind>("single");
   const [duty, setDuty] = useState(1);
   const [dutyMode, setDutyMode] = useState<DutyMode>("pulse");
+  const [holdDurationMs, setHoldDurationMs] = useState(50);
+  const [burstCount, setBurstCount] = useState(0);
+  const [burstPauseMs, setBurstPauseMs] = useState(0);
+  const [adaptiveBlockFactor, setAdaptiveBlockFactor] = useState(1);
+  const [circleEnabled, setCircleEnabled] = useState(false);
+  const [circleRadius, setCircleRadius] = useState(80);
+  const [circleCount, setCircleCount] = useState(8);
   const [limitsEnabled, setLimitsEnabled] = useState(false);
   const [limitMode, setLimitMode] = useState<LimitMode>("clicks");
   const [maxClicks, setMaxClicks] = useState("");
@@ -276,9 +283,19 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
       button,
       cps,
       mode,
-      target: targetFixed
-        ? { type: "fixed", x: targetX, y: targetY }
-        : { type: "currentCursor" },
+      target: pointsEnabled
+        ? { type: "currentCursor" }
+        : circleEnabled
+          ? {
+              type: "circle",
+              x: targetX,
+              y: targetY,
+              radius: circleRadius,
+              count: circleCount,
+            }
+          : targetFixed
+            ? { type: "fixed", x: targetX, y: targetY }
+            : { type: "currentCursor" },
       cpsJitter: 0,
       cpsMin,
       cpsMax,
@@ -291,6 +308,10 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
       clickKind,
       dutyCycle: duty,
       dutyMode,
+      holdDurationMs,
+      burstCount,
+      burstPauseMs,
+      adaptiveBlockFactor,
       limitsEnabled,
       limitMode,
       maxClicks: maxClicks === "" ? null : Number(maxClicks),
@@ -315,8 +336,15 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
     targetFixed,
     targetX,
     targetY,
+    circleEnabled,
+    circleRadius,
+    circleCount,
     cpsMin,
     cpsMax,
+    holdDurationMs,
+    burstCount,
+    burstPauseMs,
+    adaptiveBlockFactor,
     rateUnit,
     timingMode,
     intervalMs,
@@ -360,6 +388,10 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
     setClickKind(c.clickKind ?? "single");
     setDuty(c.dutyCycle ?? 1);
     setDutyMode(c.dutyMode ?? "pulse");
+    setHoldDurationMs(c.holdDurationMs ?? 50);
+    setBurstCount(c.burstCount ?? 0);
+    setBurstPauseMs(c.burstPauseMs ?? 0);
+    setAdaptiveBlockFactor(c.adaptiveBlockFactor ?? 1);
     setLimitsEnabled(!!c.limitsEnabled);
     setLimitMode(c.limitMode ?? "clicks");
     setMaxClicks(c.maxClicks != null ? String(c.maxClicks) : "");
@@ -382,11 +414,20 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
       })),
     );
     setStopWhenComplete(!!c.stopWhenComplete);
-    if (c.target?.type === "fixed") {
+    if (c.target?.type === "circle") {
+      setCircleEnabled(true);
+      setTargetFixed(false);
+      setTargetX(c.target.x);
+      setTargetY(c.target.y);
+      setCircleRadius(Math.max(1, c.target.radius ?? 80));
+      setCircleCount(Math.max(3, c.target.count ?? 8));
+    } else if (c.target?.type === "fixed") {
+      setCircleEnabled(false);
       setTargetFixed(true);
       setTargetX(c.target.x);
       setTargetY(c.target.y);
     } else {
+      setCircleEnabled(false);
       setTargetFixed(false);
     }
     setZoneModel(
@@ -1368,6 +1409,20 @@ export function useClickerEditor(opts: UseClickerEditorOptions) {
     setDuty,
     dutyMode,
     setDutyMode,
+    holdDurationMs,
+    setHoldDurationMs,
+    burstCount,
+    setBurstCount,
+    burstPauseMs,
+    setBurstPauseMs,
+    adaptiveBlockFactor,
+    setAdaptiveBlockFactor,
+    circleEnabled,
+    setCircleEnabled,
+    circleRadius,
+    setCircleRadius,
+    circleCount,
+    setCircleCount,
     limitsEnabled,
     setLimitsEnabled,
     limitMode,

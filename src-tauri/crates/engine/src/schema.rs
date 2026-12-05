@@ -38,8 +38,29 @@ pub struct MacroDocument {
     /// When false, `process.run` is blocked.
     #[serde(default, rename = "allowProcess")]
     pub allow_process: bool,
+    /// Multiplier applied to `delay` actions at runtime (`1.0` = normal).
+    #[serde(default = "default_delay_scale", rename = "delayScale")]
+    pub delay_scale: f64,
+    /// When an action fails: stop (default) or continue.
+    #[serde(default, rename = "onError")]
+    pub on_error: MacroOnError,
+    /// Optional library / filter tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     #[serde(deserialize_with = "deserialize_action_list")]
     pub actions: Vec<ActionNode>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum MacroOnError {
+    #[default]
+    Stop,
+    Continue,
+}
+
+fn default_delay_scale() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -89,6 +110,13 @@ pub enum Trigger {
         #[serde(default)]
         mods: KeyMods,
     },
+    /// Fire on mouse button down (global). Does not swallow the click.
+    Mouse {
+        /// `left` | `right` | `middle`
+        button: String,
+        #[serde(default)]
+        mods: KeyMods,
+    },
     Manual,
     /// Fire once at local `hour`:`minute` (edge per calendar minute).
     /// `weekdays`: optional bitmask Mon=bit0 … Sun=bit6; `None` = every day.
@@ -112,6 +140,31 @@ pub enum Trigger {
         match_mode: ExeMatchMode,
         #[serde(default)]
         exe: Option<String>,
+    },
+    /// Fire when file `path` appears / changes (mtime or existence rising edge).
+    FileWatch {
+        path: String,
+        /// `change` = mtime/size change · `exists` = path becomes present
+        #[serde(default = "default_file_watch_mode")]
+        mode: String,
+    },
+    /// Fire when clipboard sequence number changes (any new clipboard content).
+    Clipboard {
+        #[serde(default)]
+        contains: Option<String>,
+    },
+    /// Fire when user idle time reaches `idleMs` (rising edge once per idle episode).
+    Idle {
+        #[serde(default = "default_idle_ms", rename = "idleMs")]
+        idle_ms: u64,
+    },
+    /// Fire when screen pixel at (x,y) matches `color` within `tolerance`.
+    Pixel {
+        x: i32,
+        y: i32,
+        color: String,
+        #[serde(default = "default_pixel_tol")]
+        tolerance: u8,
     },
 }
 
@@ -195,18 +248,52 @@ pub enum ActionNode {
     #[serde(rename = "mouse.click")]
     MouseClick {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(default = "default_button")]
         button: String,
         #[serde(default)]
         x: Option<i32>,
         #[serde(default)]
         y: Option<i32>,
+        #[serde(default = "default_click_count")]
+        count: u32,
     },
     #[serde(rename = "mouse.move")]
-    MouseMove { id: String, x: i32, y: i32 },
+    MouseMove {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        relative: bool,
+    },
     #[serde(rename = "mouse.down")]
     MouseDown {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(default = "default_button")]
         button: String,
         #[serde(default)]
@@ -217,6 +304,15 @@ pub enum ActionNode {
     #[serde(rename = "mouse.up")]
     MouseUp {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(default = "default_button")]
         button: String,
         #[serde(default)]
@@ -227,6 +323,15 @@ pub enum ActionNode {
     #[serde(rename = "mouse.wheel")]
     MouseWheel {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         delta: i32,
         #[serde(default)]
         x: Option<i32>,
@@ -234,10 +339,30 @@ pub enum ActionNode {
         y: Option<i32>,
     },
     #[serde(rename = "delay")]
-    Delay { id: String, ms: u64 },
+    Delay {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        ms: u64,
+    },
     #[serde(rename = "process.run")]
     ProcessRun {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         command: String,
         #[serde(default)]
         args: Vec<String>,
@@ -249,6 +374,15 @@ pub enum ActionNode {
     #[serde(rename = "http.request")]
     HttpRequest {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(default = "default_method")]
         method: String,
         url: String,
@@ -269,6 +403,15 @@ pub enum ActionNode {
     #[serde(rename = "json.path")]
     JsonPath {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(rename = "sourceVar")]
         source_var: String,
         /// Dot-separated path into a JSON value (e.g. `user.name` or `items.0.id`).
@@ -280,6 +423,15 @@ pub enum ActionNode {
     #[serde(rename = "macro.run")]
     MacroRun {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(rename = "macroId")]
         macro_id: String,
     },
@@ -287,12 +439,30 @@ pub enum ActionNode {
     #[serde(rename = "clicker.start")]
     ClickerStart {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         #[serde(rename = "presetId")]
         preset_id: String,
     },
     #[serde(rename = "key.tap")]
     KeyTap {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         key: String,
         #[serde(default)]
         mods: KeyMods,
@@ -300,6 +470,15 @@ pub enum ActionNode {
     #[serde(rename = "key.down")]
     KeyDown {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         key: String,
         #[serde(default)]
         mods: KeyMods,
@@ -307,23 +486,72 @@ pub enum ActionNode {
     #[serde(rename = "key.up")]
     KeyUp {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         key: String,
         #[serde(default)]
         mods: KeyMods,
     },
     #[serde(rename = "clipboard.set")]
-    ClipboardSet { id: String, text: String },
+    ClipboardSet {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        text: String,
+    },
     #[serde(rename = "clipboard.get")]
-    ClipboardGet { id: String, name: String },
+    ClipboardGet {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
     #[serde(rename = "var.set")]
     VarSet {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         name: String,
         value: MacroValue,
     },
     #[serde(rename = "control.if")]
     ControlIf {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         condition: Condition,
         #[serde(deserialize_with = "deserialize_action_list")]
         then: Vec<ActionNode>,
@@ -333,13 +561,1085 @@ pub enum ActionNode {
     #[serde(rename = "control.while")]
     ControlWhile {
         id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
         condition: Condition,
         #[serde(deserialize_with = "deserialize_action_list")]
         body: Vec<ActionNode>,
         #[serde(default = "default_max_while_iters", rename = "maxIterations")]
         max_iterations: u32,
     },
+    /// Bring a window matching `title` (substring) to the foreground.
+    #[serde(rename = "window.focus")]
+    WindowFocus {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+    },
+    /// Show a native toast / balloon notification.
+    #[serde(rename = "app.notify")]
+    AppNotify {
+        id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
+    /// Copy a file (gated by allowProcess).
+    #[serde(rename = "file.copy")]
+    FileCopy {
+        id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        from: String,
+        to: String,
+    },
+    /// Save a named checkpoint (env marker) for resume.
+    #[serde(rename = "checkpoint.save")]
+    CheckpointSave {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
+    /// No-op resume marker (future: jump); stores checkpoint name in env.
+    #[serde(rename = "checkpoint.resume")]
+    CheckpointResume {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
+    /// Wait until a template PNG matches the screen at (x, y) within threshold %.
+    #[serde(rename = "screen.image")]
+    ScreenImage {
+        id: String,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        x: i32,
+        y: i32,
+        #[serde(default = "default_image_threshold")]
+        threshold: u8,
+        #[serde(default, rename = "timeoutMs")]
+        timeout_ms: u64,
+        #[serde(default)]
+        x2: Option<i32>,
+        #[serde(default)]
+        y2: Option<i32>,
+        #[serde(default, rename = "destX")]
+        dest_x: Option<String>,
+        #[serde(default, rename = "destY")]
+        dest_y: Option<String>,
+        #[serde(default, rename = "moveCursor")]
+        move_cursor: bool,
+    },
+    /// Type a multi-character string (Unicode via clipboard paste or key events).
+    #[serde(rename = "text.type")]
+    TextType {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        text: String,
+    },
+    #[serde(rename = "wait.until")]
+    WaitUntil {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        condition: Condition,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+        #[serde(default = "default_wait_poll", rename = "pollMs")]
+        poll_ms: u64,
+        #[serde(default = "default_on_timeout", rename = "onTimeout")]
+        on_timeout: String,
+    },
+    #[serde(rename = "control.break")]
+    ControlBreak {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+    },
+    #[serde(rename = "control.continue")]
+    ControlContinue {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+    },
+    #[serde(rename = "control.label")]
+    ControlLabel {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
+    #[serde(rename = "control.goto")]
+    ControlGoto {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        label: String,
+    },
+    #[serde(rename = "var.math")]
+    VarMath {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+        op: String,
+        value: MacroValue,
+    },
+    #[serde(rename = "dialog.message")]
+    DialogMessage {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        title: String,
+        text: String,
+    },
+    #[serde(rename = "dialog.confirm")]
+    DialogConfirm {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        title: String,
+        text: String,
+        #[serde(default, rename = "destVar")]
+        dest_var: Option<String>,
+    },
+    #[serde(rename = "dialog.prompt")]
+    DialogPrompt {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        title: String,
+        text: String,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+        #[serde(default)]
+        default: String,
+    },
+    #[serde(rename = "window.close")]
+    WindowClose {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+    },
+    #[serde(rename = "window.state")]
+    WindowState {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        state: String,
+    },
+    #[serde(rename = "window.visibility")]
+    WindowVisibility {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        #[serde(default = "default_true")]
+        visible: bool,
+    },
+    #[serde(rename = "window.move")]
+    WindowMove {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        x: i32,
+        y: i32,
+    },
+    #[serde(rename = "window.resize")]
+    WindowResize {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        #[serde(rename = "w")]
+        width: i32,
+        #[serde(rename = "h")]
+        height: i32,
+    },
+    #[serde(rename = "window.get")]
+    WindowGet {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        #[serde(default = "default_out_prefix", rename = "outPrefix")]
+        out_prefix: String,
+    },
+    #[serde(rename = "file.move")]
+    FileMove {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "file.delete")]
+    FileDelete {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+    },
+    #[serde(rename = "file.rename")]
+    FileRename {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "file.read")]
+    FileRead {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+    },
+    #[serde(rename = "file.write")]
+    FileWrite {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        text: String,
+    },
+    #[serde(rename = "file.append")]
+    FileAppend {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        text: String,
+    },
+    #[serde(rename = "folder.create")]
+    FolderCreate {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+    },
+    #[serde(rename = "folder.delete")]
+    FolderDelete {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+    },
+    #[serde(rename = "folder.zip")]
+    FolderZip {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "folder.unzip")]
+    FolderUnzip {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "screen.pixel")]
+    ScreenPixel {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        x: i32,
+        y: i32,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+    },
+    #[serde(rename = "screen.findPixel")]
+    ScreenFindPixel {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        color: String,
+        #[serde(default = "default_pixel_tol")]
+        tolerance: u8,
+        #[serde(default)]
+        x1: Option<i32>,
+        #[serde(default)]
+        y1: Option<i32>,
+        #[serde(default)]
+        x2: Option<i32>,
+        #[serde(default)]
+        y2: Option<i32>,
+        #[serde(default, rename = "destX")]
+        dest_x: Option<String>,
+        #[serde(default, rename = "destY")]
+        dest_y: Option<String>,
+        #[serde(default, rename = "moveCursor")]
+        move_cursor: bool,
+    },
+    #[serde(rename = "screen.capture")]
+    ScreenCapture {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        #[serde(default)]
+        x: Option<i32>,
+        #[serde(default)]
+        y: Option<i32>,
+        #[serde(default)]
+        w: Option<i32>,
+        #[serde(default)]
+        h: Option<i32>,
+    },
+    #[serde(rename = "mouse.drag")]
+    MouseDrag {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default = "default_button")]
+        button: String,
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+    },
+    #[serde(rename = "app.launch")]
+    AppLaunch {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        #[serde(default)]
+        args: Vec<String>,
+    },
+    #[serde(rename = "app.url")]
+    AppUrl {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        url: String,
+    },
+    #[serde(rename = "app.beep")]
+    AppBeep {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+    },
+    #[serde(rename = "system.shutdown")]
+    SystemShutdown {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+    },
+    #[serde(rename = "system.sleep")]
+    SystemSleep {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+    },
+    #[serde(rename = "clipboard.clear")]
+    ClipboardClear {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+    },
+    #[serde(rename = "clipboard.math")]
+    ClipboardMath {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default = "default_one")]
+        delta: f64,
+    },
+    #[serde(rename = "wait.window")]
+    WaitWindow {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        #[serde(default = "default_true")]
+        appear: bool,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+    },
+    #[serde(rename = "wait.process")]
+    WaitProcess {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        exe: String,
+        #[serde(default = "default_true")]
+        appear: bool,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+    },
+    #[serde(rename = "wait.pixel")]
+    WaitPixel {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        x: i32,
+        y: i32,
+        color: String,
+        #[serde(default = "default_pixel_tol")]
+        tolerance: u8,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+    },
+    #[serde(rename = "wait.image")]
+    WaitImage {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        x: i32,
+        y: i32,
+        #[serde(default = "default_image_threshold")]
+        threshold: u8,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+    },
+    #[serde(rename = "wait.user")]
+    WaitUser {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        mods: KeyMods,
+        #[serde(default, rename = "mouseMove")]
+        mouse_move: bool,
+        #[serde(default, rename = "timeoutMs")]
+        timeout_ms: Option<u64>,
+    },
+    #[serde(rename = "text.replace")]
+    TextReplace {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(rename = "sourceVar")]
+        source_var: String,
+        pattern: String,
+        replacement: String,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+    },
+    #[serde(rename = "text.transform")]
+    TextTransform {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(rename = "sourceVar")]
+        source_var: String,
+        op: String,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+        #[serde(default)]
+        arg: String,
+    },
+    #[serde(rename = "text.typeDate")]
+    TextTypeDate {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default = "default_date_fmt")]
+        format: String,
+    },
+    #[serde(rename = "text.typeEnv")]
+    TextTypeEnv {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
+    #[serde(rename = "var.datetime")]
+    VarDatetime {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+        #[serde(default = "default_date_fmt")]
+        format: String,
+    },
+    #[serde(rename = "uia.click")]
+    UiaClick {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(rename = "windowTitle")]
+        window_title: String,
+        #[serde(default, rename = "automationId")]
+        automation_id: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    #[serde(rename = "uia.setValue")]
+    UiaSetValue {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(rename = "windowTitle")]
+        window_title: String,
+        #[serde(default, rename = "automationId")]
+        automation_id: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+        value: String,
+    },
+
+    /// Visual comment / separator in the action list (no-op at runtime).
+    #[serde(rename = "meta.comment")]
+    MetaComment {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        text: String,
+    },
 }
+
+impl ActionNode {
+    pub fn is_enabled(&self) -> bool {
+        let enabled = match self {
+            Self::MouseClick { enabled, .. }
+            | Self::MouseMove { enabled, .. }
+            | Self::MouseDown { enabled, .. }
+            | Self::MouseUp { enabled, .. }
+            | Self::MouseWheel { enabled, .. }
+            | Self::Delay { enabled, .. }
+            | Self::ProcessRun { enabled, .. }
+            | Self::HttpRequest { enabled, .. }
+            | Self::JsonPath { enabled, .. }
+            | Self::MacroRun { enabled, .. }
+            | Self::ClickerStart { enabled, .. }
+            | Self::KeyTap { enabled, .. }
+            | Self::KeyDown { enabled, .. }
+            | Self::KeyUp { enabled, .. }
+            | Self::ClipboardSet { enabled, .. }
+            | Self::ClipboardGet { enabled, .. }
+            | Self::VarSet { enabled, .. }
+            | Self::ControlIf { enabled, .. }
+            | Self::ControlWhile { enabled, .. }
+            | Self::WindowFocus { enabled, .. }
+            | Self::AppNotify { enabled, .. }
+            | Self::FileCopy { enabled, .. }
+            | Self::CheckpointSave { enabled, .. }
+            | Self::CheckpointResume { enabled, .. }
+            | Self::ScreenImage { enabled, .. }
+            | Self::TextType { enabled, .. }
+            | Self::WaitUntil { enabled, .. }
+            | Self::ControlBreak { enabled, .. }
+            | Self::ControlContinue { enabled, .. }
+            | Self::ControlLabel { enabled, .. }
+            | Self::ControlGoto { enabled, .. }
+            | Self::VarMath { enabled, .. }
+            | Self::DialogMessage { enabled, .. }
+            | Self::DialogConfirm { enabled, .. }
+            | Self::DialogPrompt { enabled, .. }
+            | Self::WindowClose { enabled, .. }
+            | Self::WindowState { enabled, .. }
+            | Self::WindowVisibility { enabled, .. }
+            | Self::WindowMove { enabled, .. }
+            | Self::WindowResize { enabled, .. }
+            | Self::WindowGet { enabled, .. }
+            | Self::FileMove { enabled, .. }
+            | Self::FileDelete { enabled, .. }
+            | Self::FileRename { enabled, .. }
+            | Self::FileRead { enabled, .. }
+            | Self::FileWrite { enabled, .. }
+            | Self::FileAppend { enabled, .. }
+            | Self::FolderCreate { enabled, .. }
+            | Self::FolderDelete { enabled, .. }
+            | Self::FolderZip { enabled, .. }
+            | Self::FolderUnzip { enabled, .. }
+            | Self::ScreenPixel { enabled, .. }
+            | Self::ScreenFindPixel { enabled, .. }
+            | Self::ScreenCapture { enabled, .. }
+            | Self::MouseDrag { enabled, .. }
+            | Self::AppLaunch { enabled, .. }
+            | Self::AppUrl { enabled, .. }
+            | Self::AppBeep { enabled, .. }
+            | Self::SystemShutdown { enabled, .. }
+            | Self::SystemSleep { enabled, .. }
+            | Self::ClipboardClear { enabled, .. }
+            | Self::ClipboardMath { enabled, .. }
+            | Self::WaitWindow { enabled, .. }
+            | Self::WaitProcess { enabled, .. }
+            | Self::WaitPixel { enabled, .. }
+            | Self::WaitImage { enabled, .. }
+            | Self::WaitUser { enabled, .. }
+            | Self::TextReplace { enabled, .. }
+            | Self::TextTransform { enabled, .. }
+            | Self::TextTypeDate { enabled, .. }
+            | Self::TextTypeEnv { enabled, .. }
+            | Self::VarDatetime { enabled, .. }
+            | Self::UiaClick { enabled, .. }
+            | Self::UiaSetValue { enabled, .. }
+            | Self::MetaComment { enabled, .. } => enabled,
+        };
+        enabled.unwrap_or(true)
+    }
+
+    /// Per-step repeat (min 1). Comments always run once conceptually (still skipped if disabled).
+    pub fn step_repeat(&self) -> u32 {
+        let repeat = match self {
+            Self::MouseClick { repeat, .. }
+            | Self::MouseMove { repeat, .. }
+            | Self::MouseDown { repeat, .. }
+            | Self::MouseUp { repeat, .. }
+            | Self::MouseWheel { repeat, .. }
+            | Self::Delay { repeat, .. }
+            | Self::ProcessRun { repeat, .. }
+            | Self::HttpRequest { repeat, .. }
+            | Self::JsonPath { repeat, .. }
+            | Self::MacroRun { repeat, .. }
+            | Self::ClickerStart { repeat, .. }
+            | Self::KeyTap { repeat, .. }
+            | Self::KeyDown { repeat, .. }
+            | Self::KeyUp { repeat, .. }
+            | Self::ClipboardSet { repeat, .. }
+            | Self::ClipboardGet { repeat, .. }
+            | Self::VarSet { repeat, .. }
+            | Self::ControlIf { repeat, .. }
+            | Self::ControlWhile { repeat, .. }
+            | Self::WindowFocus { repeat, .. }
+            | Self::AppNotify { repeat, .. }
+            | Self::FileCopy { repeat, .. }
+            | Self::CheckpointSave { repeat, .. }
+            | Self::CheckpointResume { repeat, .. }
+            | Self::ScreenImage { repeat, .. }
+            | Self::TextType { repeat, .. }
+            | Self::WaitUntil { repeat, .. }
+            | Self::ControlBreak { repeat, .. }
+            | Self::ControlContinue { repeat, .. }
+            | Self::ControlLabel { repeat, .. }
+            | Self::ControlGoto { repeat, .. }
+            | Self::VarMath { repeat, .. }
+            | Self::DialogMessage { repeat, .. }
+            | Self::DialogConfirm { repeat, .. }
+            | Self::DialogPrompt { repeat, .. }
+            | Self::WindowClose { repeat, .. }
+            | Self::WindowState { repeat, .. }
+            | Self::WindowVisibility { repeat, .. }
+            | Self::WindowMove { repeat, .. }
+            | Self::WindowResize { repeat, .. }
+            | Self::WindowGet { repeat, .. }
+            | Self::FileMove { repeat, .. }
+            | Self::FileDelete { repeat, .. }
+            | Self::FileRename { repeat, .. }
+            | Self::FileRead { repeat, .. }
+            | Self::FileWrite { repeat, .. }
+            | Self::FileAppend { repeat, .. }
+            | Self::FolderCreate { repeat, .. }
+            | Self::FolderDelete { repeat, .. }
+            | Self::FolderZip { repeat, .. }
+            | Self::FolderUnzip { repeat, .. }
+            | Self::ScreenPixel { repeat, .. }
+            | Self::ScreenFindPixel { repeat, .. }
+            | Self::ScreenCapture { repeat, .. }
+            | Self::MouseDrag { repeat, .. }
+            | Self::AppLaunch { repeat, .. }
+            | Self::AppUrl { repeat, .. }
+            | Self::AppBeep { repeat, .. }
+            | Self::SystemShutdown { repeat, .. }
+            | Self::SystemSleep { repeat, .. }
+            | Self::ClipboardClear { repeat, .. }
+            | Self::ClipboardMath { repeat, .. }
+            | Self::WaitWindow { repeat, .. }
+            | Self::WaitProcess { repeat, .. }
+            | Self::WaitPixel { repeat, .. }
+            | Self::WaitImage { repeat, .. }
+            | Self::WaitUser { repeat, .. }
+            | Self::TextReplace { repeat, .. }
+            | Self::TextTransform { repeat, .. }
+            | Self::TextTypeDate { repeat, .. }
+            | Self::TextTypeEnv { repeat, .. }
+            | Self::VarDatetime { repeat, .. }
+            | Self::UiaClick { repeat, .. }
+            | Self::UiaSetValue { repeat, .. }
+            | Self::MetaComment { repeat, .. } => repeat,
+        };
+        (*repeat).unwrap_or(1).clamp(1, 9999)
+    }
+}
+
+fn default_image_threshold() -> u8 {
+    85
+}
+
+fn default_wait_timeout() -> u64 { 30_000 }
+fn default_wait_poll() -> u64 { 100 }
+fn default_on_timeout() -> String { "fail".into() }
+fn default_true() -> bool { true }
+fn default_out_prefix() -> String { "win_".into() }
+fn default_pixel_tol() -> u8 { 16 }
+fn default_file_watch_mode() -> String { "change".into() }
+fn default_idle_ms() -> u64 { 60_000 }
+fn default_one() -> f64 { 1.0 }
+fn default_date_fmt() -> String { "%Y-%m-%d".into() }
+fn default_click_count() -> u32 { 1 }
+
 
 /// Drop removed `script.run` and unknown action types so old macros still load.
 fn deserialize_action_list<'de, D>(deserializer: D) -> Result<Vec<ActionNode>, D::Error>
@@ -392,6 +1692,9 @@ impl MacroDocument {
             local_process_filter: ProcessFilter::default(),
             allow_network: false,
             allow_process: false,
+            delay_scale: 1.0,
+            on_error: MacroOnError::Stop,
+            tags: Vec::new(),
             actions: Vec::new(),
         }
     }
@@ -424,7 +1727,21 @@ fn actions_need_network(actions: &[ActionNode]) -> bool {
 fn actions_need_process(actions: &[ActionNode]) -> bool {
     for a in actions {
         match a {
-            ActionNode::ProcessRun { .. } => return true,
+            ActionNode::ProcessRun { .. }
+            | ActionNode::FileCopy { .. }
+            | ActionNode::FileMove { .. }
+            | ActionNode::FileDelete { .. }
+            | ActionNode::FileRename { .. }
+            | ActionNode::FileRead { .. }
+            | ActionNode::FileWrite { .. }
+            | ActionNode::FileAppend { .. }
+            | ActionNode::FolderCreate { .. }
+            | ActionNode::FolderDelete { .. }
+            | ActionNode::FolderZip { .. }
+            | ActionNode::FolderUnzip { .. }
+            | ActionNode::AppLaunch { .. }
+            | ActionNode::SystemShutdown { .. }
+            | ActionNode::SystemSleep { .. } => return true,
             ActionNode::ControlIf {
                 then,
                 else_branch,

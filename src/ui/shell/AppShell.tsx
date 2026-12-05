@@ -22,8 +22,9 @@ type Props = {
   rootClassName?: string;
   density?: "comfortable" | "compact";
   fontScale?: number;
-  accent?: "lavender" | "default" | "blue" | "teal";
+  accent?: "copper" | "lavender" | "default" | "blue" | "teal";
   reduceMotion?: boolean;
+  highContrast?: boolean;
   libraryWidth?: number;
   onLibraryWidthChange?: (width: number) => void;
 };
@@ -42,8 +43,9 @@ export function AppShell({
   rootClassName,
   density = "comfortable",
   fontScale = 1,
-  accent = "lavender",
+  accent = "copper",
   reduceMotion = false,
+  highContrast = false,
   libraryWidth,
   onLibraryWidthChange,
 }: Props) {
@@ -131,6 +133,7 @@ export function AppShell({
       data-density={density}
       data-accent={accent}
       data-reduce-motion={reduceMotion ? "true" : undefined}
+      data-high-contrast={highContrast ? "true" : undefined}
       data-has-library={hasLibrary ? "true" : undefined}
       style={
         {
@@ -141,6 +144,9 @@ export function AppShell({
         } as CSSProperties
       }
     >
+      <a className="caster-skip-link" href="#caster-main">
+        Skip to content
+      </a>
       <div className="caster-chrome-top">{titleBar}</div>
       {hasLibrary ? (
         <>
@@ -176,7 +182,7 @@ export function AppShell({
         </>
       ) : null}
       <div className="caster-content">
-        <div className="caster-main">
+        <div className="caster-main" id="caster-main" role="main">
           <div className="caster-stage">{children}</div>
           <div className="caster-dock">
             {execBar ? (

@@ -21,6 +21,8 @@ export {
   type DropdownItem,
 } from "./DropdownMenu";
 export { EmptyState } from "./EmptyState";
+export { EditorTabs, EditorTabPanel, type EditorTabItem } from "./EditorTabs";
+export { EditorPane } from "./EditorPane";
 export { EditorToolbar } from "./EditorToolbar";
 export { LibraryLockButton } from "./LibraryLockButton";
 export { usePointerReorder, type PointerReorderHandlers } from "./usePointerReorder";
@@ -39,7 +41,12 @@ export {
 } from "./TitleBarContext";
 export { DataTable, type Column } from "./DataTable";
 export { StatusPill, type StatusKind } from "./StatusPill";
-export { InspectorPanel, InspectorSection } from "./InspectorPanel";
+export {
+  InspectorChromeProvider,
+  InspectorPanel,
+  InspectorSection,
+} from "./InspectorPanel";
+export type { InspectorChrome } from "./InspectorPanel";
 export { SummaryBar } from "./SummaryBar";
 export { DisplayPopover } from "./DisplayPopover";
 export {
@@ -50,3 +57,8 @@ export {
 } from "./ActionPickerMenu";
 export { Select, type SelectOption } from "./Select";
 export { ToastProvider, useToast, type ToastKind } from "./Toast";
+export {
+  ShortcutsCheatSheet,
+  useShortcutsCheatHotkey,
+  EDITOR_SHORTCUT_ROWS,
+} from "./ShortcutsCheatSheet";

@@ -9,9 +9,9 @@ use crate::clicker::{ClickMode, ClickPoint, ClickerConfig, ClickerSession};
 use crate::clicker_capture::{ClickPointCapture, PixelColorCapture, PixelSample};
 use crate::event_bus::{EngineEvent, EventBus, LogLevel, ZoneFeedbackKind};
 use crate::hotkeys::{
-    default_bindings, update_live_bindings, update_live_clicker_triggers,
-    update_live_macro_triggers, HotkeyBindings, HotkeyCallbacks,
-    HotkeyHook, TriggerBinding,
+    default_bindings, update_live_bindings, update_live_clicker_mouse_triggers,
+    update_live_clicker_triggers, update_live_macro_mouse_triggers, update_live_macro_triggers,
+    HotkeyBindings, HotkeyCallbacks, HotkeyHook, MouseTriggerBinding, TriggerBinding,
 };
 use crate::input::{default_injector, foreground_window_title, local_clock, MouseInjector};
 use crate::macro_vm::MacroVm;
@@ -73,6 +73,30 @@ enum ContextTrigger {
         match_mode: ExeMatchMode,
         exe: Option<String>,
     },
+    FileWatch {
+        target: ContextTarget,
+        name: String,
+        path: String,
+        mode: String,
+    },
+    Clipboard {
+        target: ContextTarget,
+        name: String,
+        contains: Option<String>,
+    },
+    Idle {
+        target: ContextTarget,
+        name: String,
+        idle_ms: u64,
+    },
+    Pixel {
+        target: ContextTarget,
+        name: String,
+        x: i32,
+        y: i32,
+        color: String,
+        tolerance: u8,
+    },
 }
 
 /// Thread-safe handle to engine run state + cancellation + workers.
@@ -99,6 +123,8 @@ pub struct AppState {
     record_thread: Arc<Mutex<Option<JoinHandle<Vec<ActionNode>>>>>,
     /// When true, `stop_record` replaces `doc.actions` instead of appending.
     record_replace: Arc<AtomicBool>,
+    /// Last start_record options (used for postprocess on stop).
+    record_options: Arc<Mutex<RecordOptions>>,
     /// Config dir for macro library (set from Tauri setup).
     macros_config_dir: Arc<Mutex<Option<std::path::PathBuf>>>,
     /// Last loaded / saved clicker preset name (for Accueil récents).
@@ -109,6 +135,10 @@ pub struct AppState {
     macro_triggers: Arc<Mutex<std::collections::HashMap<TriggerBinding, String>>>,
     /// Live chord → clicker preset name for per-preset triggers.
     clicker_triggers: Arc<Mutex<std::collections::HashMap<TriggerBinding, String>>>,
+    /// Live mouse button → macro name.
+    macro_mouse_triggers: Arc<Mutex<std::collections::HashMap<MouseTriggerBinding, String>>>,
+    /// Live mouse button → clicker preset name.
+    clicker_mouse_triggers: Arc<Mutex<std::collections::HashMap<MouseTriggerBinding, String>>>,
     /// Schedule / FG / window-title triggers (macros, clickers).
     context_triggers: Arc<Mutex<Vec<ContextTrigger>>>,
     /// Optional UI teardown (e.g. hide fullscreen picker) on stop/emergency.
@@ -162,11 +192,14 @@ impl AppState {
             record_stop: Arc::new(Mutex::new(None)),
             record_thread: Arc::new(Mutex::new(None)),
             record_replace: Arc::new(AtomicBool::new(false)),
+            record_options: Arc::new(Mutex::new(RecordOptions::default())),
             macros_config_dir: Arc::new(Mutex::new(None)),
             active_clicker_preset: Arc::new(Mutex::new(None)),
             pending_clicker_after_macro: Arc::new(Mutex::new(None)),
             macro_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
             clicker_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            macro_mouse_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            clicker_mouse_triggers: Arc::new(Mutex::new(std::collections::HashMap::new())),
             context_triggers: Arc::new(Mutex::new(Vec::new())),
             ui_release: Arc::new(Mutex::new(None)),
             start_zone_config: Arc::new(Mutex::new(None)),
@@ -1183,8 +1216,10 @@ impl AppState {
         use crate::macro_library::{list_macros, load_macro};
         let Some(dir) = self.macros_config_dir() else {
             *self.macro_triggers.lock().expect("triggers") = Default::default();
+            *self.macro_mouse_triggers.lock().expect("mouse triggers") = Default::default();
             retain_context_except(self, ContextTarget::Macro);
             crate::hotkeys::update_live_macro_triggers(Default::default());
+            crate::hotkeys::update_live_macro_mouse_triggers(Default::default());
             return Ok(());
         };
         let bindings = self.hotkey_bindings();
@@ -1197,6 +1232,7 @@ impl AppState {
         let names = list_macros(&dir).map_err(|e| e.to_string())?;
         let index = crate::library_index::load_index(&dir).ok();
         let mut map = std::collections::HashMap::new();
+        let mut mouse_map = std::collections::HashMap::new();
         let mut context = Vec::new();
         for name in names {
             if let Some(idx) = index.as_ref() {
@@ -1234,6 +1270,25 @@ impl AppState {
                                 ),
                             });
                         }
+                    }
+                }
+                Trigger::Mouse { button, mods } => {
+                    if let Some(binding) = MouseTriggerBinding::from_button(button, *mods) {
+                        if let Some(prev) = mouse_map.insert(binding, name.clone()) {
+                            self.bus.publish(EngineEvent::Log {
+                                level: LogLevel::Warn,
+                                message: format!(
+                                    "mouse trigger for « {name} » overrides « {prev} »"
+                                ),
+                            });
+                        }
+                    } else {
+                        self.bus.publish(EngineEvent::Log {
+                            level: LogLevel::Warn,
+                            message: format!(
+                                "mouse trigger for « {name} » ignored (invalid button)"
+                            ),
+                        });
                     }
                 }
                 Trigger::Schedule {
@@ -1301,6 +1356,16 @@ impl AppState {
                         });
                     }
                 }
+                Trigger::FileWatch { .. }
+                | Trigger::Clipboard { .. }
+                | Trigger::Idle { .. }
+                | Trigger::Pixel { .. } => {
+                    if let Some(ct) =
+                        context_from_trigger(ContextTarget::Macro, &name, &doc.trigger)
+                    {
+                        context.push(ct);
+                    }
+                }
                 Trigger::Manual => {}
             }
         }
@@ -1313,7 +1378,9 @@ impl AppState {
         merged.retain(|e| context_target(e) != ContextTarget::Macro);
         merged.extend(context);
         update_live_macro_triggers(map.clone());
+        update_live_macro_mouse_triggers(mouse_map.clone());
         *self.macro_triggers.lock().expect("triggers") = map;
+        *self.macro_mouse_triggers.lock().expect("mouse triggers") = mouse_map;
         *self.context_triggers.lock().expect("context triggers") = merged;
         Ok(())
     }
@@ -1323,6 +1390,8 @@ impl AppState {
         use std::collections::HashMap;
         let mut last_schedule_fire: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
         let mut last_edge: HashMap<String, bool> = HashMap::new();
+        let mut last_file_sig: HashMap<String, Option<(u64, u64)>> = HashMap::new();
+        let mut last_clip_seq: Option<u32> = None;
         loop {
             std::thread::sleep(Duration::from_millis(400));
             let entries = self
@@ -1340,6 +1409,12 @@ impl AppState {
                 .map(normalize_exe_name)
                 .unwrap_or_default();
             let title = foreground_window_title().unwrap_or_default();
+            let clip_seq = clipboard_sequence();
+
+            if !fg.is_empty() {
+                let dir = crate::macro_library::config_dir_default();
+                let _ = crate::library_index::apply_linked_exe_profiles(&dir, &fg);
+            }
 
             for entry in entries {
                 match entry {
@@ -1423,6 +1498,87 @@ impl AppState {
                             self.fire_context_target(target, name);
                         }
                     }
+                    ContextTrigger::FileWatch {
+                        target,
+                        name,
+                        path,
+                        mode,
+                    } => {
+                        let key = format!("file:{:?}:{name}", target);
+                        let sig = file_watch_sig(&path);
+                        let prev = last_file_sig.get(&key).cloned().unwrap_or(None);
+                        let mode = mode.to_ascii_lowercase();
+                        let fire = if mode == "exists" {
+                            let now = sig.is_some();
+                            let was = prev.is_some();
+                            now && !was
+                        } else {
+                            match (&prev, &sig) {
+                                (Some(a), Some(b)) => a != b,
+                                (None, Some(_)) => true,
+                                _ => false,
+                            }
+                        };
+                        last_file_sig.insert(key, sig);
+                        if fire {
+                            self.fire_context_target(target, name);
+                        }
+                    }
+                    ContextTrigger::Clipboard {
+                        target,
+                        name,
+                        contains,
+                    } => {
+                        let Some(seq) = clip_seq else { continue };
+                        let changed = last_clip_seq.map(|p| p != seq).unwrap_or(false);
+                        last_clip_seq = Some(seq);
+                        if !changed {
+                            continue;
+                        }
+                        let ok = if let Some(needle) = contains
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            clipboard_text(&self.injector)
+                                .map(|t| t.to_ascii_lowercase().contains(&needle.to_ascii_lowercase()))
+                                .unwrap_or(false)
+                        } else {
+                            true
+                        };
+                        if ok {
+                            self.fire_context_target(target, name);
+                        }
+                    }
+                    ContextTrigger::Idle {
+                        target,
+                        name,
+                        idle_ms,
+                    } => {
+                        let matched = user_idle_ms() >= idle_ms;
+                        let key = format!("idle:{:?}:{name}", target);
+                        let was = last_edge.get(&key).copied().unwrap_or(false);
+                        last_edge.insert(key, matched);
+                        if matched && !was {
+                            self.fire_context_target(target, name);
+                        }
+                    }
+                    ContextTrigger::Pixel {
+                        target,
+                        name,
+                        x,
+                        y,
+                        color,
+                        tolerance,
+                    } => {
+                        let matched = pixel_matches(&self.injector, x, y, &color, tolerance);
+                        let key = format!("pixel:{:?}:{name}", target);
+                        let was = last_edge.get(&key).copied().unwrap_or(false);
+                        last_edge.insert(key, matched);
+                        if matched && !was {
+                            self.fire_context_target(target, name);
+                        }
+                    }
                 }
             }
         }
@@ -1439,8 +1595,13 @@ impl AppState {
         use crate::clicker_presets::{list_presets, load_preset};
         let Some(dir) = self.macros_config_dir() else {
             *self.clicker_triggers.lock().expect("clicker triggers") = Default::default();
+            *self
+                .clicker_mouse_triggers
+                .lock()
+                .expect("clicker mouse triggers") = Default::default();
             retain_context_except(self, ContextTarget::Clicker);
             update_live_clicker_triggers(Default::default());
+            update_live_clicker_mouse_triggers(Default::default());
             return Ok(());
         };
         let bindings = self.hotkey_bindings();
@@ -1451,9 +1612,15 @@ impl AppState {
             bindings.emergency_vk,
         ];
         let macro_map = self.macro_triggers.lock().expect("triggers").clone();
+        let macro_mouse = self
+            .macro_mouse_triggers
+            .lock()
+            .expect("mouse triggers")
+            .clone();
         let names = list_presets(&dir).map_err(|e| e.to_string())?;
         let index = crate::library_index::load_index(&dir).ok();
         let mut map = std::collections::HashMap::new();
+        let mut mouse_map = std::collections::HashMap::new();
         let mut context = Vec::new();
         for name in names {
             if let Some(idx) = index.as_ref() {
@@ -1505,6 +1672,34 @@ impl AppState {
                         }
                     }
                 }
+                Trigger::Mouse { button, mods } => {
+                    if let Some(binding) = MouseTriggerBinding::from_button(button, *mods) {
+                        if macro_mouse.contains_key(&binding) {
+                            self.bus.publish(EngineEvent::Log {
+                                level: LogLevel::Warn,
+                                message: format!(
+                                    "clicker mouse trigger for « {name} » ignored (conflicts with macro)"
+                                ),
+                            });
+                            continue;
+                        }
+                        if let Some(prev) = mouse_map.insert(binding, name.clone()) {
+                            self.bus.publish(EngineEvent::Log {
+                                level: LogLevel::Warn,
+                                message: format!(
+                                    "clicker mouse trigger for « {name} » overrides « {prev} »"
+                                ),
+                            });
+                        }
+                    } else {
+                        self.bus.publish(EngineEvent::Log {
+                            level: LogLevel::Warn,
+                            message: format!(
+                                "clicker mouse trigger for « {name} » ignored (invalid button)"
+                            ),
+                        });
+                    }
+                }
                 other => {
                     if let Some(ct) =
                         context_from_trigger(ContextTarget::Clicker, &name, other)
@@ -1523,7 +1718,12 @@ impl AppState {
         merged.extend(context);
         *self.context_triggers.lock().expect("context triggers") = merged;
         update_live_clicker_triggers(map.clone());
+        update_live_clicker_mouse_triggers(mouse_map.clone());
         *self.clicker_triggers.lock().expect("clicker triggers") = map;
+        *self
+            .clicker_mouse_triggers
+            .lock()
+            .expect("clicker mouse triggers") = mouse_map;
         Ok(())
     }
 
@@ -1540,6 +1740,7 @@ impl AppState {
         }
         self.join_worker();
         self.record_replace.store(replace, Ordering::SeqCst);
+        *self.record_options.lock().expect("record options") = options;
         let bindings = self.hotkey_bindings();
         let skip_vks: Vec<u16> = self
             .macro_triggers
@@ -1572,7 +1773,12 @@ impl AppState {
         let recorded = handle
             .join()
             .map_err(|_| "record thread panicked".to_string())?;
-        let recorded = postprocess_actions(recorded, &RecordPostProcess::default());
+        let post = self
+            .record_options
+            .lock()
+            .map(|o| o.to_postprocess())
+            .unwrap_or_default();
+        let recorded = postprocess_actions(recorded, &post);
         let replace = self.record_replace.swap(false, Ordering::SeqCst);
         let mut guard = self.loaded_macro.lock().expect("macro lock");
         let mut doc = guard
@@ -2082,7 +2288,11 @@ fn context_target(entry: &ContextTrigger) -> ContextTarget {
     match entry {
         ContextTrigger::Schedule { target, .. }
         | ContextTrigger::ForegroundProcess { target, .. }
-        | ContextTrigger::WindowTitle { target, .. } => *target,
+        | ContextTrigger::WindowTitle { target, .. }
+        | ContextTrigger::FileWatch { target, .. }
+        | ContextTrigger::Clipboard { target, .. }
+        | ContextTrigger::Idle { target, .. }
+        | ContextTrigger::Pixel { target, .. } => *target,
     }
 }
 
@@ -2142,7 +2352,48 @@ fn context_from_trigger(
                 exe: exe.clone(),
             })
         }
-        Trigger::Hotkey { .. } | Trigger::Manual => None,
+        Trigger::FileWatch { path, mode } => {
+            let path = path.trim().to_string();
+            if path.is_empty() {
+                return None;
+            }
+            Some(ContextTrigger::FileWatch {
+                target,
+                name: name.to_string(),
+                path,
+                mode: mode.clone(),
+            })
+        }
+        Trigger::Clipboard { contains } => Some(ContextTrigger::Clipboard {
+            target,
+            name: name.to_string(),
+            contains: contains.clone(),
+        }),
+        Trigger::Idle { idle_ms } => Some(ContextTrigger::Idle {
+            target,
+            name: name.to_string(),
+            idle_ms: (*idle_ms).max(500),
+        }),
+        Trigger::Pixel {
+            x,
+            y,
+            color,
+            tolerance,
+        } => {
+            let color = color.trim().to_string();
+            if color.is_empty() {
+                return None;
+            }
+            Some(ContextTrigger::Pixel {
+                target,
+                name: name.to_string(),
+                x: *x,
+                y: *y,
+                color,
+                tolerance: *tolerance,
+            })
+        }
+        Trigger::Hotkey { .. } | Trigger::Mouse { .. } | Trigger::Manual => None,
     }
 }
 
@@ -2154,6 +2405,84 @@ fn schedule_weekday_bit(clock_weekday: u32) -> u8 {
         clock_weekday.saturating_sub(1).min(6)
     };
     1u8 << plan_idx
+}
+
+fn file_watch_sig(path: &str) -> Option<(u64, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some((modified, meta.len()))
+}
+
+fn clipboard_sequence() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+        unsafe { Some(GetClipboardSequenceNumber()) }
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+fn clipboard_text(injector: &std::sync::Arc<dyn crate::input::MouseInjector>) -> Option<String> {
+    injector.clipboard_get().ok()
+}
+
+fn user_idle_ms() -> u64 {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::GetTickCount;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+        unsafe {
+            let mut info = LASTINPUTINFO {
+                cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+                dwTime: 0,
+            };
+            if GetLastInputInfo(&mut info).as_bool() {
+                let now = GetTickCount();
+                return u64::from(now.wrapping_sub(info.dwTime));
+            }
+        }
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+fn pixel_matches(
+    injector: &std::sync::Arc<dyn crate::input::MouseInjector>,
+    x: i32,
+    y: i32,
+    color: &str,
+    tolerance: u8,
+) -> bool {
+    let Ok((tr, tg, tb)) = parse_hex_rgb(color) else {
+        return false;
+    };
+    let Ok((r, g, b)) = injector.read_pixel(x, y) else {
+        return false;
+    };
+    let tol = tolerance as i32;
+    (r as i32 - tr).abs() <= tol && (g as i32 - tg).abs() <= tol && (b as i32 - tb).abs() <= tol
+}
+
+fn parse_hex_rgb(color: &str) -> Result<(i32, i32, i32), ()> {
+    let s = color.trim().trim_start_matches('#');
+    if s.len() != 6 {
+        return Err(());
+    }
+    let r = i32::from_str_radix(&s[0..2], 16).map_err(|_| ())?;
+    let g = i32::from_str_radix(&s[2..4], 16).map_err(|_| ())?;
+    let b = i32::from_str_radix(&s[4..6], 16).map_err(|_| ())?;
+    Ok((r, g, b))
 }
 
 /// Parse trigger key stored as decimal (`"120"`) or hex (`"0x78"`).
@@ -2385,17 +2714,18 @@ mod tests {
             local_process_filter: ProcessFilter::default(),
             allow_network: false,
             allow_process: false,
+            delay_scale: 1.0,
+            on_error: Default::default(),
+            tags: Vec::new(),
             actions: vec![
                 ActionNode::Delay {
                     id: "d0".into(),
-                    ms: 500,
-                },
+                    ms: 500, enabled: None, repeat: None, note: None, breakpoint: None},
                 ActionNode::MouseClick {
                     id: "a1".into(),
                     button: "left".into(),
                     x: None,
-                    y: None,
-                },
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
             ],
         });
         app.start_macro().unwrap();
@@ -2424,27 +2754,26 @@ mod tests {
             local_process_filter: ProcessFilter::default(),
             allow_network: false,
             allow_process: false,
+            delay_scale: 1.0,
+            on_error: Default::default(),
+            tags: Vec::new(),
             actions: vec![
                 ActionNode::Delay {
                     id: "d0".into(),
-                    ms: 30,
-                },
+                    ms: 30, enabled: None, repeat: None, note: None, breakpoint: None},
                 ActionNode::MouseClick {
                     id: "a1".into(),
                     button: "left".into(),
                     x: None,
-                    y: None,
-                },
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
                 ActionNode::Delay {
                     id: "d1".into(),
-                    ms: 200,
-                },
+                    ms: 200, enabled: None, repeat: None, note: None, breakpoint: None},
                 ActionNode::MouseClick {
                     id: "a2".into(),
                     button: "left".into(),
                     x: None,
-                    y: None,
-                },
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
             ],
         });
         app.start_macro().unwrap();
@@ -2475,10 +2804,12 @@ mod tests {
             local_process_filter: ProcessFilter::default(),
             allow_network: false,
             allow_process: false,
+            delay_scale: 1.0,
+            on_error: Default::default(),
+            tags: Vec::new(),
             actions: vec![ActionNode::Delay {
                 id: "d0".into(),
-                ms: 500,
-            }],
+                ms: 500, enabled: None, repeat: None, note: None, breakpoint: None}],
         });
         app.start_macro().unwrap();
         let err = app.start_record(false, RecordOptions::default()).unwrap_err();

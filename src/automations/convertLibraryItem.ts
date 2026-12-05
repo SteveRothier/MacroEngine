@@ -281,12 +281,21 @@ export async function runLibraryConvert(opts: {
   const { fromKind, id, toKind, name, t } = opts;
   const mode = preferredMode(fromKind, toKind);
 
+  const preflight =
+    fromKind === "clicker"
+      ? t("automations.convert.preflightClicker")
+      : t("automations.convert.preflightMacro");
   const openAfter = await askConvertOpenChoice(t, {
     title: t("automations.convert.confirmTitle"),
-    message: t("automations.convert.confirmMessage", {
-      name,
-      to: t(`automations.convert.kind.${toKind}`),
-    }),
+    message: [
+      t("automations.convert.confirmMessage", {
+        name,
+        to: t(`automations.convert.kind.${toKind}`),
+      }),
+      "",
+      t("automations.guide.convert"),
+      preflight,
+    ].join("\n"),
   });
   if (openAfter == null) return null;
 

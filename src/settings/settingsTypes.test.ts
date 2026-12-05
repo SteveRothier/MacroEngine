@@ -55,5 +55,7 @@ describe("settingsTypes defaults", () => {
     expect(mergeAppearancePrefs(undefined).accent).toBe(
       DEFAULT_APPEARANCE_PREFS.accent,
     );
+    expect(mergeAppearancePrefs({ accent: "lavender" }).accent).toBe("copper");
+    expect(mergeAppearancePrefs({ accent: "default" }).accent).toBe("copper");
   });
 });

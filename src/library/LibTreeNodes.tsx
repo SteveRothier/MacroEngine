@@ -316,6 +316,11 @@ export function LibItem({
       ) : (
         <span className="caster-lib-nav-label">{row.name}</span>
       )}
+      {!editing && row.triggerLabel ? (
+        <span className="caster-lib-item-activation" title={row.triggerLabel}>
+          {row.triggerLabel}
+        </span>
+      ) : null}
       {running && !editing && runningLabel ? (
         <span className="caster-lib-item-running">{runningLabel}</span>
       ) : null}

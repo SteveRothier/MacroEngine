@@ -1,5 +1,6 @@
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import { useT } from "../i18n";
+import { InlineActionForm, InlineField } from "./InlineActionForm";
 import type { MacroAction } from "./types";
 
 type ControlFlowAction =
@@ -23,28 +24,22 @@ export function ControlFlowAdvancedProps({
   if (action.type !== "control.while") return null;
 
   return (
-    <div className="caster-control-flow-advanced">
-      <section className="caster-control-flow-options">
-        <strong className="caster-control-flow-options-title">
-          {t("macros.params.branchOptions")}
-        </strong>
-        <label className="caster-field">
-          <span>{t("macros.params.maxIterations")}</span>
-          <WheelNumberInput
-            disabled={disabled}
-            min={1}
-            value={action.maxIterations ?? 10000}
-            onValueChange={(n) =>
-              onChange({
-                ...action,
-                maxIterations: Number.isFinite(n)
-                  ? Math.max(1, Math.floor(n))
-                  : 10000,
-              })
-            }
-          />
-        </label>
-      </section>
-    </div>
+    <InlineActionForm>
+      <InlineField label={t("macros.params.maxIterations")} full>
+        <WheelNumberInput
+          disabled={disabled}
+          min={1}
+          value={action.maxIterations ?? 10000}
+          onValueChange={(n) =>
+            onChange({
+              ...action,
+              maxIterations: Number.isFinite(n)
+                ? Math.max(1, Math.floor(n))
+                : 10000,
+            })
+          }
+        />
+      </InlineField>
+    </InlineActionForm>
   );
 }

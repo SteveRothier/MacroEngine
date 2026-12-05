@@ -9,7 +9,7 @@ import {
   Shield,
 } from "lucide-react";
 import { Segmented, Switch } from "../ui";
-import { InspectorSection } from "../ui/shell";
+import { InspectorSection, Select } from "../ui/shell";
 import { useT } from "../i18n";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import {
@@ -22,11 +22,14 @@ import {
   eventToVk,
   hotkeyTriggerMatches,
   triggerHotkeyLabel,
+  type FileWatchMode,
   type HotkeyBindings,
   type KeyMods,
   type MacroDocument,
   type MacroTrigger,
 } from "./types";
+import { PointFields } from "./PointFields";
+import { WeekdayChips } from "./WeekdayChips";
 
 type LibRow = {
   name: string;
@@ -58,6 +61,8 @@ function triggerConflictsWithReserved(
   return false;
 }
 
+export type MacroSettingsSection = "activation" | "scope" | "properties" | "all";
+
 export type MacroSettingsPanelProps = {
   doc: MacroDocument;
   macroId: string;
@@ -73,6 +78,8 @@ export type MacroSettingsPanelProps = {
   onGlobalProcessFilterChange?: (filter: ProcessFilter) => void;
   processFilterPresets?: ProcessFilterPreset[];
   onProcessFilterPresetsChange?: (presets: ProcessFilterPreset[]) => void;
+  /** Which blocks to render — used by editor tabs to avoid duplicating the full panel. */
+  section?: MacroSettingsSection;
 };
 
 export function MacroSettingsPanel({
@@ -90,7 +97,11 @@ export function MacroSettingsPanel({
   onGlobalProcessFilterChange,
   processFilterPresets,
   onProcessFilterPresetsChange,
+  section = "all",
 }: MacroSettingsPanelProps) {
+  const showActivation = section === "all" || section === "activation";
+  const showScope = section === "all" || section === "scope";
+  const showProperties = section === "all" || section === "properties";
   const t = useT();
   const [capturing, setCapturing] = useState(false);
   const docRef = useRef(doc);
@@ -105,12 +116,10 @@ export function MacroSettingsPanel({
     if (doc.repeatCount > 0) lastRepeatRef.current = doc.repeatCount;
   }, [doc.repeatCount]);
 
+  const trigger = doc.trigger ?? { type: "manual" as const };
+  const triggerKind = trigger.type;
   const triggerLabel =
-    doc.trigger &&
-    typeof doc.trigger === "object" &&
-    doc.trigger.type === "hotkey"
-      ? triggerHotkeyLabel(doc.trigger)
-      : null;
+    triggerKind === "hotkey" ? triggerHotkeyLabel(trigger) : null;
 
   useEffect(() => {
     if (!capturing || locked) return;
@@ -177,11 +186,62 @@ export function MacroSettingsPanel({
       window.removeEventListener("pointerdown", onPointerDown, true);
   }, [capturing]);
 
+  const description = (doc.description ?? "").trim();
+  const descriptionSummary = description
+    ? description.length > 28
+      ? `${description.slice(0, 28)}…`
+      : description
+    : null;
+  const triggerSummary =
+    triggerKind === "hotkey"
+      ? (triggerLabel ?? t("macros.toolbar.metaHotkeyNone"))
+      : triggerKind === "mouse"
+        ? t(
+            trigger.button === "right"
+              ? "macros.settings.triggerMouseRight"
+              : trigger.button === "middle"
+                ? "macros.settings.triggerMouseMiddle"
+                : "macros.settings.triggerMouseLeft",
+          )
+        : triggerKind === "schedule"
+          ? t("automations.trigger.schedule", {
+              hh: String(trigger.hour).padStart(2, "0"),
+              mm: String(trigger.minute).padStart(2, "0"),
+            })
+          : triggerKind === "foreground_process"
+            ? trigger.exe || t("macros.settings.triggerForeground")
+            : triggerKind === "window_title"
+              ? trigger.pattern || t("macros.settings.triggerWindowTitle")
+              : triggerKind === "file_watch"
+                ? trigger.path || t("macros.settings.triggerFileWatch")
+                : triggerKind === "clipboard"
+                  ? trigger.contains?.trim() ||
+                    t("macros.settings.triggerClipboard")
+                  : triggerKind === "idle"
+                    ? `${trigger.idleMs ?? 60000} ms`
+                    : triggerKind === "pixel"
+                      ? `${trigger.x},${trigger.y} ${trigger.color}`
+                      : t("macros.settings.triggerManual");
+  const executionSummary = continuous
+    ? t("macros.settings.repeatInfinite")
+    : `× ${doc.repeatCount}`;
+  const processSummary =
+    processFilterMode === "off"
+      ? t("common.process.modeOffShort")
+      : processFilterMode === "inherit"
+        ? t("common.process.modeInheritShort")
+        : t("common.process.modeLocalShort");
+  const permsOn =
+    (doc.allowNetwork ? 1 : 0) + (doc.allowProcess ? 1 : 0);
+  const permsSummary = permsOn === 0 ? null : String(permsOn);
+
   return (
     <div className="caster-macro-settings">
       <InspectorSection
         title={t("macros.settings.description")}
         icon={<AlignLeft size={15} />}
+        summary={descriptionSummary}
+        defaultOpen={Boolean(description)}
       >
         <textarea
           className="caster-macro-settings-description"
@@ -200,45 +260,482 @@ export function MacroSettingsPanel({
       <InspectorSection
         title={t("macros.settings.trigger")}
         icon={<Keyboard size={15} />}
+        summary={triggerSummary}
+        defaultOpen
       >
-        <button
-          ref={hotkeyBtnRef}
-          type="button"
-          className={[
-            "caster-macro-settings-hotkey",
-            capturing ? "is-capturing" : "",
-            !triggerLabel && !capturing ? "is-empty" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          disabled={locked}
-          aria-label={
-            capturing
-              ? t("macros.params.hotkeyCapturing")
-              : triggerLabel
-                ? t("macros.params.hotkeyValue", { label: triggerLabel })
-                : t("macros.params.hotkeySet")
-          }
-          onClick={() => setCapturing((v) => !v)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            if (locked) return;
-            setCapturing(false);
-            onChange({ ...doc, trigger: { type: "manual" } });
-          }}
-        >
-          <Keyboard size={14} aria-hidden />
-          <span>
-            {capturing
-              ? t("macros.params.hotkeyCapturing")
-              : (triggerLabel ?? t("macros.toolbar.metaHotkeyNone"))}
-          </span>
-        </button>
+        <div className="caster-macro-settings-exec">
+          <label className="caster-field">
+            <span>{t("macros.settings.triggerType")}</span>
+            <Select
+              className="caster-select"
+              value={triggerKind}
+              disabled={locked}
+              ariaLabel={t("macros.settings.triggerType")}
+              options={[
+                { value: "manual", label: t("macros.settings.triggerManual") },
+                { value: "hotkey", label: t("macros.settings.triggerHotkey") },
+                {
+                  value: "schedule",
+                  label: t("macros.settings.triggerSchedule"),
+                { value: "mouse", label: t("macros.settings.triggerMouse") },
+                {
+                  value: "schedule",
+                  label: t("macros.settings.triggerSchedule"),
+                },
+                {
+                  value: "foreground_process",
+                  label: t("macros.settings.triggerForeground"),
+                },
+                {
+                  value: "window_title",
+                  label: t("macros.settings.triggerWindowTitle"),
+                },
+                {
+                  value: "file_watch",
+                  label: t("macros.settings.triggerFileWatch"),
+                },
+                {
+                  value: "clipboard",
+                  label: t("macros.settings.triggerClipboard"),
+                },
+                { value: "idle", label: t("macros.settings.triggerIdle") },
+                { value: "pixel", label: t("macros.settings.triggerPixel") },
+              ]}
+              onChange={(v) => {
+                const next = v as MacroTrigger["type"];
+                if (next === "manual") {
+                  onChange({ ...doc, trigger: { type: "manual" } });
+                  return;
+                }
+                if (next === "hotkey") {
+                  onChange({
+                    ...doc,
+                    trigger: { type: "hotkey", key: "0", mods: {} },
+                  });
+                  return;
+                }
+                if (next === "mouse") {
+                  onChange({
+                    ...doc,
+                    trigger: { type: "mouse", button: "left" },
+                  });
+                  return;
+                }
+                if (next === "schedule") {
+                  onChange({
+                    ...doc,
+                    trigger: { type: "schedule", hour: 9, minute: 0 },
+                  });
+                  return;
+                }
+                if (next === "foreground_process") {
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "foreground_process",
+                      exe: "",
+                      match: "contains",
+                    },
+                  });
+                  return;
+                }
+                if (next === "window_title") {
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "window_title",
+                      pattern: "",
+                      match: "contains",
+                    },
+                  });
+                  return;
+                }
+                if (next === "file_watch") {
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "file_watch",
+                      path: "",
+                      mode: "change",
+                    },
+                  });
+                  return;
+                }
+                if (next === "clipboard") {
+                  onChange({
+                    ...doc,
+                    trigger: { type: "clipboard", contains: null },
+                  });
+                  return;
+                }
+                if (next === "idle") {
+                  onChange({
+                    ...doc,
+                    trigger: { type: "idle", idleMs: 60000 },
+                  });
+                  return;
+                }
+                onChange({
+                  ...doc,
+                  trigger: {
+                    type: "pixel",
+                    x: 0,
+                    y: 0,
+                    color: "#000000",
+                    tolerance: 16,
+                  },
+                });
+              }}
+            />
+          </label>
+          {triggerKind === "mouse" && trigger.type === "mouse" ? (
+            <>
+              <label className="caster-field">
+                <span>{t("macros.settings.triggerMouseButton")}</span>
+                <Select
+                  className="caster-select"
+                  value={trigger.button}
+                  disabled={locked}
+                  ariaLabel={t("macros.settings.triggerMouseButton")}
+                  options={[
+                    {
+                      value: "left",
+                      label: t("macros.settings.triggerMouseLeft"),
+                    },
+                    {
+                      value: "right",
+                      label: t("macros.settings.triggerMouseRight"),
+                    },
+                    {
+                      value: "middle",
+                      label: t("macros.settings.triggerMouseMiddle"),
+                    },
+                  ]}
+                  onChange={(button) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        type: "mouse",
+                        button: button as "left" | "right" | "middle",
+                        mods: trigger.mods,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <p className="caster-settings-group-hint">
+                {t("macros.settings.triggerMouseHint")}
+              </p>
+            </>
+          ) : null}
+              type="button"
+              className={[
+                "caster-macro-settings-hotkey",
+                capturing ? "is-capturing" : "",
+                !triggerLabel && !capturing ? "is-empty" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              disabled={locked}
+              aria-label={
+                capturing
+                  ? t("macros.params.hotkeyCapturing")
+                  : triggerLabel
+                    ? t("macros.params.hotkeyValue", { label: triggerLabel })
+                    : t("macros.params.hotkeySet")
+              }
+              onClick={() => setCapturing((v) => !v)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (locked) return;
+                setCapturing(false);
+                onChange({ ...doc, trigger: { type: "manual" } });
+              }}
+            >
+              <Keyboard size={14} aria-hidden />
+              <span>
+                {capturing
+                  ? t("macros.params.hotkeyCapturing")
+                  : (triggerLabel ?? t("macros.toolbar.metaHotkeyNone"))}
+              </span>
+            </button>
+          ) : null}
+          {triggerKind === "schedule" ? (
+            <>
+              <label className="caster-field">
+                <span>{t("macros.settings.scheduleHour")}</span>
+                <WheelNumberInput
+                  className="caster-macro-settings-input"
+                  min={0}
+                  max={23}
+                  disabled={locked}
+                  value={trigger.hour}
+                  aria-label={t("macros.settings.scheduleHour")}
+                  onValueChange={(n) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        type: "schedule",
+                        hour: Math.max(0, Math.min(23, Math.floor(n))),
+                        minute: trigger.minute,
+                        weekdays: trigger.weekdays,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="caster-field">
+                <span>{t("macros.settings.scheduleMinute")}</span>
+                <WheelNumberInput
+                  className="caster-macro-settings-input"
+                  min={0}
+                  max={59}
+                  disabled={locked}
+                  value={trigger.minute}
+                  aria-label={t("macros.settings.scheduleMinute")}
+                  onValueChange={(n) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        type: "schedule",
+                        hour: trigger.hour,
+                        minute: Math.max(0, Math.min(59, Math.floor(n))),
+                        weekdays: trigger.weekdays,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <div className="caster-field">
+                <span>{t("macros.settings.scheduleWeekdays")}</span>
+                <WeekdayChips
+                  disabled={locked}
+                  value={trigger.weekdays}
+                  onChange={(weekdays) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        type: "schedule",
+                        hour: trigger.hour,
+                        minute: trigger.minute,
+                        weekdays,
+                      },
+                    })
+                  }
+                />
+              </div>
+            </>
+          ) : null}
+          {triggerKind === "foreground_process" ? (
+            <label className="caster-field">
+              <span>{t("macros.settings.triggerForeground")}</span>
+              <input
+                type="text"
+                className="caster-macro-settings-input"
+                disabled={locked}
+                value={trigger.exe}
+                placeholder="game.exe"
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "foreground_process",
+                      exe: e.target.value,
+                      match: trigger.match ?? "contains",
+                    },
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {triggerKind === "window_title" ? (
+            <label className="caster-field">
+              <span>{t("macros.params.windowTitle")}</span>
+              <input
+                type="text"
+                className="caster-macro-settings-input"
+                disabled={locked}
+                value={trigger.pattern}
+                placeholder={t("macros.params.windowTitlePlaceholder")}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "window_title",
+                      pattern: e.target.value,
+                      match: trigger.match ?? "contains",
+                      exe: trigger.exe,
+                    },
+                  })
+                }
+              />
+            </label>
+          ) : null}
+        </div>
       </InspectorSection>
 
+          {triggerKind === "file_watch" && trigger.type === "file_watch" ? (
+            <>
+              <label className="caster-field">
+                <span>{t("macros.settings.fileWatchPath")}</span>
+                <input
+                  type="text"
+                  className="caster-macro-settings-input"
+                  disabled={locked}
+                  value={trigger.path}
+                  placeholder="C:\\watch\\file.txt"
+                  onChange={(e) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        type: "file_watch",
+                        path: e.target.value,
+                        mode: trigger.mode ?? "change",
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="caster-field">
+                <span>{t("macros.settings.fileWatchMode")}</span>
+                <Select
+                  className="caster-select"
+                  value={trigger.mode ?? "change"}
+                  disabled={locked}
+                  ariaLabel={t("macros.settings.fileWatchMode")}
+                  options={[
+                    {
+                      value: "change",
+                      label: t("macros.settings.fileWatchModeChange"),
+                    },
+                    {
+                      value: "exists",
+                      label: t("macros.settings.fileWatchModeExists"),
+                    },
+                  ]}
+                  onChange={(mode) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        type: "file_watch",
+                        path: trigger.path,
+                        mode: mode as FileWatchMode,
+                      },
+                    })
+                  }
+                />
+              </label>
+            </>
+          ) : null}
+          {triggerKind === "clipboard" && trigger.type === "clipboard" ? (
+            <label className="caster-field">
+              <span>{t("macros.settings.clipboardContains")}</span>
+              <input
+                type="text"
+                className="caster-macro-settings-input"
+                disabled={locked}
+                value={trigger.contains ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "clipboard",
+                      contains: e.target.value || null,
+                    },
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {triggerKind === "idle" && trigger.type === "idle" ? (
+            <label className="caster-field">
+              <span>{t("macros.settings.idleMs")}</span>
+              <WheelNumberInput
+                className="caster-macro-settings-input"
+                min={1000}
+                step={1000}
+                disabled={locked}
+                value={trigger.idleMs ?? 60000}
+                aria-label={t("macros.settings.idleMs")}
+                onValueChange={(n) =>
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "idle",
+                      idleMs: Math.max(1000, Math.floor(n)),
+                    },
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {triggerKind === "pixel" && trigger.type === "pixel" ? (
+            <>
+              <div className="caster-field">
+                <span>{t("macros.params.position")}</span>
+                <PointFields
+                  x={trigger.x}
+                  y={trigger.y}
+                  disabled={locked}
+                  onChangeXY={(x, y) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        ...trigger,
+                        x: Math.floor(x ?? 0),
+                        y: Math.floor(y ?? 0),
+                      },
+                    })
+                  }
+                />
+              </div>
+              <label className="caster-field">
+                <span>{t("macros.settings.triggerPixelColor")}</span>
+                <input
+                  type="text"
+                  className="caster-macro-settings-input"
+                  disabled={locked}
+                  value={trigger.color}
+                  onChange={(e) =>
+                    onChange({
+                      ...doc,
+                      trigger: { ...trigger, color: e.target.value },
+                    })
+                  }
+                />
+              </label>
+              <label className="caster-field">
+                <span>{t("macros.settings.triggerPixelTolerance")}</span>
+                <WheelNumberInput
+                  className="caster-macro-settings-input"
+                  min={0}
+                  max={255}
+                  disabled={locked}
+                  value={trigger.tolerance ?? 16}
+                  aria-label={t("macros.settings.triggerPixelTolerance")}
+                  onValueChange={(n) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        ...trigger,
+                        tolerance: Math.max(0, Math.min(255, Math.floor(n))),
+                      },
+                    })
+                  }
+                />
+              </label>
+            </>
+          ) : null}
+      <InspectorSection
+        title={t("macros.settings.execution")}
+      ) : null}
+
+      {showActivation ? (
       <InspectorSection
         title={t("macros.settings.execution")}
         icon={<Repeat size={15} />}
+        summary={executionSummary}
+        defaultOpen
       >
         <div className="caster-macro-settings-exec">
           <Segmented
@@ -282,10 +779,68 @@ export function MacroSettingsPanel({
           ) : null}
         </div>
       </InspectorSection>
+      ) : null}
 
+      {showProperties ? (
+      <InspectorSection
+        title={t("macros.settings.delayScale")}
+        icon={<Repeat size={15} />}
+        summary={`${doc.delayScale ?? 1}×`}
+        defaultOpen
+      >
+        <div className="caster-macro-settings-exec">
+          <label className="caster-field">
+            <span>{t("macros.settings.delayScale")}</span>
+            <Select
+              className="caster-select"
+              value={String(doc.delayScale ?? 1)}
+              disabled={locked}
+              ariaLabel={t("macros.settings.delayScale")}
+              options={[
+                { value: "0.25", label: "0.25×" },
+                { value: "0.5", label: "0.5×" },
+                { value: "1", label: "1×" },
+                { value: "2", label: "2×" },
+                { value: "4", label: "4×" },
+              ]}
+              onChange={(v) =>
+                onChange({ ...doc, delayScale: Number(v) || 1 })
+              }
+            />
+          </label>
+          <label className="caster-field" style={{ marginTop: 10 }}>
+            <span>{t("macros.settings.onError")}</span>
+            <Select
+              className="caster-select"
+              value={doc.onError ?? "stop"}
+              disabled={locked}
+              ariaLabel={t("macros.settings.onError")}
+              options={[
+                { value: "stop", label: t("macros.settings.onErrorStop") },
+                {
+                  value: "continue",
+                  label: t("macros.settings.onErrorContinue"),
+                },
+              ]}
+              onChange={(v) =>
+                onChange({
+                  ...doc,
+                  onError: v === "continue" ? "continue" : "stop",
+                })
+              }
+            />
+          </label>
+        </div>
+      </InspectorSection>
+      ) : null}
+
+      {showScope ? (
+      <>
       <InspectorSection
         title={t("macros.settings.process")}
         icon={<Settings2 size={15} />}
+        summary={processSummary}
+        defaultOpen={processFilterMode !== "off"}
       >
         <div className="caster-macro-settings-process">
           <ProcessFilterPanel
@@ -308,6 +863,8 @@ export function MacroSettingsPanel({
       <InspectorSection
         title={t("macros.permissions.label")}
         icon={<Shield size={15} />}
+        summary={permsSummary}
+        defaultOpen={permsOn > 0}
       >
         <div className="caster-macro-settings-perms">
           <label className="caster-macro-settings-perm-row">
@@ -350,6 +907,5 @@ export function MacroSettingsPanel({
           </label>
         </div>
       </InspectorSection>
-    </div>
-  );
-}
+      </>
+      ) : null}

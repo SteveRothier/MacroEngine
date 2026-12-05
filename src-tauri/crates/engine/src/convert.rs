@@ -156,9 +156,11 @@ fn clicker_to_macro_actions(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertRep
             for c in 0..clicks {
                 actions.push(ActionNode::MouseClick {
                     id: format!("p{i}c{c}"),
+                    enabled: None, repeat: None, note: None, breakpoint: None,
                     button: "left".into(),
                     x: Some(p.x),
                     y: Some(p.y),
+                count: 1
                 });
                 if c + 1 < clicks {
                     let gap = if cfg.cps > 0.0 {
@@ -168,6 +170,7 @@ fn clicker_to_macro_actions(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertRep
                     };
                     actions.push(ActionNode::Delay {
                         id: format!("p{i}d{c}"),
+                        enabled: None, repeat: None, note: None, breakpoint: None,
                         ms: gap,
                     });
                 }
@@ -175,6 +178,7 @@ fn clicker_to_macro_actions(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertRep
             if p.pause_after_ms > 0 && i + 1 < cfg.points.len() {
                 actions.push(ActionNode::Delay {
                     id: format!("p{i}pause"),
+                    enabled: None, repeat: None, note: None, breakpoint: None,
                     ms: p.pause_after_ms,
                 });
             }
@@ -202,6 +206,7 @@ fn clicker_to_macro_actions_burst(cfg: &ClickerConfig) -> (Vec<ActionNode>, Conv
     };
     let (x, y) = match &cfg.target {
         ClickTarget::Fixed { x, y } => (Some(*x), Some(*y)),
+        ClickTarget::Circle { x, y, .. } => (Some(*x), Some(*y)),
         ClickTarget::CurrentCursor => (None, None),
     };
     let interval_ms = if cfg.cps > 0.0 {
@@ -227,13 +232,16 @@ fn clicker_to_macro_actions_burst(cfg: &ClickerConfig) -> (Vec<ActionNode>, Conv
     for i in 0..clicks {
         actions.push(ActionNode::MouseClick {
             id: format!("c{i}"),
+            enabled: None, repeat: None, note: None, breakpoint: None,
             button: "left".into(),
             x,
             y,
+        count: 1
         });
         if i + 1 < clicks {
             actions.push(ActionNode::Delay {
                 id: format!("d{i}"),
+                enabled: None, repeat: None, note: None, breakpoint: None,
                 ms: interval_ms,
             });
         }
@@ -304,6 +312,14 @@ fn action_drop_label(action: &ActionNode) -> &'static str {
         ActionNode::HttpRequest { .. } => "http",
         ActionNode::ClipboardSet { .. } | ActionNode::ClipboardGet { .. } => "clipboard",
         ActionNode::VarSet { .. } | ActionNode::JsonPath { .. } => "variables",
+        ActionNode::WindowFocus { .. } => "window.focus",
+        ActionNode::AppNotify { .. } => "app.notify",
+        ActionNode::FileCopy { .. } => "file.copy",
+        ActionNode::CheckpointSave { .. } | ActionNode::CheckpointResume { .. } => "checkpoint",
+        ActionNode::ScreenImage { .. } => "screen.image",
+        ActionNode::TextType { .. } => "text.type",
+        ActionNode::MetaComment { .. } => "meta.comment",
+        _ => "other",
     }
 }
 
@@ -556,18 +572,15 @@ mod tests {
                 id: "c0".into(),
                 button: "left".into(),
                 x: Some(100),
-                y: Some(200),
-            },
+                y: Some(200), count: 1},
             ActionNode::Delay {
                 id: "d0".into(),
-                ms: 50,
-            },
+                ms: 50},
             ActionNode::MouseClick {
                 id: "c1".into(),
                 button: "left".into(),
                 x: Some(100),
-                y: Some(200),
-            },
+                y: Some(200), count: 1},
         ];
         save_macro(&dir, &id, &m).unwrap();
         let r = convert_library_item(
@@ -598,24 +611,20 @@ mod tests {
             ActionNode::KeyTap {
                 id: "k1".into(),
                 key: "A".into(),
-                mods: crate::schema::KeyMods::default(),
-            },
+                mods: crate::schema::KeyMods::default()},
             ActionNode::MouseClick {
                 id: "c1".into(),
                 button: "left".into(),
                 x: Some(10),
-                y: Some(20),
-            },
+                y: Some(20), count: 1},
             ActionNode::Delay {
                 id: "d1".into(),
-                ms: 50,
-            },
+                ms: 50},
             ActionNode::MouseClick {
                 id: "c2".into(),
                 button: "left".into(),
                 x: Some(10),
-                y: Some(20),
-            },
+                y: Some(20), count: 1},
         ];
         save_macro(&dir, &id, &m).unwrap();
         let r = convert_library_item(
@@ -641,8 +650,7 @@ mod tests {
         m.actions = vec![ActionNode::KeyTap {
             id: "k1".into(),
             key: "A".into(),
-            mods: crate::schema::KeyMods::default(),
-        }];
+            mods: crate::schema::KeyMods::default()}];
         save_macro(&dir, &id, &m).unwrap();
         let err = convert_library_item(
             &dir,
@@ -666,26 +674,15 @@ mod tests {
                 id: "c0".into(),
                 button: "left".into(),
                 x: None,
-                y: None,
-            },
+                y: None, count: 1},
             ActionNode::Delay {
                 id: "d0".into(),
-                ms: 100,
-            },
+                ms: 100},
             ActionNode::MouseClick {
                 id: "c1".into(),
                 button: "left".into(),
                 x: None,
-                y: None,
-            },
-        ];
-        save_macro(&dir, &id, &m).unwrap();
-        let r = convert_library_item(
-            &dir,
-            LibraryKind::Macro,
-            &id,
-            LibraryKind::Clicker,
-            ConvertMode::Wrap,
+                y: None, count: 1},
         )
         .unwrap();
         let preset = load_preset(&dir, &r.new_id).unwrap();

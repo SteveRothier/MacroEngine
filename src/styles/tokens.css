@@ -3,11 +3,11 @@
   --font-display: "Segoe UI", system-ui, "Rajdhani", "IBM Plex Sans", sans-serif;
   --font-mono: "Cascadia Code", Consolas, "IBM Plex Mono", ui-monospace, monospace;
 
-  /* Light — cold gray ops console (derived from dark) */
-  --bg: #e8ebf0;
-  --bg-elev: #dde2ea;
-  --bg-card: #f4f6f9;
-  --bg-sidebar: #e2e6ed;
+  /* Light — graphite neutrals (Graphite & Copper DA) */
+  --bg: #f2f2f3;
+  --bg-elev: #e8e8ea;
+  --bg-card: #ffffff;
+  --bg-sidebar: #e6e6e8;
   --bg-input: #ffffff;
   --surface: var(--bg-card);
   --surface-alt: var(--bg-elev);
@@ -15,23 +15,24 @@
   --surface-hover: color-mix(in srgb, var(--text) 4%, var(--bg-card));
   --surface-active: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
 
-  --border: #c8ced9;
-  --border-soft: #d8dde6;
-  --border-strong: #aeb6c4;
-  --text: #0f1218;
-  --muted: #5a6270;
-  --label: #7a8494;
+  --border: #d0d0d4;
+  --border-soft: #dddde0;
+  --border-strong: #b8b8be;
+  --text: #18181b;
+  --muted: #5c5c64;
+  --label: #8a8a92;
   --text-muted: var(--muted);
-  --text-faint: #8b93a0;
+  --text-faint: #b0b0b6;
 
-  --accent: #3f3f46;
-  --accent-hover: #27272a;
-  --accent-soft: rgba(63, 63, 70, 0.12);
-  --accent-text: #3f3f46;
-  --accent-on: #fafafa;
-  --accent-border: rgba(63, 63, 70, 0.4);
+  /* Light default accent = Copper (Graphite & Copper DA) */
+  --accent: #a66a42;
+  --accent-hover: #b8734a;
+  --accent-soft: color-mix(in srgb, #a66a42 12%, transparent);
+  --accent-text: #a66a42;
+  --accent-on: #ffffff;
+  --accent-border: color-mix(in srgb, #a66a42 40%, transparent);
   --accent-tint: var(--accent-soft);
-  --accent-tint-strong: rgba(63, 63, 70, 0.18);
+  --accent-tint-strong: color-mix(in srgb, #a66a42 18%, transparent);
   --accent-live: #0fbf7a;
   --accent-live-hover: #0aa86b;
   --accent-live-soft: rgba(15, 191, 122, 0.14);
@@ -133,60 +134,60 @@ html[data-window="zones"] #root {
 }
 
 [data-theme="dark"] {
-  /* Prefer Caster shell tokens when present (Lavender charter). */
-  --bg: var(--caster-bg-app, #0d0d10);
-  --bg-elev: var(--caster-bg-secondary, #111115);
-  --bg-card: var(--caster-bg-elevated, #17171d);
-  --bg-sidebar: var(--caster-bg-secondary, #111115);
-  --bg-input: var(--caster-bg-input, #17171d);
-  --surface: var(--caster-bg-elevated, #17171d);
-  --surface-alt: var(--caster-bg-active, #1d1d25);
-  --surface-raised: var(--caster-bg-elevated, #17171d);
-  --surface-hover: var(--caster-bg-hover, #22222b);
-  --surface-active: var(--caster-accent-selection, color-mix(in srgb, var(--accent) 12%, #17171d));
+  /* Prefer Caster shell tokens when present (Graphite & Copper). */
+  --bg: var(--caster-bg-app, #0e0e10);
+  --bg-elev: var(--caster-bg-secondary, #121214);
+  --bg-card: var(--caster-bg-elevated, #1b1b1e);
+  --bg-sidebar: var(--caster-bg-secondary, #121214);
+  --bg-input: var(--caster-bg-input, #1b1b1e);
+  --surface: var(--caster-bg-elevated, #1b1b1e);
+  --surface-alt: var(--caster-bg-active, #242428);
+  --surface-raised: var(--caster-bg-elevated, #1b1b1e);
+  --surface-hover: var(--caster-bg-hover, #222226);
+  --surface-active: var(--caster-accent-selection, color-mix(in srgb, var(--accent) 12%, #1b1b1e));
 
-  --border: var(--caster-border-strong, #292831);
-  --border-soft: var(--caster-border-subtle, #222129);
-  --border-strong: var(--caster-border-strong, #292831);
-  --text: var(--caster-text-primary, #eceaf1);
-  --muted: var(--caster-text-secondary, #aaa7b4);
-  --label: var(--caster-text-muted, #777480);
+  --border: var(--caster-border-strong, #36363c);
+  --border-soft: var(--caster-border-subtle, #2a2a2e);
+  --border-strong: var(--caster-border-strong, #36363c);
+  --text: var(--caster-text-primary, #e8e8ea);
+  --muted: var(--caster-text-secondary, #a3a3a8);
+  --label: var(--caster-text-muted, #6e6e74);
   --text-muted: var(--muted);
-  --text-faint: var(--caster-text-disabled, #55535e);
+  --text-faint: var(--caster-text-disabled, #525258);
 
-  --accent: var(--caster-accent, #a99acb);
-  --accent-hover: var(--caster-accent-hover, #b9aad9);
-  --accent-soft: var(--caster-accent-soft, color-mix(in srgb, #a99acb 12%, transparent));
-  --accent-text: var(--caster-accent, #a99acb);
-  --accent-on: var(--caster-accent-contrast, #0d0d10);
+  --accent: var(--caster-accent, #b8734a);
+  --accent-hover: var(--caster-accent-hover, #c9865c);
+  --accent-soft: var(--caster-accent-soft, color-mix(in srgb, #b8734a 12%, transparent));
+  --accent-text: var(--caster-accent, #b8734a);
+  --accent-on: var(--caster-accent-contrast, #0e0e10);
   --accent-border: color-mix(in srgb, var(--accent) 45%, transparent);
-  --accent-tint-strong: var(--caster-accent-selection, color-mix(in srgb, #a99acb 18%, transparent));
-  --accent-live: #2ee6a6;
-  --accent-live-hover: #4aefb5;
-  --accent-live-soft: rgba(46, 230, 166, 0.14);
+  --accent-tint-strong: var(--caster-accent-selection, color-mix(in srgb, #b8734a 18%, transparent));
+  --accent-live: #6fa88a;
+  --accent-live-hover: #7fba9a;
+  --accent-live-soft: color-mix(in srgb, #6fa88a 14%, transparent);
   --glow-live: none;
   --panel-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
-  --ok: #2ee6a6;
-  --ok-soft: rgba(46, 230, 166, 0.14);
-  --ok-text: #5aefbb;
+  --ok: #6fa88a;
+  --ok-soft: color-mix(in srgb, #6fa88a 14%, transparent);
+  --ok-text: #8fc4a6;
 
-  --danger: #e24a4a;
-  --danger-bg: rgba(226, 74, 74, 0.14);
-  --danger-border: rgba(226, 74, 74, 0.5);
-  --danger-hover: #f06060;
-  --danger-text: #f07070;
+  --danger: #c87880;
+  --danger-bg: color-mix(in srgb, #c87880 14%, transparent);
+  --danger-border: color-mix(in srgb, #c87880 50%, transparent);
+  --danger-hover: #d48890;
+  --danger-text: #d898a0;
 
-  --warn: #d4a017;
-  --warn-soft: rgba(212, 160, 23, 0.14);
+  --warn: #c4a46a;
+  --warn-soft: color-mix(in srgb, #c4a46a 14%, transparent);
 
-  --act-mouse: #4d8aff;
-  --act-delay: #6a7385;
-  --act-key: #2ec4d9;
-  --act-if: #ff4d5a;
-  --act-http: #2ee6c0;
-  --act-var: #2ee6a6;
-  --act-process: #6a8fd4;
+  --act-mouse: #8a909a;
+  --act-delay: #6e6e74;
+  --act-key: #7a8fa3;
+  --act-if: #a89878;
+  --act-http: #6fa88a;
+  --act-var: #6fa88a;
+  --act-process: #7a8fa3;
 
   --shadow-sm: none;
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);

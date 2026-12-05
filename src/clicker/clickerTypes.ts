@@ -34,7 +34,7 @@ export type ClickKind = "single" | "double";
 export type InputKind = "mouse" | "keyboard";
 export type RateUnit = "perSecond" | "perMinute" | "perHour" | "perDay";
 export type TimingMode = "rate" | "interval";
-export type DutyMode = "pulse" | "holdPct";
+export type DutyMode = "pulse" | "holdPct" | "holdMs";
 export type LimitMode = "clicks" | "time" | "both";
 export type PixelConditionAction = "stop" | "pause";
 export type PixelCondition = {
@@ -81,7 +81,8 @@ export function zoneSelectionEquals(
 }
 export type ClickTarget =
   | { type: "currentCursor" }
-  | { type: "fixed"; x: number; y: number };
+  | { type: "fixed"; x: number; y: number }
+  | { type: "circle"; x: number; y: number; radius: number; count: number };
 export type StopZone =
   | {
       type: "corner";
@@ -191,6 +192,11 @@ export type ClickerConfigPayload = {
   clickKind: ClickKind;
   dutyCycle: number;
   dutyMode: DutyMode;
+  holdDurationMs: number;
+  burstCount: number;
+  burstPauseMs: number;
+  /** Slow period by this factor when process filter blocks (`1` = off). */
+  adaptiveBlockFactor: number;
   limitsEnabled: boolean;
   limitMode: LimitMode;
   maxClicks: number | null;
@@ -278,6 +284,10 @@ export const DEFAULT_CLICKER: ClickerConfigPayload = {
   clickKind: "single",
   dutyCycle: 1,
   dutyMode: "pulse",
+  holdDurationMs: 50,
+  burstCount: 0,
+  burstPauseMs: 0,
+  adaptiveBlockFactor: 1,
   limitsEnabled: false,
   limitMode: "clicks",
   maxClicks: null,

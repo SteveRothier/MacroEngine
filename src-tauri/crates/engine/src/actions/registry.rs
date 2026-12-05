@@ -15,6 +15,15 @@ pub enum ActionError {
     Cancelled,
     #[error("{0}")]
     Message(String),
+    /// Exit the innermost `control.while` body.
+    #[error("control.break")]
+    FlowBreak,
+    /// Skip to the next `control.while` iteration.
+    #[error("control.continue")]
+    FlowContinue,
+    /// Jump to `control.label` in the current action list.
+    #[error("control.goto {0}")]
+    FlowGoto(String),
 }
 
 pub struct ActionContext<'a> {

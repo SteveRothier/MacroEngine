@@ -65,6 +65,10 @@ pub enum EngineEvent {
         path: Vec<usize>,
         repeat: u32,
     },
+    /// Runtime variable snapshot (name → display string) during macro playback.
+    EnvSnapshot {
+        vars: Vec<(String, String)>,
+    },
     RecordProgress {
         count: usize,
     },

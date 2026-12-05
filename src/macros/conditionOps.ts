@@ -79,11 +79,13 @@ export type ConditionFamily =
   | "process"
   | "window"
   | "pixel"
+  | "image"
   | "mouse"
   | "key"
   | "time"
   | "clipboard"
-  | "variable";
+  | "variable"
+  | "file";
 
 /** @deprecated use ConditionFamily — kept as alias for older call sites */
 export type ConditionMode = ConditionFamily;
@@ -96,11 +98,13 @@ export const CONDITION_FAMILY_OPTS: {
   { value: "process", labelKey: "macros.params.conditionProcess" },
   { value: "window", labelKey: "macros.params.conditionWindow" },
   { value: "pixel", labelKey: "macros.params.conditionPixel" },
+  { value: "image", labelKey: "macros.params.conditionImage" },
   { value: "mouse", labelKey: "macros.params.conditionMouse" },
   { value: "key", labelKey: "macros.params.conditionKey" },
   { value: "time", labelKey: "macros.params.conditionTime" },
   { value: "clipboard", labelKey: "macros.params.conditionClipboard" },
   { value: "variable", labelKey: "macros.params.conditionVariable" },
+  { value: "file", labelKey: "macros.params.conditionFile" },
 ];
 
 export const PROCESS_PREDICATE_OPTS = [
@@ -217,11 +221,13 @@ export function conditionFamily(condition: Condition): ConditionFamily {
   if (p.startsWith("process.")) return "process";
   if (p.startsWith("window.")) return "window";
   if (p === "pixel.color") return "pixel";
+  if (p === "screen.image") return "image";
   if (p.startsWith("mouse.")) return "mouse";
   if (p === "key.down") return "key";
   if (p === "time.compare") return "time";
   if (p.startsWith("clipboard.")) return "clipboard";
   if (p === "var.defined") return "variable";
+  if (p === "file.exists") return "file";
   return "process";
 }
 
@@ -278,8 +284,24 @@ export function setConditionFamily(
         params: {
           x: condition.params?.x ?? 0,
           y: condition.params?.y ?? 0,
+          x1: condition.params?.x1,
+          y1: condition.params?.y1,
+          x2: condition.params?.x2,
+          y2: condition.params?.y2,
           color: condition.params?.color ?? "#ffffff",
           tolerance: condition.params?.tolerance ?? 10,
+        },
+      };
+    case "image":
+      return {
+        ...base,
+        predicate: "screen.image",
+        value: undefined,
+        params: {
+          path: condition.params?.path ?? "",
+          x: condition.params?.x ?? 0,
+          y: condition.params?.y ?? 0,
+          threshold: condition.params?.threshold ?? 85,
         },
       };
     case "mouse":
@@ -348,6 +370,13 @@ export function setConditionFamily(
         value: condition.value ?? condition.params?.name ?? "n",
         params: undefined,
       };
+    case "file":
+      return {
+        ...base,
+        predicate: "file.exists",
+        value: condition.value ?? condition.params?.path ?? "",
+        params: undefined,
+      };
   }
 }
 
@@ -406,10 +435,18 @@ export function formatCond(condition: Condition): string {
     if (p === "window.title.eq") return `title = ${needle}`;
     if (p === "window.title.contains") return `title ∋ ${needle}`;
     if (p === "pixel.color") {
-      const x = condition.params?.x ?? "?";
-      const y = condition.params?.y ?? "?";
       const c = condition.params?.color ?? "…";
-      return `pixel(${x},${y}) ≈ ${c}`;
+      const { x1, y1, x2, y2, x, y } = condition.params ?? {};
+      if (x1 != null && y1 != null && x2 != null && y2 != null) {
+        return `pixel(${x1},${y1})–(${x2},${y2}) ≈ ${c}`;
+      }
+      return `pixel(${x ?? "?"},${y ?? "?"}) ≈ ${c}`;
+    }
+    if (p === "screen.image") {
+      const path = condition.params?.path?.trim() || "…";
+      const x = condition.params?.x ?? 0;
+      const y = condition.params?.y ?? 0;
+      return `image@${x},${y} ${path}`;
     }
     if (p === "mouse.inRect") {
       const { x1, y1, x2, y2 } = condition.params ?? {};
@@ -438,6 +475,7 @@ export function formatCond(condition: Condition): string {
     if (p === "clipboard.contains") return `clip ∋ ${needle}`;
     if (p === "clipboard.empty") return "clip ∅";
     if (p === "var.defined") return `var ${needle}?`;
+    if (p === "file.exists") return `file ${needle}?`;
     return `${p} ${needle}`;
   }
   const { left, op, right } = condition;

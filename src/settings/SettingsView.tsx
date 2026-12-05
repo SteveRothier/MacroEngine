@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import {
-  AppWindow,
-  Database,
-  Keyboard,
-  RefreshCw,
-  Shield,
-  type LucideIcon,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { HotkeySettings } from "./HotkeySettings";
 import {
   DEFAULT_CLICKER,
@@ -21,7 +14,7 @@ import {
   type ProcessFilterPreset,
 } from "../process";
 import { useClickerSettingsApi } from "../clicker/useClickerSettings";
-import { Select, useToast } from "../ui/shell";
+import { EDITOR_SHORTCUT_ROWS, Select, useToast } from "../ui/shell";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import { confirmChoice } from "../ui";
 import type { HotkeyBindings } from "../macros/types";
@@ -86,16 +79,25 @@ function displayOptionLabel(d: DisplayDto, primarySuffix: string): string {
 function SettingsGroup({
   title,
   children,
+  hidden,
 }: {
   title: string;
   children: ReactNode;
+  hidden?: boolean;
 }) {
+  if (hidden) return null;
   return (
     <section className="caster-settings-group">
       <h3 className="caster-settings-group-title">{title}</h3>
       <div className="caster-settings-group-body">{children}</div>
     </section>
   );
+}
+
+function prefsMatch(query: string, ...terms: string[]): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return terms.some((term) => term.toLowerCase().includes(q));
 }
 
 function SettingsToggle({
@@ -126,7 +128,7 @@ function SettingsToggle({
 
 export function SettingsView({
   section,
-  onSectionChange,
+  onSectionChange: _onSectionChange,
   theme,
   onThemeChange,
   onHotkeysChange,
@@ -141,12 +143,8 @@ export function SettingsView({
 }: Props) {
   const toast = useToast();
   const t = useT();
-  const SECTIONS: { id: SettingsSection; labelKey: string; icon: LucideIcon }[] = [
-    { id: "application", labelKey: "settings.rail.application", icon: AppWindow },
-    { id: "hotkeys", labelKey: "settings.rail.hotkeys", icon: Keyboard },
-    { id: "security", labelKey: "settings.rail.security", icon: Shield },
-    { id: "data", labelKey: "settings.rail.data", icon: Database },
-  ];
+  const [prefsQuery, setPrefsQuery] = useState("");
+  void _onSectionChange;
   const { loadSettings, saveBundle } = useClickerSettingsApi();
   const [processFilter, setProcessFilter] = useState<ProcessFilter>(DEFAULT_PROCESS_FILTER);
   const [processFilterPresets, setProcessFilterPresets] = useState<
@@ -456,37 +454,307 @@ export function SettingsView({
     }
   };
 
+  useEffect(() => {
+    const id = `settings-anchor-${section}`;
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [section]);
+
   return (
     <div className="caster-page">
-      <div className="caster-settings-layout">
-        <nav className="caster-settings-rail" aria-label={t("settings.railAria")}>
-          {SECTIONS.map((s) => {
-            const Icon = s.icon;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                className={[
-                  "caster-settings-rail-item",
-                  section === s.id ? "active" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                onClick={() => onSectionChange(s.id)}
-              >
-                <Icon size={16} aria-hidden className="caster-settings-rail-icon" />
-                <span>{t(s.labelKey)}</span>
-              </button>
-            );
-          })}
-        </nav>
+      <div className="caster-settings-layout caster-settings-layout--raycast">
         <div className="caster-settings-pane">
           <div className="caster-settings-pane-inner">
-            {section === "application" ? (
+            <h2 className="caster-settings-pane-title">{t("settings.application.paneTitle")}</h2>
+            <p className="caster-settings-pane-hint">{t("settings.application.paneHint")}</p>
+            <label className="caster-settings-prefs-search">
+              <span className="sr-only">{t("settings.application.searchAria")}</span>
+              <input
+                type="search"
+                value={prefsQuery}
+                placeholder={t("settings.application.searchPlaceholder")}
+                aria-label={t("settings.application.searchAria")}
+                onChange={(e) => setPrefsQuery(e.target.value)}
+              />
+            </label>
+            <div id="settings-anchor-application">
               <>
-                <h2 className="caster-settings-pane-title">{t("settings.application.paneTitle")}</h2>
-                <p className="caster-settings-pane-hint">{t("settings.application.paneHint")}</p>
-                <SettingsGroup title={t("settings.application.groupStartup")}>
+                <SettingsGroup
+                  title={t("settings.application.groupAppearance")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupAppearance"),
+                      t("settings.application.theme"),
+                      t("settings.application.density"),
+                      t("settings.application.accent"),
+                      t("settings.application.fontScale"),
+                      t("settings.application.reduceMotion"),
+                      t("settings.application.hud"),
+                      t("settings.application.language"),
+                    )
+                  }
+                >
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.theme")}</span>
+                      <p>{t("settings.application.themeHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <div className="caster-segmented" role="group" aria-label={t("settings.application.themeAria")}>
+                        {(
+                          [
+                            ["light", "common.light"],
+                            ["dark", "common.dark"],
+                          ] as const
+                        ).map(([value, labelKey]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className={[
+                              "caster-segmented-btn",
+                              theme === value ? "active" : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
+                            onClick={() => setTheme(value)}
+                          >
+                            {t(labelKey)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="caster-settings-row caster-settings-row--swatches">
+                    <div className="caster-theme-preview">
+                      <button
+                        type="button"
+                        className={[
+                          "caster-theme-swatch",
+                          "caster-theme-swatch--dark",
+                          theme === "dark" ? "selected" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        aria-label={t("settings.application.themeDarkAria")}
+                        onClick={() => setTheme("dark")}
+                      />
+                      <button
+                        type="button"
+                        className={[
+                          "caster-theme-swatch",
+                          "caster-theme-swatch--light",
+                          theme === "light" ? "selected" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        aria-label={t("settings.application.themeLightAria")}
+                        onClick={() => setTheme("light")}
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.density")}</span>
+                      <p>{t("settings.application.densityHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <Select
+                        className="caster-select"
+                        value={appearance.density}
+                        ariaLabel={t("settings.application.density")}
+                        options={[
+                          {
+                            value: "comfortable",
+                            label: t("settings.application.densityComfortable"),
+                          },
+                          {
+                            value: "compact",
+                            label: t("settings.application.densityCompact"),
+                          },
+                        ]}
+                        onChange={(v) =>
+                          persistAppearancePrefs({ density: v as UiDensity })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.accent")}</span>
+                      <p>{t("settings.application.accentHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <Select
+                        className="caster-select"
+                        value={
+                          appearance.accent === "default" ||
+                          appearance.accent === "lavender"
+                            ? "copper"
+                            : appearance.accent
+                        }
+                        ariaLabel={t("settings.application.accent")}
+                        options={[
+                          {
+                            value: "copper",
+                            label: t("settings.application.accentCopper"),
+                          },
+                          {
+                            value: "blue",
+                            label: t("settings.application.accentBlue"),
+                          },
+                          {
+                            value: "teal",
+                            label: t("settings.application.accentTeal"),
+                          },
+                        ]}
+                        onChange={(v) =>
+                          persistAppearancePrefs({ accent: v as AccentTheme })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.fontScale")}</span>
+                      <p>{t("settings.application.fontScaleHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <Select
+                        className="caster-select"
+                        value={String(appearance.fontScale)}
+                        ariaLabel={t("settings.application.fontScale")}
+                        options={[
+                          { value: "0.9", label: "90 %" },
+                          { value: "1", label: "100 %" },
+                          { value: "1.1", label: "110 %" },
+                          { value: "1.25", label: "125 %" },
+                        ]}
+                        onChange={(v) =>
+                          persistAppearancePrefs({ fontScale: Number(v) })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.reduceMotion")}</span>
+                      <p>{t("settings.application.reduceMotionHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <SettingsToggle
+                        checked={appearance.reduceMotion}
+                        ariaLabel={t("settings.application.reduceMotion")}
+                        onChange={(checked) =>
+                          persistAppearancePrefs({ reduceMotion: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.highContrast")}</span>
+                      <p>{t("settings.application.highContrastHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <SettingsToggle
+                        checked={!!appearance.highContrast}
+                        ariaLabel={t("settings.application.highContrast")}
+                        onChange={(checked) =>
+                          persistAppearancePrefs({ highContrast: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.shortcutsCheat")}</span>
+                      <p>{t("settings.application.shortcutsCheatHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control caster-shortcuts-cheat">
+                      {EDITOR_SHORTCUT_ROWS.map((row) => (
+                        <div key={row.labelKey} className="caster-shortcuts-cheat-line">
+                          {row.keys.map((k) => (
+                            <kbd key={k}>{k}</kbd>
+                          ))}{" "}
+                          {t(row.labelKey)}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.hud")}</span>
+                      <p>{t("settings.application.hudHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <SettingsToggle
+                        checked={overlayVisible}
+                        ariaLabel={t("settings.application.hud")}
+                        onChange={(checked) => {
+                          setOverlayVisible(checked);
+                          void invoke("set_overlay_visible", { visible: checked });
+                          void persist({ overlayVisible: checked });
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.hudOpacity")}</span>
+                    </div>
+                    <div className="caster-settings-row-control caster-settings-row-control--grow">
+                      <label className="caster-settings-range">
+                        <input
+                          type="range"
+                          min={40}
+                          max={100}
+                          value={Math.round(overlayOpacity * 100)}
+                          onChange={(e) => {
+                            const next = Number(e.target.value) / 100;
+                            setOverlayOpacity(next);
+                            void persist({ overlayOpacity: next });
+                          }}
+                        />
+                        <span>{Math.round(overlayOpacity * 100)} %</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.language")}</span>
+                      <p>{t("settings.application.languageHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <Select
+                        className="caster-select"
+                        value={shell.uiLocale}
+                        ariaLabel={t("settings.application.language")}
+                        options={[
+                          { value: "system", label: t("common.system") },
+                          ...localePreferenceOptions(),
+                        ]}
+                        onChange={(v) =>
+                          persistShellPrefs({ uiLocale: v as UiLocale })
+                        }
+                      />
+                    </div>
+                  </div>
+                </SettingsGroup>
+                <SettingsGroup
+                  title={t("settings.application.groupStartup")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupStartup"),
+                      t("settings.application.startWithWindows"),
+                      t("settings.application.startInTray"),
+                      t("settings.application.closeToTray"),
+                      t("settings.application.alwaysOnTop"),
+                      t("settings.application.startupView"),
+                    )
+                  }
+                >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.application.startWithWindows")}</span>
@@ -722,7 +990,18 @@ export function SettingsView({
                     </div>
                   </div>
                 </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupNotifications")}>
+                <SettingsGroup
+                  title={t("settings.application.groupNotifications")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupNotifications"),
+                      t("settings.application.toastOnFinish"),
+                      t("settings.application.soundOnFinish"),
+                      t("settings.application.focusJournal"),
+                    )
+                  }
+                >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.application.toastOnFinish")}</span>
@@ -784,7 +1063,18 @@ export function SettingsView({
                     </div>
                   </div>
                 </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupLaunch")}>
+                <SettingsGroup
+                  title={t("settings.application.groupLaunch")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupLaunch"),
+                      t("settings.application.confirmLaunchFromHome"),
+                      t("settings.application.confirmStopSession"),
+                      t("settings.application.autoSaveBeforeRun"),
+                    )
+                  }
+                >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.application.confirmLaunchFromHome")}</span>
@@ -848,7 +1138,18 @@ export function SettingsView({
                     </div>
                   </div>
                 </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupAccueil")}>
+                <SettingsGroup
+                  title={t("settings.application.groupAccueil")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupAccueil"),
+                      t("settings.application.openOnSingleClick"),
+                      t("settings.application.confirmTrash"),
+                      t("settings.application.confirmDeleteFolder"),
+                    )
+                  }
+                >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.application.openOnSingleClick")}</span>
@@ -896,7 +1197,18 @@ export function SettingsView({
                   </div>
 
                 </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupConfirmations")}>
+                <SettingsGroup
+                  title={t("settings.application.groupConfirmations")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupConfirmations"),
+                      t("settings.application.confirmDeleteAction"),
+                      t("settings.application.confirmCloseDirtyTab"),
+                      t("settings.application.confirmResetClicker"),
+                    )
+                  }
+                >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.application.confirmDeleteAction")}</span>
@@ -943,222 +1255,17 @@ export function SettingsView({
                     </div>
                   </div>
                 </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupAppearance")}>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.theme")}</span>
-                      <p>{t("settings.application.themeHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <div className="caster-segmented" role="group" aria-label={t("settings.application.themeAria")}>
-                        {(
-                          [
-                            ["light", "common.light"],
-                            ["dark", "common.dark"],
-                          ] as const
-                        ).map(([value, labelKey]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            className={[
-                              "caster-segmented-btn",
-                              theme === value ? "active" : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" ")}
-                            onClick={() => setTheme(value)}
-                          >
-                            {t(labelKey)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="caster-settings-row caster-settings-row--swatches">
-                    <div className="caster-theme-preview">
-                      <button
-                        type="button"
-                        className={[
-                          "caster-theme-swatch",
-                          "caster-theme-swatch--dark",
-                          theme === "dark" ? "selected" : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        aria-label={t("settings.application.themeDarkAria")}
-                        onClick={() => setTheme("dark")}
-                      />
-                      <button
-                        type="button"
-                        className={[
-                          "caster-theme-swatch",
-                          "caster-theme-swatch--light",
-                          theme === "light" ? "selected" : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        aria-label={t("settings.application.themeLightAria")}
-                        onClick={() => setTheme("light")}
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.density")}</span>
-                      <p>{t("settings.application.densityHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <Select
-                        className="caster-select"
-                        value={appearance.density}
-                        ariaLabel={t("settings.application.density")}
-                        options={[
-                          {
-                            value: "comfortable",
-                            label: t("settings.application.densityComfortable"),
-                          },
-                          {
-                            value: "compact",
-                            label: t("settings.application.densityCompact"),
-                          },
-                        ]}
-                        onChange={(v) =>
-                          persistAppearancePrefs({ density: v as UiDensity })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.accent")}</span>
-                      <p>{t("settings.application.accentHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <Select
-                        className="caster-select"
-                        value={
-                          appearance.accent === "default"
-                            ? "lavender"
-                            : appearance.accent
-                        }
-                        ariaLabel={t("settings.application.accent")}
-                        options={[
-                          {
-                            value: "lavender",
-                            label: t("settings.application.accentLavender"),
-                          },
-                          {
-                            value: "blue",
-                            label: t("settings.application.accentBlue"),
-                          },
-                          {
-                            value: "teal",
-                            label: t("settings.application.accentTeal"),
-                          },
-                        ]}
-                        onChange={(v) =>
-                          persistAppearancePrefs({ accent: v as AccentTheme })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.fontScale")}</span>
-                      <p>{t("settings.application.fontScaleHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <Select
-                        className="caster-select"
-                        value={String(appearance.fontScale)}
-                        ariaLabel={t("settings.application.fontScale")}
-                        options={[
-                          { value: "0.9", label: "90 %" },
-                          { value: "1", label: "100 %" },
-                          { value: "1.1", label: "110 %" },
-                          { value: "1.25", label: "125 %" },
-                        ]}
-                        onChange={(v) =>
-                          persistAppearancePrefs({ fontScale: Number(v) })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.reduceMotion")}</span>
-                      <p>{t("settings.application.reduceMotionHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <SettingsToggle
-                        checked={appearance.reduceMotion}
-                        ariaLabel={t("settings.application.reduceMotion")}
-                        onChange={(checked) =>
-                          persistAppearancePrefs({ reduceMotion: checked })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.hud")}</span>
-                      <p>{t("settings.application.hudHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <SettingsToggle
-                        checked={overlayVisible}
-                        ariaLabel={t("settings.application.hud")}
-                        onChange={(checked) => {
-                          setOverlayVisible(checked);
-                          void invoke("set_overlay_visible", { visible: checked });
-                          void persist({ overlayVisible: checked });
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.hudOpacity")}</span>
-                    </div>
-                    <div className="caster-settings-row-control caster-settings-row-control--grow">
-                      <label className="caster-settings-range">
-                        <input
-                          type="range"
-                          min={40}
-                          max={100}
-                          value={Math.round(overlayOpacity * 100)}
-                          onChange={(e) => {
-                            const next = Number(e.target.value) / 100;
-                            setOverlayOpacity(next);
-                            void persist({ overlayOpacity: next });
-                          }}
-                        />
-                        <span>{Math.round(overlayOpacity * 100)} %</span>
-                      </label>
-                    </div>
-                  </div>
-                  <div className="caster-settings-row">
-                    <div className="caster-settings-row-label">
-                      <span>{t("settings.application.language")}</span>
-                      <p>{t("settings.application.languageHint")}</p>
-                    </div>
-                    <div className="caster-settings-row-control">
-                      <Select
-                        className="caster-select"
-                        value={shell.uiLocale}
-                        ariaLabel={t("settings.application.language")}
-                        options={[
-                          { value: "system", label: t("common.system") },
-                          ...localePreferenceOptions(),
-                        ]}
-                        onChange={(v) =>
-                          persistShellPrefs({ uiLocale: v as UiLocale })
-                        }
-                      />
-                    </div>
-                  </div>
-                </SettingsGroup>
-                <SettingsGroup title={t("settings.application.groupClicker")}>
+                <SettingsGroup
+                  title={t("settings.application.groupClicker")}
+                  hidden={
+                    !prefsMatch(
+                      prefsQuery,
+                      t("settings.application.groupClicker"),
+                      t("settings.application.state"),
+                      t("settings.application.liveMetrics"),
+                    )
+                  }
+                >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.application.state")}</span>
@@ -1186,28 +1293,62 @@ export function SettingsView({
                   </div>
                 </SettingsGroup>
               </>
-            ) : null}
+            </div>
 
-            {section === "hotkeys" ? (
-              <>
-                <h2 className="caster-settings-pane-title">{t("settings.hotkeys.paneTitle")}</h2>
-                <p className="caster-settings-pane-hint">
-                  {t("settings.hotkeys.paneHint")}
+            <div id="settings-anchor-hotkeys">
+              <h3 className="caster-settings-section-heading">{t("settings.hotkeys.paneTitle")}</h3>
+              <SettingsGroup
+                title={t("settings.hotkeys.groupTitle")}
+                hidden={
+                  !prefsMatch(
+                    prefsQuery,
+                    t("settings.hotkeys.paneTitle"),
+                    t("settings.hotkeys.groupTitle"),
+                  )
+                }
+              >
+                <HotkeySettings onBindingsChange={onHotkeysChange} />
+              </SettingsGroup>
+              <SettingsGroup
+                title={t("settings.hotkeys.editorGroupTitle")}
+                hidden={
+                  !prefsMatch(
+                    prefsQuery,
+                    t("settings.hotkeys.paneTitle"),
+                    t("settings.hotkeys.editorGroupTitle"),
+                    t("settings.application.shortcutsCheat"),
+                  )
+                }
+              >
+                <p className="caster-settings-group-hint">
+                  {t("settings.hotkeys.editorGroupHint")}
                 </p>
-                <SettingsGroup title={t("settings.hotkeys.groupTitle")}>
-                  <HotkeySettings onBindingsChange={onHotkeysChange} />
-                </SettingsGroup>
-              </>
-            ) : null}
+                <div className="caster-shortcuts-cheat caster-shortcuts-cheat--editor">
+                  {EDITOR_SHORTCUT_ROWS.map((row) => (
+                    <div key={row.labelKey} className="caster-shortcuts-cheat-line">
+                      {row.keys.map((k) => (
+                        <kbd key={k}>{k}</kbd>
+                      ))}{" "}
+                      {t(row.labelKey)}
+                    </div>
+                  ))}
+                </div>
+              </SettingsGroup>
+            </div>
 
-            {section === "security" ? (
-              <>
-                <h2 className="caster-settings-pane-title">{t("settings.security.paneTitle")}</h2>
-                <p className="caster-settings-pane-hint">
-                  {t("settings.security.paneHint")}
-                  {running ? t("settings.security.filterDisabled") : ""}
-                </p>
-                <SettingsGroup title={t("settings.security.filterGroup")}>
+            <div id="settings-anchor-security">
+              <h3 className="caster-settings-section-heading">{t("settings.security.paneTitle")}</h3>
+              <SettingsGroup
+                title={t("settings.security.filterGroup")}
+                hidden={
+                  !prefsMatch(
+                    prefsQuery,
+                    t("settings.security.paneTitle"),
+                    t("settings.security.filterGroup"),
+                    t("settings.security.foreground"),
+                  )
+                }
+              >
                   <p className="caster-settings-group-hint">
                     {t("settings.security.filterIntro")}
                   </p>
@@ -1231,8 +1372,17 @@ export function SettingsView({
                       onPresetsChange={persistPresets}
                     />
                   </div>
-                </SettingsGroup>
-                <SettingsGroup title={t("settings.security.displayGroup")}>
+              </SettingsGroup>
+              <SettingsGroup
+                title={t("settings.security.displayGroup")}
+                hidden={
+                  !prefsMatch(
+                    prefsQuery,
+                    t("settings.security.displayGroup"),
+                    t("settings.security.monitor"),
+                  )
+                }
+              >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.security.monitor")}</span>
@@ -1267,15 +1417,23 @@ export function SettingsView({
                       </div>
                     </div>
                   </div>
-                </SettingsGroup>
-              </>
-            ) : null}
+              </SettingsGroup>
+            </div>
 
-            {section === "data" ? (
-              <>
-                <h2 className="caster-settings-pane-title">{t("settings.data.paneTitle")}</h2>
-                <p className="caster-settings-pane-hint">{t("settings.data.paneHint")}</p>
-                <SettingsGroup title={t("settings.data.actionsGroup")}>
+            <div id="settings-anchor-data">
+              <h3 className="caster-settings-section-heading">{t("settings.data.paneTitle")}</h3>
+              <SettingsGroup
+                title={t("settings.data.actionsGroup")}
+                hidden={
+                  !prefsMatch(
+                    prefsQuery,
+                    t("settings.data.paneTitle"),
+                    t("settings.data.actionsGroup"),
+                    t("settings.data.openConfig"),
+                    t("settings.data.libraryBackup"),
+                  )
+                }
+              >
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
                       <span>{t("settings.data.openConfig")}</span>
@@ -1450,9 +1608,8 @@ export function SettingsView({
                       {t("settings.data.aboutFooter")}
                     </p>
                   </div>
-                </SettingsGroup>
-              </>
-            ) : null}
+              </SettingsGroup>
+            </div>
           </div>
         </div>
       </div>

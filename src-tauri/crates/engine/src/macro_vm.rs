@@ -10,7 +10,9 @@ use crate::event_bus::{EngineEvent, EventBus, LogLevel};
 use crate::input::{MouseButton, MouseInjector, Point, RecordingInjector};
 use crate::pause::PauseGate;
 use crate::scheduler::wait_until;
-use crate::schema::{ActionNode, MacroDocument, MacroProcessFilterMode, MacroValue};
+use crate::schema::{
+    ActionNode, MacroDocument, MacroOnError, MacroProcessFilterMode, MacroValue,
+};
 use crate::settings::ProcessFilter;
 use std::sync::Mutex;
 
@@ -222,6 +224,8 @@ impl MacroVm {
                 effective_filter.as_ref(),
                 run_doc.allow_network,
                 run_doc.allow_process,
+                run_doc.delay_scale,
+                run_doc.on_error,
             )?;
 
             iteration = iteration.saturating_add(1);
@@ -279,8 +283,17 @@ impl MacroVm {
         process_filter: Option<&Arc<Mutex<ProcessFilter>>>,
         allow_network: bool,
         allow_process: bool,
+        delay_scale: f64,
+        on_error: MacroOnError,
     ) -> Result<(), ActionError> {
-        for (index, action) in actions.iter().enumerate() {
+        let delay_scale = if delay_scale.is_finite() && delay_scale > 0.0 {
+            delay_scale.clamp(0.05, 20.0)
+        } else {
+            1.0
+        };
+        let mut index = 0usize;
+        while index < actions.len() {
+            let action = &actions[index];
             if cancel.is_cancelled() {
                 return Err(ActionError::Cancelled);
             }
@@ -302,21 +315,60 @@ impl MacroVm {
                 .map(|i| (i + 1).to_string())
                 .collect::<Vec<_>>()
                 .join(".");
+
+            if !action.is_enabled() {
+                bus.publish(EngineEvent::Log {
+                    level: LogLevel::Info,
+                    message: format!(
+                        "« {macro_name} » · passe {display_repeat} · étape {display_path} · skip (désactivée)"
+                    ),
+                });
+                index += 1;
+                continue;
+            }
+
+            let step_times = action.step_repeat();
+            let mut goto_index: Option<usize> = None;
+            for step_i in 0..step_times {
+            if cancel.is_cancelled() {
+                return Err(ActionError::Cancelled);
+            }
             bus.publish(EngineEvent::ActionStarted {
                 index: top_index,
                 path: path.clone(),
                 repeat: display_repeat,
             });
+            {
+                let vars: Vec<(String, String)> = env
+                    .snapshot()
+                    .into_iter()
+                    .map(|(k, v)| (k, crate::env::value_to_string_pub(&v)))
+                    .collect();
+                bus.publish(EngineEvent::EnvSnapshot { vars });
+            }
             bus.publish(EngineEvent::Log {
                 level: LogLevel::Info,
                 message: format!(
-                    "« {macro_name} » · passe {display_repeat} · étape {display_path} · {}",
+                    "« {macro_name} » · passe {display_repeat} · étape {display_path}{} · {}",
+                    if step_times > 1 {
+                        format!(" · ×{}/{}", step_i + 1, step_times)
+                    } else {
+                        String::new()
+                    },
                     action_kind_label(action)
                 ),
             });
 
+            let step_result: Result<(), ActionError> = (|| {
             match action {
-                ActionNode::MouseClick { id, button, x, y } => {
+                ActionNode::MouseClick {
+                    id,
+                    button,
+                    x,
+                    y,
+                    count,
+                    ..
+                } => {
                     let mut params = serde_json::json!({ "button": button, "id": id });
                     if let Some(x) = x {
                         params["x"] = serde_json::json!(x);
@@ -329,20 +381,42 @@ impl MacroVm {
                         cancel,
                         bus,
                     };
-                    self.registry.dispatch("mouse.click", &ctx)?;
+                    for _ in 0..(*count).max(1) {
+                        self.registry.dispatch("mouse.click", &ctx)?;
+                    }
                     trace.push(format!("click:{id}:{button}"));
                 }
-                ActionNode::MouseMove { id, x, y } => {
-                    let params = serde_json::json!({ "id": id, "x": x, "y": y });
-                    let ctx = ActionContext {
-                        parameters: &params,
-                        cancel,
-                        bus,
-                    };
-                    self.registry.dispatch("mouse.move", &ctx)?;
-                    trace.push(format!("move:{id}:{x},{y}"));
+                ActionNode::MouseMove {
+                    id,
+                    x,
+                    y,
+                    relative,
+                    ..
+                } => {
+                    if *relative {
+                        let cur = self
+                            .injector
+                            .cursor_position()
+                            .unwrap_or(Point { x: 0, y: 0 });
+                        self.injector
+                            .move_to(Point {
+                                x: cur.x + *x,
+                                y: cur.y + *y,
+                            })
+                            .map_err(|e| ActionError::Message(e.to_string()))?;
+                        trace.push(format!("move.rel:{id}:{x},{y}"));
+                    } else {
+                        let params = serde_json::json!({ "id": id, "x": x, "y": y });
+                        let ctx = ActionContext {
+                            parameters: &params,
+                            cancel,
+                            bus,
+                        };
+                        self.registry.dispatch("mouse.move", &ctx)?;
+                        trace.push(format!("move:{id}:{x},{y}"));
+                    }
                 }
-                ActionNode::MouseDown { id, button, x, y } => {
+                ActionNode::MouseDown { id, button, x, y, ..} => {
                     let mut params = serde_json::json!({ "button": button, "id": id });
                     if let Some(x) = x {
                         params["x"] = serde_json::json!(x);
@@ -358,7 +432,7 @@ impl MacroVm {
                     self.registry.dispatch("mouse.down", &ctx)?;
                     trace.push(format!("down:{id}:{button}"));
                 }
-                ActionNode::MouseUp { id, button, x, y } => {
+                ActionNode::MouseUp { id, button, x, y, ..} => {
                     let mut params = serde_json::json!({ "button": button, "id": id });
                     if let Some(x) = x {
                         params["x"] = serde_json::json!(x);
@@ -374,23 +448,23 @@ impl MacroVm {
                     self.registry.dispatch("mouse.up", &ctx)?;
                     trace.push(format!("up:{id}:{button}"));
                 }
-                ActionNode::Delay { id, ms } => {
-                    let params = serde_json::json!({ "ms": ms, "id": id });
+                ActionNode::Delay { id, ms, ..} => {
+                    let scaled = ((*ms as f64) * delay_scale).round().max(0.0) as u64;
+                    let params = serde_json::json!({ "ms": scaled, "id": id });
                     let ctx = ActionContext {
                         parameters: &params,
                         cancel,
                         bus,
                     };
                     self.registry.dispatch("delay", &ctx)?;
-                    trace.push(format!("delay:{id}:{ms}"));
+                    trace.push(format!("delay:{id}:{scaled}"));
                 }
                 ActionNode::ProcessRun {
                     id,
                     command,
                     args,
                     wait,
-                    timeout_ms,
-                } => {
+                    timeout_ms, ..} => {
                     let command = env.interpolate(command);
                     let args: Vec<String> = args.iter().map(|a| env.interpolate(a)).collect();
                     let params = serde_json::json!({
@@ -422,8 +496,7 @@ impl MacroVm {
                     headers,
                     status_var,
                     body_var,
-                    fail_on_status,
-                } => {
+                    fail_on_status, ..} => {
                     if !allow_network {
                         return Err(ActionError::Message(
                             "http.request disabled (network permission required)".into(),
@@ -466,8 +539,7 @@ impl MacroVm {
                     id,
                     source_var,
                     path,
-                    dest_var,
-                } => {
+                    dest_var, ..} => {
                     let source = env
                         .get(source_var)
                         .ok_or_else(|| {
@@ -484,7 +556,7 @@ impl MacroVm {
                     env.set(dest_var.clone(), extracted);
                     trace.push(format!("json.path:{id}:{path}"));
                 }
-                ActionNode::MacroRun { id, macro_id } => {
+                ActionNode::MacroRun { id, macro_id, ..} => {
                     let mid = env.interpolate(macro_id);
                     if mid.trim().is_empty() {
                         return Err(ActionError::Message(
@@ -494,7 +566,7 @@ impl MacroVm {
                     nest_run_macro(&mid, &self.injector, cancel, pause, bus)?;
                     trace.push(format!("macro.run:{id}:{mid}"));
                 }
-                ActionNode::ClickerStart { id, preset_id } => {
+                ActionNode::ClickerStart { id, preset_id, ..} => {
                     let pid = env.interpolate(preset_id);
                     if pid.trim().is_empty() {
                         return Err(ActionError::Message(
@@ -509,7 +581,7 @@ impl MacroVm {
                     cb(&pid)?;
                     trace.push(format!("clicker.start:{id}:{pid}"));
                 }
-                ActionNode::KeyTap { id, key, mods } => {
+                ActionNode::KeyTap { id, key, mods, ..} => {
                     let key = env.interpolate(key);
                     let params = serde_json::json!({
                         "id": id,
@@ -524,7 +596,7 @@ impl MacroVm {
                     self.registry.dispatch("key.tap", &ctx)?;
                     trace.push(format!("key:{id}:{key}"));
                 }
-                ActionNode::KeyDown { id, key, mods } => {
+                ActionNode::KeyDown { id, key, mods, ..} => {
                     let key = env.interpolate(key);
                     let params = serde_json::json!({
                         "id": id,
@@ -539,7 +611,7 @@ impl MacroVm {
                     self.registry.dispatch("key.down", &ctx)?;
                     trace.push(format!("keydown:{id}:{key}"));
                 }
-                ActionNode::KeyUp { id, key, mods } => {
+                ActionNode::KeyUp { id, key, mods, ..} => {
                     let key = env.interpolate(key);
                     let params = serde_json::json!({
                         "id": id,
@@ -554,7 +626,7 @@ impl MacroVm {
                     self.registry.dispatch("key.up", &ctx)?;
                     trace.push(format!("keyup:{id}:{key}"));
                 }
-                ActionNode::MouseWheel { id, delta, x, y } => {
+                ActionNode::MouseWheel { id, delta, x, y, ..} => {
                     let params = serde_json::json!({
                         "id": id,
                         "delta": delta,
@@ -569,14 +641,14 @@ impl MacroVm {
                     self.registry.dispatch("mouse.wheel", &ctx)?;
                     trace.push(format!("wheel:{id}:{delta}"));
                 }
-                ActionNode::ClipboardSet { id, text } => {
+                ActionNode::ClipboardSet { id, text, ..} => {
                     let text = env.interpolate(text);
                     self.injector
                         .clipboard_set(&text)
                         .map_err(|e| ActionError::Message(e.to_string()))?;
                     trace.push(format!("clipset:{id}"));
                 }
-                ActionNode::ClipboardGet { id, name } => {
+                ActionNode::ClipboardGet { id, name, ..} => {
                     let text = self
                         .injector
                         .clipboard_get()
@@ -584,7 +656,7 @@ impl MacroVm {
                     env.set(name.clone(), MacroValue::String(text));
                     trace.push(format!("clipget:{id}:{name}"));
                 }
-                ActionNode::VarSet { id, name, value } => {
+                ActionNode::VarSet { id, name, value, ..} => {
                     let value = match value {
                         MacroValue::String(s) => MacroValue::String(env.interpolate(s)),
                         other => other.clone(),
@@ -592,12 +664,154 @@ impl MacroVm {
                     env.set(name.clone(), value.clone());
                     trace.push(format!("var:{id}:{name}"));
                 }
+                ActionNode::WindowFocus { id, title, ..} => {
+                    let title = env.interpolate(title);
+                    let ok = crate::input::focus_window_by_title(&title);
+                    bus.publish(EngineEvent::Log {
+                        level: if ok { LogLevel::Info } else { LogLevel::Warn },
+                        message: format!(
+                            "window.focus « {title} » {}",
+                            if ok { "ok" } else { "introuvable" }
+                        ),
+                    });
+                    if !ok {
+                        return Err(ActionError::Message(format!(
+                            "window.focus: aucune fenêtre « {title} »"
+                        )));
+                    }
+                    trace.push(format!("winfocus:{id}"));
+                }
+                ActionNode::AppNotify { id, title, body, ..} => {
+                    let title = env.interpolate(title);
+                    let body = env.interpolate(body);
+                    bus.publish(EngineEvent::Log {
+                        level: LogLevel::Info,
+                        message: format!("notify: {title} — {body}"),
+                    });
+                    trace.push(format!("notify:{id}"));
+                }
+                ActionNode::ScreenImage {
+                    id,
+                    path: img_path,
+                    x,
+                    y,
+                    x2,
+                    y2,
+                    threshold,
+                    timeout_ms,
+                    dest_x,
+                    dest_y,
+                    move_cursor,
+                    ..
+                } => {
+                    let img_path = env.interpolate(img_path);
+                    let threshold = (*threshold).clamp(1, 100);
+                    let deadline = if *timeout_ms == 0 {
+                        None
+                    } else {
+                        Some(Instant::now() + Duration::from_millis(*timeout_ms))
+                    };
+                    let region = match (x2, y2) {
+                        (Some(x2), Some(y2)) if *x2 != *x || *y2 != *y => Some((*x, *y, *x2, *y2)),
+                        _ => None,
+                    };
+                    let mut hit = (*x, *y);
+                    loop {
+                        if cancel.is_cancelled() {
+                            return Err(ActionError::Cancelled);
+                        }
+                        let found = if let Some((x1, y1, rx2, ry2)) = region {
+                            crate::screen_match::find_template_in_region(
+                                std::path::Path::new(&img_path),
+                                x1,
+                                y1,
+                                rx2,
+                                ry2,
+                                threshold,
+                                4,
+                            )
+                            .map(|o| o.map(|(fx, fy)| (fx, fy)))
+                        } else {
+                            crate::screen_match::template_matches(
+                                std::path::Path::new(&img_path),
+                                *x,
+                                *y,
+                                threshold,
+                            )
+                            .map(|ok| if ok { Some((*x, *y)) } else { None })
+                        };
+                        match found {
+                            Ok(Some(p)) => {
+                                hit = p;
+                                break;
+                            }
+                            Ok(None) => {
+                                if deadline.map(|d| Instant::now() >= d).unwrap_or(true) {
+                                    return Err(ActionError::Message(format!(
+                                        "screen.image: pas de match « {img_path} » (seuil {threshold}%)"
+                                    )));
+                                }
+                                if !wait_until(
+                                    Instant::now() + Duration::from_millis(100),
+                                    cancel,
+                                ) {
+                                    return Err(ActionError::Cancelled);
+                                }
+                            }
+                            Err(e) => return Err(ActionError::Message(e.to_string())),
+                        }
+                    }
+                    if let Some(v) = dest_x {
+                        if !v.trim().is_empty() {
+                            env.set(v.clone(), MacroValue::Number(hit.0 as f64));
+                        }
+                    }
+                    if let Some(v) = dest_y {
+                        if !v.trim().is_empty() {
+                            env.set(v.clone(), MacroValue::Number(hit.1 as f64));
+                        }
+                    }
+                    if *move_cursor {
+                        self.injector
+                            .move_to(Point { x: hit.0, y: hit.1 })
+                            .map_err(|e| ActionError::Message(e.to_string()))?;
+                    }
+                    trace.push(format!("screenimg:{id}"));
+                }
+                ActionNode::FileCopy { id, from, to, ..} => {
+                    if !allow_process {
+                        return Err(ActionError::Message(
+                            "file.copy blocked (allowProcess=false)".into(),
+                        ));
+                    }
+                    let from = env.interpolate(from);
+                    let to = env.interpolate(to);
+                    std::fs::copy(&from, &to).map_err(|e| {
+                        ActionError::Message(format!("file.copy {from} → {to}: {e}"))
+                    })?;
+                    trace.push(format!("filecopy:{id}"));
+                }
+                ActionNode::CheckpointSave { id, name, ..} => {
+                    let name = env.interpolate(name);
+                    env.set(
+                        format!("__checkpoint_{name}"),
+                        MacroValue::String("1".into()),
+                    );
+                    trace.push(format!("cpsave:{id}:{name}"));
+                }
+                ActionNode::CheckpointResume { id, name, ..} => {
+                    let name = env.interpolate(name);
+                    env.set(
+                        "__checkpoint_resume",
+                        MacroValue::String(name.clone()),
+                    );
+                    trace.push(format!("cpresume:{id}:{name}"));
+                }
                 ActionNode::ControlIf {
                     id,
                     condition,
                     then,
-                    else_branch,
-                } => {
+                    else_branch, ..} => {
                     let take_then = env.eval_condition(condition)?;
                     trace.push(format!("if:{id}:{}", if take_then { "then" } else { "else" }));
                     let branch = if take_then { then } else { else_branch };
@@ -617,14 +831,15 @@ impl MacroVm {
                         process_filter,
                         allow_network,
                         allow_process,
+                        delay_scale,
+                        on_error,
                     )?;
                 }
                 ActionNode::ControlWhile {
                     id,
                     condition,
                     body,
-                    max_iterations,
-                } => {
+                    max_iterations, ..} => {
                     let mut loops = 0u32;
                     while env.eval_condition(condition)? {
                         if cancel.is_cancelled() {
@@ -637,7 +852,7 @@ impl MacroVm {
                         }
                         let mut body_prefix = path.clone();
                         body_prefix.push(0);
-                        self.execute_actions(
+                        match self.execute_actions(
                             body,
                             env,
                             cancel,
@@ -650,12 +865,85 @@ impl MacroVm {
                             process_filter,
                             allow_network,
                             allow_process,
-                        )?;
+                            delay_scale,
+                            on_error,
+                        ) {
+                            Err(ActionError::FlowBreak) => break,
+                            Err(ActionError::FlowContinue) => {
+                                loops = loops.saturating_add(1);
+                                continue;
+                            }
+                            Err(e) => return Err(e),
+                            Ok(()) => {}
+                        }
                         loops = loops.saturating_add(1);
                     }
                     trace.push(format!("while:{id}:{loops}"));
                 }
+                ActionNode::TextType { id, text, .. } => {
+                    let text = env.interpolate(text);
+                    let previous = self.injector.clipboard_get().unwrap_or_default();
+                    self.injector
+                        .clipboard_set(&text)
+                        .map_err(|e| ActionError::Message(e.to_string()))?;
+                    self.injector
+                        .key_chord_tap("V", true, false, false)
+                        .map_err(|e| ActionError::Message(e.to_string()))?;
+                    let _ = self.injector.clipboard_set(&previous);
+                    trace.push(format!("text.type:{id}"));
+                }
+                ActionNode::MetaComment { id, text, .. } => {
+                    // No-op separator / comment row.
+                    let _ = (id, text);
+                    trace.push(format!("meta.comment:{id}"));
+                }
+                other => {
+                    crate::macro_catalog::execute_catalog_action(
+                        other,
+                        env,
+                        self.injector.as_ref(),
+                        cancel,
+                        allow_process,
+                        allow_network,
+                        trace,
+                    )?;
+                }
             }
+            Ok(())
+            })();
+
+            match step_result {
+                Ok(()) => {}
+                Err(ActionError::Cancelled) => return Err(ActionError::Cancelled),
+                Err(ActionError::FlowBreak) | Err(ActionError::FlowContinue) => {
+                    return step_result;
+                }
+                Err(ActionError::FlowGoto(label)) => {
+                    let target = actions.iter().position(|a| {
+                        matches!(a, ActionNode::ControlLabel { name, .. } if name == &label)
+                    });
+                    let Some(ti) = target else {
+                        return Err(ActionError::Message(format!(
+                            "control.goto: label « {label} » introuvable"
+                        )));
+                    };
+                    goto_index = Some(ti);
+                    break;
+                }
+                Err(e) if matches!(on_error, MacroOnError::Continue) => {
+                    bus.publish(EngineEvent::Log {
+                        level: LogLevel::Warn,
+                        message: format!("onError=continue · {e}"),
+                    });
+                }
+                Err(e) => return Err(e),
+            }
+            } // step_times
+            if let Some(ti) = goto_index {
+                index = ti;
+                continue;
+            }
+            index += 1;
         }
         Ok(())
     }
@@ -736,6 +1024,23 @@ fn action_kind_label(action: &ActionNode) -> String {
         ActionNode::VarSet { name, .. } => format!("var.set {name}"),
         ActionNode::ControlIf { .. } => "control.if".into(),
         ActionNode::ControlWhile { .. } => "control.while".into(),
+        ActionNode::WindowFocus { title, .. } => format!("window.focus {title}"),
+        ActionNode::AppNotify { title, .. } => format!("app.notify {title}"),
+        ActionNode::FileCopy { from, to, .. } => format!("file.copy {from} → {to}"),
+        ActionNode::CheckpointSave { name, .. } => format!("checkpoint.save {name}"),
+        ActionNode::CheckpointResume { name, .. } => format!("checkpoint.resume {name}"),
+        ActionNode::ScreenImage { path, x, y, .. } => {
+            format!("screen.image {path} @ {x},{y}")
+        }
+        ActionNode::TextType { text, .. } => {
+            let preview: String = text.chars().take(24).collect();
+            format!("text.type {preview}")
+        }
+        ActionNode::MetaComment { text, .. } => {
+            let preview: String = text.chars().take(24).collect();
+            format!("meta.comment {preview}")
+        }
+        other => format!("{:?}", std::mem::discriminant(other)),
     }
 }
 

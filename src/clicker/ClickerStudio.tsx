@@ -1,5 +1,11 @@
-import { useCallback, useState, type KeyboardEvent } from "react";
-import { useTitleBarSlot } from "../ui/shell/TitleBarContext";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { Crosshair, Map as MapIcon, MousePointer2 } from "lucide-react";
+import { InspectorPanel, useTitleBarSlot } from "../ui/shell";
 import type { EngineStatus, HotkeyBindings } from "../macros/types";
 import type { ThemeMode } from "../theme";
 import { useT } from "../i18n";
@@ -7,6 +13,8 @@ import { ClickerMetaBar, ClickerMetaTools } from "./ClickerMetaBar";
 import { ClickerTitleBarTools } from "./ClickerTitleBarTools";
 import { ClickerZonePreview } from "./ClickerZonePreview";
 import { ClickerTargetPreview } from "./ClickerTargetPreview";
+import { ClickerCadencePulse } from "./ClickerCadencePulse";
+import { ClickerSequenceTimeline } from "./ClickerSequenceTimeline";
 import { ClickerEntrySection } from "./sections/ClickerEntrySection";
 import { ClickerLimitsSection } from "./sections/ClickerLimitsSection";
 import { ClickerTargetSection } from "./sections/ClickerTargetSection";
@@ -29,9 +37,19 @@ type Props = {
   active?: boolean;
 };
 
-type InspectorTab = "entry" | "target" | "zones" | "limits";
+type SceneLayer = "target" | "zones";
+type TargetMode = "cursor" | "fixed" | "sequence" | "circle";
 
-const TAB_IDS: InspectorTab[] = ["entry", "target", "zones", "limits"];
+function currentTargetMode(e: {
+  pointsEnabled: boolean;
+  targetFixed: boolean;
+  circleEnabled: boolean;
+}): TargetMode {
+  if (e.pointsEnabled) return "sequence";
+  if (e.circleEnabled) return "circle";
+  if (e.targetFixed) return "fixed";
+  return "cursor";
+}
 
 export function ClickerStudio({
   presetId,
@@ -48,14 +66,19 @@ export function ClickerStudio({
   active = true,
 }: Props) {
   const t = useT();
-  const [tab, setTab] = useState<InspectorTab>("entry");
-
-  const tabs: { id: InspectorTab; label: string }[] = [
-    { id: "entry", label: t("clicker.tabs.entry") },
-    { id: "target", label: t("clicker.tabs.target") },
-    { id: "zones", label: t("clicker.tabs.zones") },
-    { id: "limits", label: t("clicker.tabs.limits") },
-  ];
+  const [sceneLayer, setSceneLayer] = useState<SceneLayer>("target");
+  const [propsWidth, setPropsWidth] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem("caster-clicker-props-w"));
+      if (Number.isFinite(n)) return Math.max(220, Math.min(380, Math.round(n)));
+    } catch {
+      /* ignore */
+    }
+    return 280;
+  });
+  const propsWidthRef = useRef(propsWidth);
+  propsWidthRef.current = propsWidth;
+  const propsDragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   const handleDirtyChange = useCallback(
     (dirty: boolean) => onDirtyChange?.(presetId, dirty),
@@ -85,119 +108,279 @@ export function ClickerStudio({
     { active },
   );
 
-  const onTabKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {
-    const i = TAB_IDS.indexOf(tab);
-    if (i < 0) return;
-    let next = i;
-    if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
-      next = (i + 1) % TAB_IDS.length;
-    } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
-      next = (i - 1 + TAB_IDS.length) % TAB_IDS.length;
-    } else if (ev.key === "Home") {
-      next = 0;
-    } else if (ev.key === "End") {
-      next = TAB_IDS.length - 1;
+  const mode = currentTargetMode(editor);
+
+  const setMode = (next: TargetMode) => {
+    if (editor.editDisabled) return;
+    if (next === "cursor") {
+      editor.setTargetFixed(false);
+      editor.setPointsEnabled(false);
+      editor.setCircleEnabled(false);
+    } else if (next === "fixed") {
+      editor.setTargetFixed(true);
+      editor.setPointsEnabled(false);
+      editor.setCircleEnabled(false);
+    } else if (next === "circle") {
+      editor.setCircleEnabled(true);
+      editor.setTargetFixed(false);
+      editor.setPointsEnabled(false);
     } else {
-      return;
+      editor.setPointsEnabled(true);
+      editor.setCircleEnabled(false);
+      editor.setTargetFixed(false);
     }
-    ev.preventDefault();
-    setTab(TAB_IDS[next]!);
-    const el = document.getElementById(`clicker-tab-${TAB_IDS[next]}`);
-    el?.focus();
   };
 
-  const paneClass = [
-    "caster-clicker-inspector-pane",
-    tab === "entry" ? "caster-clicker-inspector-pane--entry" : "",
-    tab === "target" || tab === "zones"
-      ? "caster-clicker-inspector-pane--zones"
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const onPropsResizePointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      propsDragRef.current = {
+        startX: e.clientX,
+        startW: propsWidthRef.current,
+      };
+      document.body.classList.add("is-inspector-resizing");
+    },
+    [],
+  );
+
+  const onPropsResizePointerMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = propsDragRef.current;
+      if (!drag) return;
+      const next = Math.max(
+        220,
+        Math.min(380, Math.round(drag.startW + (drag.startX - e.clientX))),
+      );
+      propsWidthRef.current = next;
+      setPropsWidth(next);
+    },
+    [],
+  );
+
+  const onPropsResizePointerUp = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (!propsDragRef.current) return;
+      propsDragRef.current = null;
+      document.body.classList.remove("is-inspector-resizing");
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      try {
+        localStorage.setItem(
+          "caster-clicker-props-w",
+          String(propsWidthRef.current),
+        );
+      } catch {
+        /* ignore */
+      }
+    },
+    [],
+  );
+
+  const showSequenceChrome = sceneLayer === "target" && mode === "sequence";
+  const hasFixedPoint =
+    Number.isFinite(editor.targetX) && Number.isFinite(editor.targetY);
+  const showFixedEmpty =
+    sceneLayer === "target" && mode === "fixed" && !hasFixedPoint;
+  const showSequenceEmpty =
+    sceneLayer === "target" && mode === "sequence" && editor.points.length === 0;
+  const showZonesEmpty =
+    sceneLayer === "zones" &&
+    (editor.zoneModel?.customZones?.length ?? 0) === 0;
 
   return (
-    <div className="caster-page caster-clicker-studio">
+    <div className="caster-page caster-clicker-studio caster-clicker-studio--editor">
       {titleBarPortal}
-      <div className="caster-clicker-center">
-        <div className="caster-clicker-studio-main">
-          <div
-            className="caster-segmented caster-segmented--wide caster-clicker-nav"
-            role="tablist"
-            aria-label={t("clicker.tabs.navAria")}
-            onKeyDown={onTabKeyDown}
-          >
-            {tabs.map((item) => (
+      <div className="caster-editor-layout">
+        <div className="caster-clicker-scene" aria-label={t("clicker.editor.sceneAria")}>
+          <div className="caster-clicker-scene-chrome">
+            <div
+              className="caster-segmented"
+              role="tablist"
+              aria-label={t("clicker.scenario.mapLayerAria")}
+            >
               <button
-                key={item.id}
-                id={`clicker-tab-${item.id}`}
                 type="button"
                 role="tab"
-                aria-selected={tab === item.id}
-                aria-controls={`clicker-panel-${item.id}`}
-                tabIndex={tab === item.id ? 0 : -1}
+                aria-selected={sceneLayer === "target"}
                 className={[
                   "caster-segmented-btn",
-                  tab === item.id ? "active" : "",
+                  sceneLayer === "target" ? "active" : "",
                 ].join(" ")}
-                onClick={() => setTab(item.id)}
+                onClick={() => setSceneLayer("target")}
               >
-                {item.label}
+                <Crosshair size={13} aria-hidden />
+                {t("clicker.editor.layerTarget")}
               </button>
-            ))}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sceneLayer === "zones"}
+                className={[
+                  "caster-segmented-btn",
+                  sceneLayer === "zones" ? "active" : "",
+                ].join(" ")}
+                onClick={() => setSceneLayer("zones")}
+              >
+                <MapIcon size={13} aria-hidden />
+                {t("clicker.editor.layerZones")}
+              </button>
+            </div>
+
+            {sceneLayer === "target" ? (
+              <div
+                className="caster-segmented"
+                role="radiogroup"
+                aria-label={t("clicker.editor.modeAria")}
+              >
+                {(
+                  [
+                    ["cursor", t("clicker.editor.modeCursor"), MousePointer2],
+                    ["fixed", t("clicker.editor.modeFixed"), Crosshair],
+                    ["circle", t("clicker.editor.modeCircle"), Crosshair],
+                    ["sequence", t("clicker.editor.modeSequence"), MapIcon],
+                  ] as const
+                ).map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === id}
+                    className={[
+                      "caster-segmented-btn",
+                      mode === id ? "active" : "",
+                    ].join(" ")}
+                    disabled={editor.editDisabled}
+                    onClick={() => setMode(id)}
+                  >
+                    <Icon size={13} aria-hidden />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <ClickerCadencePulse editor={editor} />
           </div>
-          <div className={paneClass}>
-            {/* Mount only the active tab — keeps process-icon polling / maps off-screen. */}
-            {tab === "entry" ? (
-              <div
-                id="clicker-panel-entry"
-                className="caster-clicker-tab-panel"
-                role="tabpanel"
-                aria-labelledby="clicker-tab-entry"
-              >
-                <ClickerEntrySection editor={editor} />
+
+          <div className="caster-clicker-scene-stage">
+            {sceneLayer === "target" ? (
+              <ClickerTargetPreview editor={editor} />
+            ) : (
+              <ClickerZonePreview editor={editor} />
+            )}
+
+            {mode === "cursor" && sceneLayer === "target" ? (
+              <p className="caster-clicker-scene-hint">
+                {t("clicker.editor.emptyCursor")}
+              </p>
+            ) : null}
+
+            {mode === "circle" && sceneLayer === "target" ? (
+              <div className="caster-clicker-scene-hint caster-clicker-circle-fields">
+                <label>
+                  R
+                  <input
+                    type="number"
+                    min={1}
+                    max={2000}
+                    value={editor.circleRadius}
+                    disabled={editor.editDisabled}
+                    onChange={(ev) =>
+                      editor.setCircleRadius(Number(ev.target.value) || 1)
+                    }
+                  />
+                </label>
+                <label>
+                  N
+                  <input
+                    type="number"
+                    min={3}
+                    max={64}
+                    value={editor.circleCount}
+                    disabled={editor.editDisabled}
+                    onChange={(ev) =>
+                      editor.setCircleCount(Number(ev.target.value) || 3)
+                    }
+                  />
+                </label>
               </div>
             ) : null}
-            {tab === "target" ? (
-              <div
-                id="clicker-panel-target"
-                className="caster-clicker-tab-panel"
-                role="tabpanel"
-                aria-labelledby="clicker-tab-target"
-              >
-                <div className="caster-clicker-zones-split">
-                  <ClickerTargetSection editor={editor} />
-                  <ClickerTargetPreview editor={editor} />
-                </div>
+
+            {showFixedEmpty ? (
+              <div className="caster-clicker-scene-empty">
+                <strong>{t("clicker.editor.emptyFixed")}</strong>
+                <p>{t("clicker.editor.emptyFixedLead")}</p>
+                <button
+                  type="button"
+                  className="caster-btn caster-btn-primary"
+                  disabled={editor.editDisabled || editor.capturingPoints}
+                  onClick={() => void editor.onTogglePointCapture()}
+                >
+                  {t("clicker.editor.emptyFixed")}
+                </button>
               </div>
             ) : null}
-            {tab === "zones" ? (
-              <div
-                id="clicker-panel-zones"
-                className="caster-clicker-tab-panel"
-                role="tabpanel"
-                aria-labelledby="clicker-tab-zones"
-              >
-                <div className="caster-clicker-zones-split">
-                  <ClickerZonesSection editor={editor} />
-                  <ClickerZonePreview editor={editor} />
-                </div>
+
+            {showSequenceEmpty ? (
+              <div className="caster-clicker-scene-empty">
+                <strong>{t("clicker.editor.emptySequence")}</strong>
+                <p>{t("clicker.editor.emptySequenceLead")}</p>
+                <button
+                  type="button"
+                  className="caster-btn caster-btn-primary"
+                  disabled={editor.editDisabled || editor.capturingPoints}
+                  onClick={() => void editor.onTogglePointCapture()}
+                >
+                  {t("clicker.editor.emptySequence")}
+                </button>
               </div>
             ) : null}
-            {tab === "limits" ? (
-              <div
-                id="clicker-panel-limits"
-                className="caster-clicker-tab-panel"
-                role="tabpanel"
-                aria-labelledby="clicker-tab-limits"
-              >
-                <ClickerLimitsSection
-                  editor={editor}
-                  onOpenProcessSettings={onOpenProcessSettings}
-                />
+
+            {showZonesEmpty ? (
+              <div className="caster-clicker-scene-empty">
+                <strong>{t("clicker.editor.emptyZones")}</strong>
+                <p>{t("clicker.editor.emptyZonesLead")}</p>
               </div>
             ) : null}
           </div>
+
+          {showSequenceChrome ? (
+            <ClickerSequenceTimeline editor={editor} />
+          ) : null}
+        </div>
+
+        <div
+          className="caster-inspector-shell"
+          style={{ width: propsWidth }}
+        >
+          <div
+            className="caster-inspector-splitter"
+            role="separator"
+            aria-orientation="vertical"
+            onPointerDown={onPropsResizePointerDown}
+            onPointerMove={onPropsResizePointerMove}
+            onPointerUp={onPropsResizePointerUp}
+            onPointerCancel={onPropsResizePointerUp}
+          />
+          <InspectorPanel
+            title={false}
+            ariaLabel={t("clicker.editor.inspectorAria")}
+          >
+            <ClickerEntrySection editor={editor} />
+            {sceneLayer === "target" ? (
+              <ClickerTargetSection editor={editor} />
+            ) : (
+              <ClickerZonesSection editor={editor} />
+            )}
+            <ClickerLimitsSection
+              editor={editor}
+              onOpenProcessSettings={onOpenProcessSettings}
+            />
+          </InspectorPanel>
         </div>
       </div>
     </div>

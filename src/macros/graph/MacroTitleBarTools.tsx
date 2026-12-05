@@ -10,6 +10,7 @@ import {
   Lock,
   TestTube2,
   LockOpen,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -24,6 +25,7 @@ import { useT } from "../../i18n";
 import {
   ActionPickerMenu,
   ContextMenu,
+  DropdownMenu,
   EditorToolbar,
   Tooltip,
   findMenuItem,
@@ -73,6 +75,8 @@ type Props = {
   addMenuItems?: ActionPickerEntry[];
   dryRun?: boolean;
   onDryRunChange?: (dryRun: boolean) => void;
+  stepMode?: boolean;
+  onStepModeChange?: (stepMode: boolean) => void;
 };
 
 export function MacroTitleBarTools({
@@ -113,6 +117,8 @@ export function MacroTitleBarTools({
   addMenuItems,
   dryRun = false,
   onDryRunChange,
+  stepMode = false,
+  onStepModeChange,
 }: Props) {
   const t = useT();
   const toolbarCtx = useContextMenuState();
@@ -127,23 +133,45 @@ export function MacroTitleBarTools({
       ? t("shell.exec.resume")
       : t("shell.exec.stop");
 
-  const contextItems: MenuItemDef[] = useMemo(
+  const overflowItems: MenuItemDef[] = useMemo(
     () => [
       {
-        id: "undo",
-        label: t("macros.toolbar.undo"),
-        icon: <Undo2 size={14} />,
-        disabled: locked || busy || !canUndo || !onUndo,
-        onSelect: () => onUndo?.(),
+        id: "cut",
+        label: t("macros.toolbar.cutSteps"),
+        icon: <Scissors size={14} />,
+        disabled: locked || busy || !canCutSteps || !onCutSteps,
+        onSelect: () => onCutSteps?.(),
       },
       {
-        id: "redo",
-        label: t("macros.toolbar.redo"),
-        icon: <Redo2 size={14} />,
-        disabled: locked || busy || !canRedo || !onRedo,
-        onSelect: () => onRedo?.(),
+        id: "copy",
+        label: t("macros.toolbar.copySteps"),
+        icon: <Copy size={14} />,
+        disabled: locked || busy || !canCopySteps || !onCopySteps,
+        onSelect: () => onCopySteps?.(),
       },
-      { id: "sep-history", label: "", separator: true },
+      {
+        id: "paste",
+        label: t("macros.toolbar.pasteSteps"),
+        icon: <ClipboardPaste size={14} />,
+        disabled: locked || busy || !canPasteSteps || !onPasteSteps,
+        onSelect: () => onPasteSteps?.(),
+      },
+      { id: "sep-move", label: "", separator: true },
+      {
+        id: "move-up",
+        label: t("macros.menu.ctx.moveUp"),
+        icon: <ArrowUp size={14} />,
+        disabled: locked || busy || !canMoveUp || !onMoveUp,
+        onSelect: () => onMoveUp?.(),
+      },
+      {
+        id: "move-down",
+        label: t("macros.menu.ctx.moveDown"),
+        icon: <ArrowDown size={14} />,
+        disabled: locked || busy || !canMoveDown || !onMoveDown,
+        onSelect: () => onMoveDown?.(),
+      },
+      { id: "sep-capture", label: "", separator: true },
       ...(recording
         ? ([
             recordPaused
@@ -175,24 +203,7 @@ export function MacroTitleBarTools({
               onSelect: onStartRecord,
             },
           ] satisfies MenuItemDef[])),
-      { id: "sep-ctx-run", label: "", separator: true },
-      {
-        id: "test",
-        label: t("macros.toolbar.test"),
-        icon: <Play size={14} />,
-        disabled: busy,
-        onSelect: onPlay,
-      },
       { id: "sep-io", label: "", separator: true },
-      {
-        id: "lock",
-        label: locked
-          ? t("macros.toolbar.unlockTitle")
-          : t("macros.toolbar.lockTitle"),
-        icon: locked ? <LockOpen size={14} /> : <Lock size={14} />,
-        disabled: loading || !onLockChange,
-        onSelect: () => onLockChange?.(!locked),
-      },
       {
         id: "import",
         label: t("macros.menu.more.import"),
@@ -207,8 +218,18 @@ export function MacroTitleBarTools({
         disabled: loading || busy || !onExport,
         onSelect: () => onExport?.(),
       },
+      {
+        id: "lock",
+        label: locked
+          ? t("macros.toolbar.unlockTitle")
+          : t("macros.toolbar.lockTitle"),
+        icon: locked ? <LockOpen size={14} /> : <Lock size={14} />,
+        disabled: loading || !onLockChange,
+        onSelect: () => onLockChange?.(!locked),
+      },
       ...(onBack
         ? [
+            { id: "sep-back", label: "", separator: true },
             {
               id: "back",
               label: t("macros.toolbar.back"),
@@ -224,23 +245,30 @@ export function MacroTitleBarTools({
       busy,
       loading,
       mutateDisabled,
-      canUndo,
-      onUndo,
-      canRedo,
-      onRedo,
+      canCutSteps,
+      onCutSteps,
+      canCopySteps,
+      onCopySteps,
+      canPasteSteps,
+      onPasteSteps,
+      canMoveUp,
+      onMoveUp,
+      canMoveDown,
+      onMoveDown,
       recording,
       recordPaused,
       onResumeRecord,
       onPauseRecord,
       onStopRecord,
       onStartRecord,
-      onPlay,
       onImport,
       onExport,
       onLockChange,
       onBack,
     ],
   );
+
+  const contextItems = overflowItems;
 
   return (
     <div className="caster-titlebar-toolbar-root">
@@ -251,18 +279,6 @@ export function MacroTitleBarTools({
           <>
             {meta ? (
               <div className="caster-toolbar-meta">{meta}</div>
-            ) : null}
-            {onBack ? (
-              <Tooltip side="bottom" content={t("macros.toolbar.back")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  onClick={onBack}
-                  aria-label={t("macros.toolbar.back")}
-                >
-                  <ArrowLeft size={14} aria-hidden />
-                </button>
-              </Tooltip>
             ) : null}
             <div className="caster-toolbar-group">
               <Tooltip side="bottom" content={t("macros.toolbar.undoTitle")}>
@@ -303,41 +319,6 @@ export function MacroTitleBarTools({
               </div>
             ) : null}
             <div className="caster-toolbar-group">
-              <Tooltip side="bottom" content={t("macros.toolbar.cutStepsTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={locked || busy || !canCutSteps || !onCutSteps}
-                  aria-label={t("macros.toolbar.cutSteps")}
-                  onClick={() => onCutSteps?.()}
-                >
-                  <Scissors size={14} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip side="bottom" content={t("macros.toolbar.copyStepsTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={locked || busy || !canCopySteps || !onCopySteps}
-                  aria-label={t("macros.toolbar.copySteps")}
-                  onClick={() => onCopySteps?.()}
-                >
-                  <Copy size={14} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip side="bottom" content={t("macros.toolbar.pasteStepsTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={
-                    locked || busy || !canPasteSteps || !onPasteSteps
-                  }
-                  aria-label={t("macros.toolbar.pasteSteps")}
-                  onClick={() => onPasteSteps?.()}
-                >
-                  <ClipboardPaste size={14} aria-hidden />
-                </button>
-              </Tooltip>
               <Tooltip side="bottom" content={t("macros.toolbar.deleteStepsTitle")}>
                 <button
                   type="button"
@@ -351,146 +332,39 @@ export function MacroTitleBarTools({
                   <Trash2 size={14} aria-hidden />
                 </button>
               </Tooltip>
-            </div>
-            <div
-              className="caster-toolbar-group"
-              data-priority="secondary"
-            >
-              <Tooltip side="bottom" content={t("macros.toolbar.moveUpTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={locked || busy || !canMoveUp || !onMoveUp}
-                  aria-label={t("macros.menu.ctx.moveUp")}
-                  onClick={() => onMoveUp?.()}
-                >
-                  <ArrowUp size={14} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip side="bottom" content={t("macros.toolbar.moveDownTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={locked || busy || !canMoveDown || !onMoveDown}
-                  aria-label={t("macros.menu.ctx.moveDown")}
-                  onClick={() => onMoveDown?.()}
-                >
-                  <ArrowDown size={14} aria-hidden />
-                </button>
-              </Tooltip>
-            </div>
-            <div className="caster-toolbar-group">
-              {recording ? (
-                <>
-                  {recordPaused ? (
-                    <Tooltip side="bottom" content={t("macros.toolbar.resumeCaptureTitle")}>
-                      <button
-                        type="button"
-                        className="caster-titlebar-btn caster-titlebar-icon-btn is-recording"
-                        aria-label={t("macros.toolbar.resumeCapture")}
-                        onClick={onResumeRecord}
-                      >
-                        <Play size={14} aria-hidden />
-                      </button>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip side="bottom" content={t("macros.toolbar.pauseCaptureTitle")}>
-                      <button
-                        type="button"
-                        className="caster-titlebar-btn caster-titlebar-icon-btn is-recording"
-                        aria-label={t("macros.toolbar.pauseCapture")}
-                        onClick={onPauseRecord}
-                      >
-                        <Pause size={14} aria-hidden />
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip side="bottom" content={t("macros.toolbar.stopCaptureTitle")}>
-                    <button
-                      type="button"
-                      className="caster-titlebar-btn caster-titlebar-icon-btn is-recording"
-                      aria-label={t("macros.toolbar.stopCapture")}
-                      onClick={onStopRecord}
-                    >
-                      <Square size={14} aria-hidden />
-                    </button>
-                  </Tooltip>
-                </>
-              ) : (
-                <Tooltip side="bottom" content={t("macros.toolbar.captureTitle")}>
-                  <button
-                    type="button"
-                    className="caster-titlebar-btn caster-titlebar-icon-btn"
-                    disabled={locked || busy}
-                    aria-label={t("macros.toolbar.capture")}
-                    onClick={onStartRecord}
-                  >
-                    <Circle size={14} aria-hidden />
-                  </button>
-                </Tooltip>
-              )}
+              <DropdownMenu
+                label={t("macros.toolbar.moreActions")}
+                ariaLabel={t("macros.toolbar.moreActions")}
+                align="start"
+                triggerClassName="caster-titlebar-btn caster-titlebar-icon-btn"
+                items={overflowItems}
+              >
+                <MoreHorizontal size={14} aria-hidden />
+              </DropdownMenu>
             </div>
           </>
         }
         end={
           <>
-            <div className="caster-toolbar-group">
-              <Tooltip side="bottom" content={t("macros.menu.more.import")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={mutateDisabled || !onImport}
-                  aria-label={t("macros.menu.more.import")}
-                  onClick={() => onImport?.()}
-                >
-                  <Upload size={14} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip side="bottom" content={t("macros.menu.more.export")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  disabled={loading || busy || !onExport}
-                  aria-label={t("macros.menu.more.export")}
-                  onClick={() => onExport?.()}
-                >
-                  <Download size={14} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip
-                side="bottom"
-                content={
-                  locked
-                    ? t("macros.toolbar.unlockTitle")
-                    : t("macros.toolbar.lockTitle")
-                }
+            <Tooltip side="bottom" content={t("macros.toolbar.stepModeTitle")}>
+              <button
+                type="button"
+                className={[
+                  "caster-toolbar-dry-run",
+                  stepMode ? "is-on" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                disabled={busy || !onStepModeChange}
+                aria-label={t("macros.toolbar.stepMode")}
+                aria-pressed={stepMode}
+                onClick={() => onStepModeChange?.(!stepMode)}
               >
-                <button
-                  type="button"
-                  className={[
-                    "caster-titlebar-btn",
-                    "caster-titlebar-icon-btn",
-                    locked ? "is-active" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  disabled={loading || !onLockChange}
-                  aria-label={
-                    locked
-                      ? t("macros.toolbar.unlockTitle")
-                      : t("macros.toolbar.lockTitle")
-                  }
-                  aria-pressed={locked}
-                  onClick={() => onLockChange?.(!locked)}
-                >
-                  {locked ? (
-                    <Lock size={14} aria-hidden />
-                  ) : (
-                    <LockOpen size={14} aria-hidden />
-                  )}
-                </button>
-              </Tooltip>
-            </div>
+                <span className="caster-toolbar-dry-run-label">
+                  {t("macros.toolbar.stepMode")}
+                </span>
+              </button>
+            </Tooltip>
             <Tooltip side="bottom" content={t("macros.toolbar.dryRunTitle")}>
               <button
                 type="button"

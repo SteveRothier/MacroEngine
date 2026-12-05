@@ -14,6 +14,7 @@ import { WheelNumberInput } from "../../ui/WheelNumberInput";
 import { InspectorSection } from "../../ui/shell";
 import { useT } from "../../i18n";
 import { ClickerInfoTip } from "../ClickerInfoTip";
+import { ClickerTriggerPanel } from "../ClickerTriggerPanel";
 
 type Props = {
   editor: ClickerEditor;
@@ -24,6 +25,13 @@ export function ClickerEntrySection({ editor: e }: Props) {
 
   return (
     <div className="caster-clicker-section caster-clicker-entry-split">
+      <InspectorSection
+        title={t("clicker.trigger.label")}
+        icon={<Keyboard size={14} />}
+      >
+        <ClickerTriggerPanel editor={e} />
+      </InspectorSection>
+
       <InspectorSection
         title={t("clicker.entry.title")}
         icon={
@@ -492,6 +500,7 @@ export function ClickerEntrySection({ editor: e }: Props) {
                   [
                     ["pulse", t("clicker.segments.pulse")],
                     ["holdPct", t("clicker.segments.holdPct")],
+                    ["holdMs", t("clicker.segments.holdMs")],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -510,6 +519,57 @@ export function ClickerEntrySection({ editor: e }: Props) {
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+          <div className="caster-settings-row">
+            <div className="caster-settings-row-label">
+              <span>{t("clicker.entry.burstCount")}</span>
+            </div>
+            <div className="caster-settings-row-control">
+              <WheelNumberInput
+                min={0}
+                max={500}
+                value={e.burstCount}
+                disabled={e.editDisabled}
+                aria-label={t("clicker.entry.burstCount")}
+                onValueChange={(n) => e.setBurstCount(n)}
+              />
+            </div>
+          </div>
+          {e.burstCount > 0 ? (
+            <div className="caster-settings-row">
+              <div className="caster-settings-row-label">
+                <span>{t("clicker.entry.burstPause")}</span>
+              </div>
+              <div className="caster-settings-row-control">
+                <WheelNumberInput
+                  min={0}
+                  max={60000}
+                  step={50}
+                  value={e.burstPauseMs}
+                  disabled={e.editDisabled}
+                  aria-label={t("clicker.entry.burstPause")}
+                  onValueChange={(n) => e.setBurstPauseMs(n)}
+                />
+                <span>ms</span>
+              </div>
+            </div>
+          ) : null}
+          <div className="caster-settings-row">
+            <div className="caster-settings-row-label">
+              <span>{t("clicker.entry.adaptiveBlock")}</span>
+            </div>
+            <div className="caster-settings-row-control">
+              <WheelNumberInput
+                min={1}
+                max={20}
+                step={0.5}
+                value={e.adaptiveBlockFactor}
+                disabled={e.editDisabled}
+                aria-label={t("clicker.entry.adaptiveBlock")}
+                onValueChange={(n) => e.setAdaptiveBlockFactor(n)}
+              />
+              <span>×</span>
             </div>
           </div>
           {e.dutyMode === "pulse" ? (
@@ -572,6 +632,25 @@ export function ClickerEntrySection({ editor: e }: Props) {
                 />
                 <span>%</span>
               </label>
+            </div>
+          </div>
+        ) : null}
+        {e.dutyMode === "holdMs" ? (
+          <div className="caster-settings-row">
+            <div className="caster-settings-row-label">
+              <span>{t("clicker.entry.holdDuration")}</span>
+            </div>
+            <div className="caster-settings-row-control">
+              <WheelNumberInput
+                min={1}
+                max={5000}
+                step={10}
+                value={e.holdDurationMs}
+                disabled={e.editDisabled}
+                aria-label={t("clicker.entry.holdDuration")}
+                onValueChange={(n) => e.setHoldDurationMs(n)}
+              />
+              <span>ms</span>
             </div>
           </div>
         ) : null}

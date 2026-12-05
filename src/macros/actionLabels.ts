@@ -1,5 +1,9 @@
 import type { TFunction } from "../i18n";
-import { formatCond } from "./conditionOps";
+import {
+  CONDITION_FAMILY_OPTS,
+  conditionFamily,
+  formatCond,
+} from "./conditionOps";
 import { formatKeyChord, type MacroAction } from "./types";
 
 const TITLE_KEYS: Record<MacroAction["type"], string> = {
@@ -17,11 +21,67 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "key.tap": "macros.action.title.keyTap",
   "key.down": "macros.action.title.keyDown",
   "key.up": "macros.action.title.keyUp",
+  "text.type": "macros.action.title.textType",
+  "meta.comment": "macros.action.title.metaComment",
   "clipboard.set": "macros.action.title.clipboardSet",
   "clipboard.get": "macros.action.title.clipboardGet",
   "var.set": "macros.action.title.varSet",
   "control.if": "macros.action.title.controlIf",
   "control.while": "macros.action.title.controlWhile",
+  "window.focus": "macros.action.title.windowFocus",
+  "app.notify": "macros.action.title.appNotify",
+  "file.copy": "macros.action.title.fileCopy",
+  "checkpoint.save": "macros.action.title.checkpointSave",
+  "checkpoint.resume": "macros.action.title.checkpointResume",
+  "screen.image": "macros.action.title.screenImage",
+  "wait.until": "macros.action.title.waitUntil",
+  "control.break": "macros.action.title.controlBreak",
+  "control.continue": "macros.action.title.controlContinue",
+  "control.label": "macros.action.title.controlLabel",
+  "control.goto": "macros.action.title.controlGoto",
+  "var.math": "macros.action.title.varMath",
+  "dialog.message": "macros.action.title.dialogMessage",
+  "dialog.confirm": "macros.action.title.dialogConfirm",
+  "dialog.prompt": "macros.action.title.dialogPrompt",
+  "window.close": "macros.action.title.windowClose",
+  "window.state": "macros.action.title.windowState",
+  "window.visibility": "macros.action.title.windowVisibility",
+  "window.move": "macros.action.title.windowMove",
+  "window.resize": "macros.action.title.windowResize",
+  "window.get": "macros.action.title.windowGet",
+  "file.move": "macros.action.title.fileMove",
+  "file.delete": "macros.action.title.fileDelete",
+  "file.rename": "macros.action.title.fileRename",
+  "file.read": "macros.action.title.fileRead",
+  "file.write": "macros.action.title.fileWrite",
+  "file.append": "macros.action.title.fileAppend",
+  "folder.create": "macros.action.title.folderCreate",
+  "folder.delete": "macros.action.title.folderDelete",
+  "folder.zip": "macros.action.title.folderZip",
+  "folder.unzip": "macros.action.title.folderUnzip",
+  "screen.pixel": "macros.action.title.screenPixel",
+  "screen.findPixel": "macros.action.title.screenFindPixel",
+  "screen.capture": "macros.action.title.screenCapture",
+  "mouse.drag": "macros.action.title.mouseDrag",
+  "app.launch": "macros.action.title.appLaunch",
+  "app.url": "macros.action.title.appUrl",
+  "app.beep": "macros.action.title.appBeep",
+  "system.shutdown": "macros.action.title.systemShutdown",
+  "system.sleep": "macros.action.title.systemSleep",
+  "clipboard.clear": "macros.action.title.clipboardClear",
+  "clipboard.math": "macros.action.title.clipboardMath",
+  "wait.window": "macros.action.title.waitWindow",
+  "wait.process": "macros.action.title.waitProcess",
+  "wait.pixel": "macros.action.title.waitPixel",
+  "wait.image": "macros.action.title.waitImage",
+  "wait.user": "macros.action.title.waitUser",
+  "text.replace": "macros.action.title.textReplace",
+  "text.transform": "macros.action.title.textTransform",
+  "text.typeDate": "macros.action.title.textTypeDate",
+  "text.typeEnv": "macros.action.title.textTypeEnv",
+  "var.datetime": "macros.action.title.varDatetime",
+  "uia.click": "macros.action.title.uiaClick",
+  "uia.setValue": "macros.action.title.uiaSetValue",
 };
 
 export function actionTitle(type: MacroAction["type"], t: TFunction): string {
@@ -45,6 +105,207 @@ export function mouseButtonLabel(
 function xySuffix(x?: number | null, y?: number | null): string {
   if (x != null && y != null) return ` @ ${x}, ${y}`;
   return "";
+}
+
+function positionSummary(
+  x: number | null | undefined,
+  y: number | null | undefined,
+  t: TFunction,
+  optional?: boolean,
+): string {
+  if (optional && (x == null || y == null)) return t("macros.params.cursor");
+  if (x != null && y != null) return `${x}, ${y}`;
+  return t("macros.params.xy");
+}
+
+function modsSummary(mods?: { ctrl?: boolean; alt?: boolean; shift?: boolean } | null): string {
+  const parts: string[] = [];
+  if (mods?.ctrl) parts.push("Ctrl");
+  if (mods?.alt) parts.push("Alt");
+  if (mods?.shift) parts.push("Shift");
+  return parts.join("+");
+}
+
+/** Idle summaries aligned to PRINCIPAL / DÉTAIL / EXTRA edit slots. */
+export type ActionColumnSummaries = {
+  primary: string;
+  detail?: string;
+  extra?: string;
+};
+
+export function actionColumnSummaries(
+  action: MacroAction,
+  t: TFunction,
+): ActionColumnSummaries {
+  switch (action.type) {
+    case "mouse.click":
+    case "mouse.down":
+    case "mouse.up":
+      return {
+        primary: mouseButtonLabel(action.button, t),
+        detail: positionSummary(action.x, action.y, t, true),
+      };
+    case "mouse.move":
+      return { primary: `${action.x}, ${action.y}` };
+    case "mouse.wheel":
+      return {
+        primary: String(action.delta),
+        detail: positionSummary(action.x, action.y, t, true),
+      };
+    case "delay":
+      return {
+        primary: `${action.ms} ${t("macros.params.unitMs")}`,
+      };
+    case "key.tap":
+    case "key.down":
+    case "key.up": {
+      const mods = modsSummary(action.mods);
+      return {
+        primary: action.key.trim() || "…",
+        detail: mods || undefined,
+      };
+    }
+    case "text.type": {
+      const text = action.text.trim();
+      return {
+        primary: text ? text.slice(0, 40) : t("macros.action.detail.empty"),
+      };
+    }
+    case "meta.comment": {
+      const text = (action.text || action.note || "").trim();
+      return {
+        primary: text || t("macros.action.detail.empty"),
+      };
+    }
+    case "clipboard.set": {
+      const text = action.text.trim();
+      return {
+        primary: text ? text.slice(0, 32) : t("macros.action.detail.empty"),
+      };
+    }
+    case "clipboard.get":
+      return {
+        primary: action.name
+          ? `→ ${action.name}`
+          : t("macros.action.detail.empty"),
+      };
+    case "var.set":
+      return {
+        primary: action.name || t("macros.action.detail.empty"),
+        detail: JSON.stringify(action.value),
+      };
+    case "control.if":
+    case "control.while": {
+      const family = conditionFamily(action.condition);
+      const opt = CONDITION_FAMILY_OPTS.find((o) => o.value === family);
+      return {
+        primary: opt ? t(opt.labelKey) : family,
+        detail: formatCond(action.condition),
+      };
+    }
+    case "screen.image":
+      return {
+        primary: action.path.trim() || t("macros.action.detail.empty"),
+        detail: positionSummary(action.x, action.y, t),
+        extra:
+          action.x2 != null && action.y2 != null
+            ? `→ ${action.x2},${action.y2}`
+            : undefined,
+      };
+    case "screen.findPixel":
+      return {
+        primary: action.color.trim() || t("macros.action.detail.empty"),
+        detail:
+          action.x1 != null && action.y1 != null
+            ? `${action.x1},${action.y1}`
+            : undefined,
+        extra:
+          action.x2 != null && action.y2 != null
+            ? `→ ${action.x2},${action.y2}`
+            : undefined,
+      };
+    case "screen.pixel":
+      return {
+        primary: positionSummary(action.x, action.y, t),
+        detail: action.destVar ? `→ ${action.destVar}` : undefined,
+      };
+    case "wait.pixel":
+      return {
+        primary: positionSummary(action.x, action.y, t),
+        detail: action.color.trim() || undefined,
+      };
+    case "wait.image":
+      return {
+        primary: action.path.trim() || t("macros.action.detail.empty"),
+        detail: positionSummary(action.x, action.y, t),
+      };
+    case "wait.user": {
+      const mods = modsSummary(action.mods);
+      return {
+        primary:
+          action.key?.trim() ||
+          (action.mouseMove
+            ? t("macros.params.waitMouseMove")
+            : t("macros.action.detail.empty")),
+        detail: mods || undefined,
+        extra:
+          action.timeoutMs != null ? `${action.timeoutMs} ms` : undefined,
+      };
+    }
+    case "wait.window":
+      return {
+        primary: action.title.trim() || t("macros.action.detail.empty"),
+        detail:
+          action.appear === false
+            ? t("macros.params.waitDisappear")
+            : t("macros.params.waitAppear"),
+      };
+    case "wait.process":
+      return {
+        primary: action.exe.trim() || t("macros.action.detail.empty"),
+        detail:
+          action.appear === false
+            ? t("macros.params.waitDisappear")
+            : t("macros.params.waitAppear"),
+      };
+    case "uia.click":
+    case "uia.setValue":
+      return {
+        primary: action.windowTitle.trim() || t("macros.action.detail.empty"),
+        detail: action.name?.trim() || action.automationId?.trim() || undefined,
+        extra:
+          action.type === "uia.setValue"
+            ? action.value.trim() || undefined
+            : undefined,
+      };
+    case "file.copy":
+    case "file.move":
+    case "file.rename":
+      return {
+        primary: action.from.trim() || t("macros.action.detail.empty"),
+        detail: action.to.trim() ? `→ ${action.to}` : undefined,
+      };
+    case "http.request":
+      return {
+        primary: (action.method ?? "GET").toUpperCase(),
+        detail: action.url.trim() || t("macros.action.detail.empty"),
+      };
+    case "mouse.drag":
+      return {
+        primary: `${action.x1},${action.y1}`,
+        detail: `→ ${action.x2},${action.y2}`,
+        extra: mouseButtonLabel(action.button, t),
+      };
+    case "dialog.message":
+    case "dialog.confirm":
+    case "dialog.prompt":
+      return {
+        primary: action.title?.trim() || t("macros.action.detail.empty"),
+        detail: action.text.trim() || undefined,
+      };
+    default:
+      return { primary: actionDetail(action, t) };
+  }
 }
 
 export function actionDetail(action: MacroAction, t: TFunction): string {
@@ -83,6 +344,14 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
     case "key.down":
     case "key.up":
       return formatKeyChord(action.key, action.mods);
+    case "text.type": {
+      const text = action.text.trim();
+      return text ? text.slice(0, 40) : t("macros.action.detail.empty");
+    }
+    case "meta.comment": {
+      const text = action.text.trim() || action.note?.trim() || "";
+      return text || t("macros.action.detail.empty");
+    }
     case "clipboard.set": {
       const text = action.text.trim();
       return text ? text.slice(0, 32) : t("macros.action.detail.empty");
@@ -96,137 +365,198 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
     case "control.if":
     case "control.while":
       return formatCond(action.condition);
+    case "window.focus":
+      return action.title.trim() || t("macros.action.detail.empty");
+    case "app.notify":
+      return action.title.trim() || t("macros.action.detail.empty");
+    case "file.copy":
+      return action.from.trim()
+        ? `${action.from} → ${action.to}`
+        : t("macros.action.detail.empty");
+    case "checkpoint.save":
+    case "checkpoint.resume":
+      return action.name.trim() || t("macros.action.detail.empty");
+    case "screen.image": {
+      const region =
+        action.x2 != null && action.y2 != null
+          ? ` (${action.x},${action.y})–(${action.x2},${action.y2})`
+          : xySuffix(action.x, action.y);
+      return action.path.trim()
+        ? `${action.path.trim()}${region}`
+        : t("macros.action.detail.empty");
+    }
+    case "wait.until":
+      return formatCond(action.condition);
+    case "wait.window":
+      return action.title.trim() || t("macros.action.detail.empty");
+    case "wait.process":
+      return action.exe.trim() || t("macros.action.detail.empty");
+    case "wait.pixel":
+      return `${action.x},${action.y} ${action.color}`;
+    case "wait.image":
+      return action.path.trim()
+        ? `${action.path.trim()}${xySuffix(action.x, action.y)}`
+        : t("macros.action.detail.empty");
+    case "wait.user": {
+      const mods = modsSummary(action.mods);
+      const key = action.key?.trim();
+      if (key) return mods ? `${mods}+${key}` : key;
+      if (action.mouseMove) return t("macros.params.waitMouseMove");
+      return t("macros.action.detail.empty");
+    }
+    case "control.label":
+      return action.name.trim() || t("macros.action.detail.empty");
+    case "control.goto":
+      return action.label.trim() || t("macros.action.detail.empty");
+    case "var.math":
+      return `${action.name} ${action.op} ${JSON.stringify(action.value)}`;
+    case "dialog.message":
+    case "dialog.confirm":
+    case "dialog.prompt":
+      return action.text.trim() || action.title?.trim() || t("macros.action.detail.empty");
+    case "window.close":
+    case "window.state":
+    case "window.visibility":
+    case "window.move":
+    case "window.resize":
+    case "window.get":
+      return action.title.trim() || t("macros.action.detail.empty");
+    case "file.move":
+    case "file.rename":
+    case "folder.zip":
+    case "folder.unzip":
+      return action.from.trim()
+        ? `${action.from} → ${action.to}`
+        : t("macros.action.detail.empty");
+    case "file.delete":
+    case "file.read":
+    case "file.write":
+    case "file.append":
+    case "folder.create":
+    case "folder.delete":
+    case "screen.capture":
+      return action.path.trim() || t("macros.action.detail.empty");
+    case "screen.pixel":
+      return `${action.x},${action.y} → ${action.destVar}`;
+    case "screen.findPixel":
+      return action.color.trim() || t("macros.action.detail.empty");
+    case "mouse.drag":
+      return `${action.x1},${action.y1} → ${action.x2},${action.y2}`;
+    case "app.launch":
+      return action.path.trim() || t("macros.action.detail.empty");
+    case "app.url":
+      return action.url.trim() || t("macros.action.detail.empty");
+    case "clipboard.math":
+      return String(action.delta ?? 1);
+    case "text.replace":
+      return `${action.sourceVar} → ${action.destVar}`;
+    case "text.transform":
+      return `${action.op} ${action.sourceVar}`;
+    case "text.typeDate":
+      return action.format?.trim() || t("macros.action.detail.empty");
+    case "text.typeEnv":
+      return action.name.trim() || t("macros.action.detail.empty");
+    case "var.datetime":
+      return action.destVar.trim() || t("macros.action.detail.empty");
+    case "uia.click":
+    case "uia.setValue":
+      return action.windowTitle.trim() || t("macros.action.detail.empty");
+    default:
+      return t("macros.action.detail.empty");
   }
 }
 
-export function isComplexAction(type: MacroAction["type"]): boolean {
-  return (
-    type === "http.request" ||
-    type === "json.path" ||
-    type === "macro.run" ||
-    type === "clicker.start" ||
-    type === "process.run"
-  );
-}
+export {
+  actionHasDisclosure,
+  isComplexAction,
+} from "./actionDisclosure";
 
 /** Category tone for action-list `#` coloring (see shell.css `[data-tone]`). */
 export function actionTone(type: MacroAction["type"]): string {
   switch (type) {
     case "control.if":
     case "control.while":
+    case "control.break":
+    case "control.continue":
+    case "control.label":
+    case "control.goto":
       return "logic";
     case "mouse.click":
     case "mouse.move":
     case "mouse.down":
     case "mouse.up":
     case "mouse.wheel":
+    case "mouse.drag":
       return "mouse";
     case "key.tap":
     case "key.down":
     case "key.up":
+    case "text.type":
       return "key";
     case "delay":
+    case "wait.until":
+    case "wait.window":
+    case "wait.process":
+    case "wait.pixel":
+    case "wait.image":
+    case "wait.user":
       return "wait";
+    case "meta.comment":
+      return "system";
     case "var.set":
+    case "var.math":
+    case "var.datetime":
     case "clipboard.set":
     case "clipboard.get":
+    case "clipboard.clear":
+    case "clipboard.math":
+    case "text.replace":
+    case "text.transform":
       return "data";
     case "macro.run":
     case "clicker.start":
     case "http.request":
     case "json.path":
     case "process.run":
+    case "window.focus":
+    case "window.close":
+    case "window.state":
+    case "window.visibility":
+    case "window.move":
+    case "window.resize":
+    case "window.get":
+    case "app.notify":
+    case "app.launch":
+    case "app.url":
+    case "app.beep":
+    case "system.shutdown":
+    case "system.sleep":
+    case "file.copy":
+    case "file.move":
+    case "file.delete":
+    case "file.rename":
+    case "file.read":
+    case "file.write":
+    case "file.append":
+    case "folder.create":
+    case "folder.delete":
+    case "folder.zip":
+    case "folder.unzip":
+    case "checkpoint.save":
+    case "checkpoint.resume":
+    case "screen.image":
+    case "screen.pixel":
+    case "screen.findPixel":
+    case "screen.capture":
+    case "dialog.message":
+    case "dialog.confirm":
+    case "dialog.prompt":
+    case "uia.click":
+    case "uia.setValue":
       return "system";
-    default:
-      return "run";
-  }
-}
-
-/** Short category pill label for Linear action rows (mock). */
-export function actionCategoryPill(
-  type: MacroAction["type"],
-  t: TFunction,
-): string {
-  switch (actionTone(type)) {
-    case "mouse":
-      return t("macros.action.pill.mouse");
-    case "wait":
-      return t("macros.action.pill.wait");
-    case "key":
-      return t("macros.action.pill.key");
-    case "logic":
-      return t("macros.action.pill.logic");
-    case "data":
-      return t("macros.action.pill.data");
-    case "system":
-      return t("macros.action.pill.system");
-    case "run":
-      return t("macros.action.pill.run");
-    default:
-      return t("macros.action.pill.run");
-  }
-}
-
-/** Primary value column for Linear rows (coords, ms, …). */
-export function actionValue(action: MacroAction, t: TFunction): string {
-  switch (action.type) {
-    case "mouse.click":
-    case "mouse.down":
-    case "mouse.up":
-      if (action.x != null && action.y != null) return `${action.x}, ${action.y}`;
-      return t("macros.action.detail.cursor");
-    case "mouse.move":
-      return `${action.x}, ${action.y}`;
-    case "delay":
-      return `${action.ms} ms`;
-    default:
-      return actionDetail(action, t);
-  }
-}
-
-/** Short lead for the properties hero panel. */
-export function actionLead(
-  type: MacroAction["type"],
-  t: TFunction,
-): string {
-  switch (actionTone(type)) {
-    case "mouse":
-      return t("macros.action.lead.mouse");
-    case "wait":
-      return t("macros.action.lead.wait");
-    case "key":
-      return t("macros.action.lead.key");
-    case "logic":
-      return t("macros.action.lead.logic");
-    case "data":
-      return t("macros.action.lead.data");
-    case "system":
-      return t("macros.action.lead.system");
-    case "run":
-      return t("macros.action.lead.run");
-    default:
-      return t("macros.inspector.emptyLead");
-  }
-}
-
-/** Mid-column description for Linear rows. */
-export function actionRowDescription(
-  list: MacroAction[],
-  index: number,
-  t: TFunction,
-): string {
-  const action = list[index];
-  if (!action) return "";
-  if (action.type === "delay") return t("macros.action.desc.wait");
-  if (
-    action.type === "mouse.click" ||
-    action.type === "mouse.down" ||
-    action.type === "mouse.up"
-  ) {
-    if (action.button === "right") return t("macros.action.desc.clickRight");
-    if (action.button === "middle") return t("macros.action.desc.clickMiddle");
-    return t("macros.action.desc.clickLeft");
-  }
+    case "text.typeDate":
+    case "text.typeEnv":
+      return "key";
   return actionTitleInList(list, index, t);
 }
 

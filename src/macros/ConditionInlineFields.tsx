@@ -237,9 +237,78 @@ export function ConditionInlineFields({
   }
 
   if (family === "pixel") {
+    const regionMode =
+      params.x1 != null &&
+      params.y1 != null &&
+      params.x2 != null &&
+      params.y2 != null;
     return (
       <div className={rootClass} role="group">
-        {stack ? (
+        <ConditionField label={t("macros.params.pixelRegion")}>
+          <Select
+            className={
+              stack
+                ? "caster-select caster-condition-mode"
+                : "action-cell-select caster-condition-mode"
+            }
+            disabled={disabled}
+            value={regionMode ? "region" : "point"}
+            ariaLabel={t("macros.params.pixelRegion")}
+            options={[
+              {
+                value: "point",
+                label: t("macros.params.pixelModePoint"),
+              },
+              {
+                value: "region",
+                label: t("macros.params.pixelModeRegion"),
+              },
+            ]}
+            onChange={(v) => {
+              if (v === "region") {
+                onChange(
+                  patchConditionParams(condition, {
+                    x1: params.x ?? 0,
+                    y1: params.y ?? 0,
+                    x2: (params.x ?? 0) + 16,
+                    y2: (params.y ?? 0) + 16,
+                  }),
+                );
+                return;
+              }
+              onChange(
+                patchConditionParams(condition, {
+                  x: params.x1 ?? params.x ?? 0,
+                  y: params.y1 ?? params.y ?? 0,
+                  x1: undefined,
+                  y1: undefined,
+                  x2: undefined,
+                  y2: undefined,
+                }),
+              );
+            }}
+          />
+        </ConditionField>
+        {regionMode ? (
+          <div className="caster-condition-coord-row caster-condition-coord-row--4">
+            {(["x1", "y1", "x2", "y2"] as const).map((key) => (
+              <ConditionField key={key} label={key.toUpperCase()}>
+                <WheelNumberInput
+                  className={numClass}
+                  disabled={disabled}
+                  value={params[key] ?? 0}
+                  onValueChange={(n) =>
+                    onChange(
+                      patchConditionParams(condition, {
+                        [key]: Math.floor(n),
+                      }),
+                    )
+                  }
+                />
+              </ConditionField>
+            ))}
+          </div>
+        ) : stack ? (
           <div className="caster-condition-coord-row">
             <ConditionField label="X">
               <WheelNumberInput
@@ -333,6 +402,61 @@ export function ConditionInlineFields({
               onChange(
                 patchConditionParams(condition, {
                   tolerance: Math.max(0, Math.min(255, Math.floor(n))),
+                }),
+              )
+            }
+          />
+        </ConditionField>
+      </div>
+    );
+  }
+
+  if (family === "image") {
+    return (
+      <div className={rootClass} role="group">
+        <ConditionField label={t("macros.params.imagePath")}>
+          <input
+            type="text"
+            className="action-cell-input caster-condition-value"
+            disabled={disabled}
+            value={params.path ?? ""}
+            placeholder="C:\\templates\\btn.png"
+            onChange={(e) =>
+              onChange(patchConditionParams(condition, { path: e.target.value }))
+            }
+          />
+        </ConditionField>
+        <ConditionField label="X">
+          <WheelNumberInput
+            className={numClass}
+            disabled={disabled}
+            value={params.x ?? 0}
+            onValueChange={(n) =>
+              onChange(patchConditionParams(condition, { x: Math.floor(n) }))
+            }
+          />
+        </ConditionField>
+        <ConditionField label="Y">
+          <WheelNumberInput
+            className={numClass}
+            disabled={disabled}
+            value={params.y ?? 0}
+            onValueChange={(n) =>
+              onChange(patchConditionParams(condition, { y: Math.floor(n) }))
+            }
+          />
+        </ConditionField>
+        <ConditionField label={t("macros.params.imageThreshold")}>
+          <WheelNumberInput
+            className={numClass}
+            disabled={disabled}
+            min={1}
+            max={100}
+            value={params.threshold ?? 85}
+            onValueChange={(n) =>
+              onChange(
+                patchConditionParams(condition, {
+                  threshold: Math.max(1, Math.min(100, Math.floor(n))),
                 }),
               )
             }
@@ -616,6 +740,30 @@ export function ConditionInlineFields({
               onChange({
                 ...condition,
                 predicate: "var.defined",
+                value: e.target.value,
+              })
+            }
+          />
+        </ConditionField>
+      </div>
+    );
+  }
+
+  if (family === "file") {
+    return (
+      <div className={rootClass} role="group">
+        <ConditionField label={t("macros.params.filePath")}>
+          <input
+            type="text"
+            className={valueClass}
+            disabled={disabled}
+            value={condition.value ?? ""}
+            placeholder="C:\\data\\file.txt"
+            title={t("macros.params.fileExistsTip")}
+            onChange={(e) =>
+              onChange({
+                ...condition,
+                predicate: "file.exists",
                 value: e.target.value,
               })
             }

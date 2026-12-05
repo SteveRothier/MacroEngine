@@ -79,6 +79,8 @@ import { libraryEmptyForBrowse, libraryEmptyForScope } from "./libraryEmpty";
 import { pickAndImportLibraryFile } from "../automations/libraryFileIo";
 import { confirmAction } from "../ui";
 import { LIB_ICON_ACCENTS } from "./libIconAccent";
+import { libraryItemMatchesTag } from "./libraryItemTags";
+import { MacroClickerGuide } from "../automations/MacroClickerGuide";
 
 export type LibraryCreateRequest = {
   kind: AutomationRow["kind"] | "folder";
@@ -121,9 +123,10 @@ export type WorkspaceLibraryProps = {
 
 function buildFolderMenuItems(
   folder: AutomationFolderOption,
-  t: (key: string) => string,
+  t: (key: string, params?: Record<string, string | number>) => string,
   actions: {
     renameFolder: (folder: AutomationFolderOption) => void;
+    setFolderLinkedExe: (folder: AutomationFolderOption) => void;
     createFolder: (parentId: string | null) => void;
     createItem: (
       kind: AutomationRow["kind"],
@@ -138,6 +141,14 @@ function buildFolderMenuItems(
       label: t("automations.menu.empty.renameFolder"),
       icon: <PenLine size={14} aria-hidden />,
       onSelect: () => void actions.renameFolder(folder),
+    },
+    {
+      id: "link-exe",
+      label: folder.linkedExe
+        ? t("automations.menu.empty.linkedExeOn", { exe: folder.linkedExe })
+        : t("automations.menu.empty.linkedExe"),
+      icon: <Link2 size={14} aria-hidden />,
+      onSelect: () => void actions.setFolderLinkedExe(folder),
     },
     {
       id: "new-subfolder",
@@ -378,7 +389,9 @@ export function WorkspaceLibrary({
 
   const q = query.trim().toLowerCase();
   const matchQuery = useCallback(
-    (r: AutomationRow) => matchesLibraryQuery(r, q),
+    (r: AutomationRow) =>
+      matchesLibraryQuery(r, q) ||
+      (q.length > 0 && libraryItemMatchesTag(r.id, q)),
     [q],
   );
 
@@ -491,6 +504,7 @@ export function WorkspaceLibrary({
     startFolderRename,
     applyFolderRename,
     renameFolder,
+    setFolderLinkedExe,
     deleteFolder,
     startRowRename,
     applyRowRename,
@@ -908,6 +922,7 @@ export function WorkspaceLibrary({
     setCtxItems(
       buildFolderMenuItems(folder, t, {
         renameFolder,
+        setFolderLinkedExe,
         createFolder: startCreateFolder,
         createItem: (kind, folderId) => startCreateItem(kind, folderId),
         deleteFolder,
@@ -1121,6 +1136,7 @@ export function WorkspaceLibrary({
       onContextMenu={openEmptyMenu}
       onPointerDown={onLibraryPointerDown}
     >
+      <MacroClickerGuide />
       <div className="caster-lib-chrome">
         <div className="caster-lib-chrome-head">
           {searchVisible ? (

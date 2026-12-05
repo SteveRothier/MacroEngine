@@ -28,7 +28,9 @@ import { useZoneFeedbackToasts } from "../clicker/useZoneFeedbackToasts";
 import { usePixelFeedbackToasts } from "../clicker/usePixelFeedbackToasts";
 import {
   AppShell,
+  ShortcutsCheatSheet,
   ToastProvider,
+  useShortcutsCheatHotkey,
   useToast,
   WindowTitleBar,
   type BarContextAction,
@@ -732,12 +734,14 @@ function MainAppInner({
       <AppShell
         density={appearancePrefs.density}
         accent={
-          appearancePrefs.accent === "default"
-            ? "lavender"
+          appearancePrefs.accent === "default" ||
+          appearancePrefs.accent === "lavender"
+            ? "copper"
             : appearancePrefs.accent
         }
         fontScale={appearancePrefs.fontScale}
         reduceMotion={appearancePrefs.reduceMotion}
+        highContrast={!!appearancePrefs.highContrast}
         libraryWidth={libraryWidth}
         onLibraryWidthChange={onLibraryWidthChange}
         console={

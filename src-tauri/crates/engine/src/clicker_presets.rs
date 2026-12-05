@@ -197,6 +197,39 @@ pub fn list_preset_summaries(config_dir: &Path) -> Result<Vec<ClickerPresetSumma
                         None,
                         None,
                     ),
+                    Trigger::Mouse { button, mods } => (
+                        "mouse".into(),
+                        Some(button.clone()),
+                        Some(*mods),
+                        None,
+                        None,
+                        None,
+                        None,
+                    ),
+                    Trigger::FileWatch { .. } => (
+                        "file_watch".into(),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    ),
+                    Trigger::Clipboard { .. } => (
+                        "clipboard".into(),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    ),
+                    Trigger::Idle { .. } => {
+                        ("idle".into(), None, None, None, None, None, None)
+                    }
+                    Trigger::Pixel { .. } => {
+                        ("pixel".into(), None, None, None, None, None, None)
+                    }
                 };
                 out.push(ClickerPresetSummary {
                     name: p.name,

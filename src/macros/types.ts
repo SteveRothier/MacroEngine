@@ -10,9 +10,18 @@ export type EngineStatus = {
 
 export type ExeMatchMode = "eq" | "contains";
 
+export type MouseTriggerButton = "left" | "right" | "middle";
+
+export type FileWatchMode = "change" | "exists";
+
 export type MacroTrigger =
   | { type: "manual" }
   | { type: "hotkey"; key: string; mods?: KeyMods }
+  | {
+      type: "mouse";
+      button: MouseTriggerButton;
+      mods?: KeyMods;
+    }
   | {
       type: "schedule";
       hour: number;
@@ -30,6 +39,26 @@ export type MacroTrigger =
       pattern: string;
       match?: ExeMatchMode;
       exe?: string | null;
+    }
+  | {
+      type: "file_watch";
+      path: string;
+      mode?: FileWatchMode;
+    }
+  | {
+      type: "clipboard";
+      contains?: string | null;
+    }
+  | {
+      type: "idle";
+      idleMs?: number;
+    }
+  | {
+      type: "pixel";
+      x: number;
+      y: number;
+      color: string;
+      tolerance?: number;
     };
 
 export type MacroValue = boolean | number | string;
@@ -64,6 +93,10 @@ export type ConditionParams = {
   y2?: number;
   color?: string;
   tolerance?: number;
+  /** Template PNG path for `screen.image`. */
+  path?: string;
+  /** Match score 0–100 for `screen.image` (default 85). */
+  threshold?: number;
   key?: string;
   mods?: KeyMods;
   exe?: string;
@@ -202,15 +235,30 @@ export function normalizeHotkeyTrigger<T extends { type: string; key?: string; m
   return { ...trigger, key: String(fixed) };
 }
 
-export type MacroAction =
+/** Shared Pulover-style step meta (optional; omitted = defaults). */
+export type ActionStepMeta = {
+  /** When false, playback skips this step. Default true. */
+  enabled?: boolean;
+  /** How many times to run this step (min 1). Default 1. */
+  repeat?: number;
+  /** Optional comment / label shown in the list. */
+  note?: string;
+  /** When true, playback pauses when this step becomes active. */
+  breakpoint?: boolean;
+};
+
+type WithMeta<T> = T & ActionStepMeta;
+
+export type MacroAction = WithMeta<
   | {
       id: string;
       type: "mouse.click";
       button?: "left" | "right" | "middle";
       x?: number | null;
       y?: number | null;
+      count?: number;
     }
-  | { id: string; type: "mouse.move"; x: number; y: number }
+  | { id: string; type: "mouse.move"; x: number; y: number; relative?: boolean }
   | {
       id: string;
       type: "mouse.down";
@@ -250,6 +298,11 @@ export type MacroAction =
   | { id: string; type: "key.tap"; key: string; mods?: KeyMods }
   | { id: string; type: "key.down"; key: string; mods?: KeyMods }
   | { id: string; type: "key.up"; key: string; mods?: KeyMods }
+  | {
+      id: string;
+      type: "text.type";
+      text: string;
+    }
   | { id: string; type: "mouse.wheel"; delta: number; x?: number | null; y?: number | null }
   | { id: string; type: "clipboard.set"; text: string }
   | { id: string; type: "clipboard.get"; name: string }
@@ -270,12 +323,128 @@ export type MacroAction =
     }
   | {
       id: string;
+      type: "meta.comment";
+      text: string;
+    }
+  | {
+      id: string;
       type: "process.run";
       command: string;
       args?: string[];
       wait?: boolean;
       timeoutMs?: number;
-    };
+    }
+  | { id: string; type: "window.focus"; title: string }
+  | { id: string; type: "app.notify"; title: string; body?: string }
+  | { id: string; type: "file.copy"; from: string; to: string }
+  | { id: string; type: "checkpoint.save"; name: string }
+  | { id: string; type: "checkpoint.resume"; name: string }
+  | {
+      id: string;
+      type: "screen.image";
+      /** Absolute or relative path to a template PNG. */
+      path: string;
+      x: number;
+      y: number;
+      /** Similarity 0–100 (default 85). */
+      threshold?: number;
+      /** Optional wait timeout in ms (0 = single check). */
+      timeoutMs?: number;
+      x2?: number | null;
+      y2?: number | null;
+      destX?: string | null;
+      destY?: string | null;
+      moveCursor?: boolean;
+    }
+
+  | { id: string; type: "wait.until"; condition: Condition; timeoutMs?: number; pollMs?: number; onTimeout?: string }
+  | { id: string; type: "control.break" }
+  | { id: string; type: "control.continue" }
+  | { id: string; type: "control.label"; name: string }
+  | { id: string; type: "control.goto"; label: string }
+  | { id: string; type: "var.math"; name: string; op: string; value: MacroValue }
+  | { id: string; type: "dialog.message"; title?: string; text: string }
+  | { id: string; type: "dialog.confirm"; title?: string; text: string; destVar?: string | null }
+  | { id: string; type: "dialog.prompt"; title?: string; text: string; destVar: string; default?: string }
+  | { id: string; type: "window.close"; title: string }
+  | { id: string; type: "window.state"; title: string; state: string }
+  | { id: string; type: "window.visibility"; title: string; visible?: boolean }
+  | { id: string; type: "window.move"; title: string; x: number; y: number }
+  | { id: string; type: "window.resize"; title: string; w: number; h: number }
+  | { id: string; type: "window.get"; title: string; outPrefix?: string }
+  | { id: string; type: "file.move"; from: string; to: string }
+  | { id: string; type: "file.delete"; path: string }
+  | { id: string; type: "file.rename"; from: string; to: string }
+  | { id: string; type: "file.read"; path: string; destVar: string }
+  | { id: string; type: "file.write"; path: string; text: string }
+  | { id: string; type: "file.append"; path: string; text: string }
+  | { id: string; type: "folder.create"; path: string }
+  | { id: string; type: "folder.delete"; path: string }
+  | { id: string; type: "folder.zip"; from: string; to: string }
+  | { id: string; type: "folder.unzip"; from: string; to: string }
+  | { id: string; type: "screen.pixel"; x: number; y: number; destVar: string }
+  | {
+      id: string;
+      type: "screen.findPixel";
+      color: string;
+      tolerance?: number;
+      x1?: number | null;
+      y1?: number | null;
+      x2?: number | null;
+      y2?: number | null;
+      destX?: string | null;
+      destY?: string | null;
+      moveCursor?: boolean;
+    }
+  | {
+      id: string;
+      type: "screen.capture";
+      path: string;
+      x?: number | null;
+      y?: number | null;
+      w?: number | null;
+      h?: number | null;
+    }
+  | { id: string; type: "mouse.drag"; button?: "left" | "right" | "middle"; x1: number; y1: number; x2: number; y2: number }
+  | { id: string; type: "app.launch"; path: string; args?: string[] }
+  | { id: string; type: "app.url"; url: string }
+  | { id: string; type: "app.beep" }
+  | { id: string; type: "system.shutdown" }
+  | { id: string; type: "system.sleep" }
+  | { id: string; type: "clipboard.clear" }
+  | { id: string; type: "clipboard.math"; delta?: number }
+  | { id: string; type: "wait.window"; title: string; appear?: boolean; timeoutMs?: number }
+  | { id: string; type: "wait.process"; exe: string; appear?: boolean; timeoutMs?: number }
+  | { id: string; type: "wait.pixel"; x: number; y: number; color: string; tolerance?: number; timeoutMs?: number }
+  | {
+      id: string;
+      type: "wait.image";
+      path: string;
+      x: number;
+      y: number;
+      threshold?: number;
+      timeoutMs?: number;
+    }
+  | { id: string; type: "wait.user"; key?: string | null; mods?: KeyMods; mouseMove?: boolean; timeoutMs?: number | null }
+  | { id: string; type: "text.replace"; sourceVar: string; pattern: string; replacement: string; destVar: string }
+  | { id: string; type: "text.transform"; sourceVar: string; op: string; destVar: string; arg?: string }
+  | { id: string; type: "text.typeDate"; format?: string }
+  | { id: string; type: "text.typeEnv"; name: string }
+  | { id: string; type: "var.datetime"; destVar: string; format?: string }
+  | { id: string; type: "uia.click"; windowTitle: string; automationId?: string | null; name?: string | null }
+  | { id: string; type: "uia.setValue"; windowTitle: string; automationId?: string | null; name?: string | null; value: string }
+
+>;
+
+export function actionIsEnabled(action: ActionStepMeta): boolean {
+  return action.enabled !== false;
+}
+
+export function actionRepeatCount(action: ActionStepMeta): number {
+  const n = action.repeat;
+  if (n == null || !Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(9999, Math.round(n)));
+}
 
 export type MacroDocument = {
   schemaVersion: number;
@@ -290,6 +459,12 @@ export type MacroDocument = {
   allowNetwork?: boolean;
   /** When false, `process.run` is blocked at runtime. */
   allowProcess?: boolean;
+  /** Multiplier for delay actions at runtime (`1` = normal). */
+  delayScale?: number;
+  /** On action failure: stop macro or continue. */
+  onError?: "stop" | "continue";
+  /** Optional library / filter tags. */
+  tags?: string[];
   actions: MacroAction[];
 };
 
@@ -379,10 +554,11 @@ function visitControlChildren(
 
 export function emptyMacro(name = "Nouvelle macro"): MacroDocument {
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     name,
     trigger: { type: "manual" },
     repeatCount: 1,
+    delayScale: 1,
     actions: [],
     processFilter: "off",
   };

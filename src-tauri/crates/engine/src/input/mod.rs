@@ -196,6 +196,37 @@ pub fn foreground_window_title() -> Option<String> {
     }
 }
 
+/// Focus a top-level window by title substring (Windows).
+pub fn focus_window_by_title(title: &str) -> bool {
+    #[cfg(windows)]
+    {
+        win32::focus_window_by_title(title)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        false
+    }
+}
+
+/// Capture an RGB screen rectangle (Windows).
+pub fn capture_screen_rgb(
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+) -> Option<crate::screen_match::RgbImage> {
+    #[cfg(windows)]
+    {
+        win32::capture_screen_rgb(x, y, w, h)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y, w, h);
+        None
+    }
+}
+
 /// Whether any process with this exe basename is running (Windows).
 pub fn is_process_running(exe: &str) -> bool {
     #[cfg(windows)]

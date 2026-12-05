@@ -141,6 +141,7 @@ impl MacroEnv {
                 }
             }
             "pixel.color" => self.eval_pixel_color(params),
+            "screen.image" => self.eval_screen_image(params),
             "mouse.inRect" => self.eval_mouse_in_rect(params),
             "mouse.button.down" => self.eval_mouse_button_down(params),
             "key.down" => self.eval_key_down(params),
@@ -160,6 +161,19 @@ impl MacroEnv {
                 }
                 Ok(self.get(name).is_some())
             }
+            "file.exists" => {
+                let path = cond
+                    .value
+                    .as_deref()
+                    .or_else(|| params.and_then(|p| p.get("path").and_then(|v| v.as_str())))
+                    .unwrap_or("")
+                    .trim();
+                if path.is_empty() {
+                    return Ok(false);
+                }
+                let path = self.interpolate(path);
+                Ok(std::path::Path::new(&path).exists())
+            }
             other => Err(ActionError::Message(format!(
                 "unknown condition predicate: {other}"
             ))),
@@ -176,8 +190,6 @@ impl MacroEnv {
         let p = params.ok_or_else(|| {
             ActionError::Message("pixel.color: params manquants".into())
         })?;
-        let x = json_i32(p, "x")?;
-        let y = json_i32(p, "y")?;
         let tolerance = p
             .get("tolerance")
             .and_then(|v| v.as_u64())
@@ -189,6 +201,45 @@ impl MacroEnv {
                 "pixel.color: probe indisponible".into(),
             ));
         };
+
+        // Region mode: sample a coarse grid inside x1,y1–x2,y2.
+        let has_region = p.get("x1").and_then(|v| v.as_i64()).is_some()
+            && p.get("y1").and_then(|v| v.as_i64()).is_some()
+            && p.get("x2").and_then(|v| v.as_i64()).is_some()
+            && p.get("y2").and_then(|v| v.as_i64()).is_some();
+        if has_region {
+            let x1 = json_i32(p, "x1")?;
+            let y1 = json_i32(p, "y1")?;
+            let x2 = json_i32(p, "x2")?;
+            let y2 = json_i32(p, "y2")?;
+            let (min_x, max_x) = if x1 <= x2 { (x1, x2) } else { (x2, x1) };
+            let (min_y, max_y) = if y1 <= y2 { (y1, y2) } else { (y2, y1) };
+            let steps = 4i32;
+            let mut hits = 0u32;
+            let mut total = 0u32;
+            for iy in 0..=steps {
+                for ix in 0..=steps {
+                    let x = min_x
+                        + ((max_x - min_x) as i64 * ix as i64 / steps as i64) as i32;
+                    let y = min_y
+                        + ((max_y - min_y) as i64 * iy as i64 / steps as i64) as i32;
+                    total += 1;
+                    if let Some((r, g, b)) = probe.pixel_rgb(x, y) {
+                        if r.abs_diff(expected.0) <= tolerance
+                            && g.abs_diff(expected.1) <= tolerance
+                            && b.abs_diff(expected.2) <= tolerance
+                        {
+                            hits += 1;
+                        }
+                    }
+                }
+            }
+            // Majority of samples must match.
+            return Ok(total > 0 && hits * 2 >= total);
+        }
+
+        let x = json_i32(p, "x")?;
+        let y = json_i32(p, "y")?;
         let Some((r, g, b)) = probe.pixel_rgb(x, y) else {
             return Ok(false);
         };
@@ -196,6 +247,31 @@ impl MacroEnv {
         let dg = g.abs_diff(expected.1);
         let db = b.abs_diff(expected.2);
         Ok(dr <= tolerance && dg <= tolerance && db <= tolerance)
+    }
+
+    fn eval_screen_image(&self, params: Option<&serde_json::Value>) -> Result<bool, ActionError> {
+        let p = params.ok_or_else(|| {
+            ActionError::Message("screen.image: params manquants".into())
+        })?;
+        let path = p
+            .get("path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if path.is_empty() {
+            return Err(ActionError::Message(
+                "screen.image: path manquant".into(),
+            ));
+        }
+        let x = json_i32(p, "x").unwrap_or(0);
+        let y = json_i32(p, "y").unwrap_or(0);
+        let threshold = p
+            .get("threshold")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(85)
+            .min(100) as u8;
+        crate::screen_match::template_matches(std::path::Path::new(path), x, y, threshold)
+            .map_err(|e| ActionError::Message(e.to_string()))
     }
 
     fn eval_mouse_in_rect(&self, params: Option<&serde_json::Value>) -> Result<bool, ActionError> {

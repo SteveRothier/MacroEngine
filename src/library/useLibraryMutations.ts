@@ -170,6 +170,30 @@ export function useLibraryMutations({
     startFolderRename(folder);
   }
 
+  async function setFolderLinkedExe(folder: AutomationFolderOption) {
+    const current = folder.linkedExe?.trim() ?? "";
+    const next = window.prompt(
+      t("automations.menu.empty.linkedExePrompt"),
+      current,
+    );
+    if (next == null) return;
+    const linked = next.trim();
+    try {
+      await invoke("set_library_folder_linked_exe_cmd", {
+        id: folder.id,
+        linkedExe: linked || null,
+      });
+      toast.success(
+        linked
+          ? t("automations.toast.folderLinked", { name: linked })
+          : t("automations.toast.folderUnlinked"),
+      );
+      bump();
+    } catch (e) {
+      toast.error(errMessage(e, t("automations.toast.moveFail")));
+    }
+  }
+
   async function deleteFolder(folder: AutomationFolderOption) {
     if (confirmDeleteFolder) {
       const ok = await confirmAction({
@@ -506,6 +530,7 @@ export function useLibraryMutations({
     startFolderRename,
     applyFolderRename,
     renameFolder,
+    setFolderLinkedExe,
     deleteFolder,
     startRowRename,
     applyRowRename,

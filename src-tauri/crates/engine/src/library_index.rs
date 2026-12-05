@@ -58,6 +58,9 @@ pub struct LibraryFolder {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub sort_order: i32,
+    /// When the foreground exe matches this basename, enable items in the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_exe: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -550,6 +553,7 @@ pub fn create_library_folder(
             .max()
             .unwrap_or(-1)
             + 1,
+        linked_exe: None,
     };
     index.folders.push(folder.clone());
     save_index(config_dir, &index)?;
@@ -694,6 +698,74 @@ pub fn rename_library_folder(
     let out = folder.clone();
     save_index(config_dir, &index)?;
     Ok(out)
+}
+
+/// Associate a foreground exe basename with a library folder (smart profile).
+pub fn set_library_folder_linked_exe(
+    config_dir: &Path,
+    id: String,
+    linked_exe: Option<String>,
+) -> Result<LibraryFolder, LibraryIndexError> {
+    let mut index = load_index(config_dir)?;
+    let folder = index
+        .folders
+        .iter_mut()
+        .find(|f| f.id == id)
+        .ok_or_else(|| LibraryIndexError::Other("dossier introuvable".into()))?;
+    let cleaned = linked_exe
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    folder.linked_exe = cleaned;
+    let out = folder.clone();
+    save_index(config_dir, &index)?;
+    Ok(out)
+}
+
+/// Enable items whose folder `linked_exe` matches the current foreground exe.
+pub fn apply_linked_exe_profiles(
+    config_dir: &Path,
+    foreground_exe: &str,
+) -> Result<usize, LibraryIndexError> {
+    let fg = crate::settings::normalize_exe_name(foreground_exe);
+    if fg.is_empty() {
+        return Ok(0);
+    }
+    let mut index = load_index(config_dir)?;
+    let matched: Vec<String> = index
+        .folders
+        .iter()
+        .filter(|f| {
+            f.linked_exe
+                .as_deref()
+                .map(|e| crate::settings::normalize_exe_name(e) == fg)
+                .unwrap_or(false)
+        })
+        .map(|f| f.id.clone())
+        .collect();
+    if matched.is_empty() {
+        return Ok(0);
+    }
+    let mut enabled = 0usize;
+    for key in ["macro", "clicker"] {
+        if let Some(entries) = index.entries.get_mut(key) {
+            for meta in entries.values_mut() {
+                if meta
+                    .folder_id
+                    .as_ref()
+                    .map(|fid| matched.iter().any(|m| m == fid))
+                    .unwrap_or(false)
+                    && !meta.enabled
+                {
+                    meta.enabled = true;
+                    enabled += 1;
+                }
+            }
+        }
+    }
+    if enabled > 0 {
+        save_index(config_dir, &index)?;
+    }
+    Ok(enabled)
 }
 
 pub fn delete_library_folder(

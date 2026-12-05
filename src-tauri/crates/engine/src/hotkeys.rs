@@ -21,8 +21,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{VK_F6, VK_F8, VK_F9};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, PeekMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_REMOVE, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-    WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, MSG, PM_REMOVE, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 const VK_CONTROL: u16 = 0x11;
@@ -130,6 +131,33 @@ impl TriggerBinding {
     }
 }
 
+/// Per-macro / clicker mouse-button trigger (button + optional mods).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MouseTriggerBinding {
+    /// 0 = left, 1 = right, 2 = middle
+    pub button: u8,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+impl MouseTriggerBinding {
+    pub fn from_button(button: &str, mods: KeyMods) -> Option<Self> {
+        let button = match button.trim().to_ascii_lowercase().as_str() {
+            "left" | "lmb" => 0,
+            "right" | "rmb" => 1,
+            "middle" | "mmb" => 2,
+            _ => return None,
+        };
+        Some(Self {
+            button,
+            ctrl: mods.ctrl,
+            alt: mods.alt,
+            shift: mods.shift,
+        })
+    }
+}
+
 pub struct HotkeyCallbacks {
     pub on_action_down: Box<dyn Fn() + Send + Sync>,
     pub on_action_up: Box<dyn Fn() + Send + Sync>,
@@ -147,9 +175,14 @@ struct HookShared {
     triggers: Mutex<HashMap<TriggerBinding, String>>,
     /// Chord → clicker preset name for per-preset triggers.
     clicker_triggers: Mutex<HashMap<TriggerBinding, String>>,
+    /// Mouse button → macro library name.
+    mouse_triggers: Mutex<HashMap<MouseTriggerBinding, String>>,
+    /// Mouse button → clicker preset name.
+    clicker_mouse_triggers: Mutex<HashMap<MouseTriggerBinding, String>>,
     action_down: AtomicBool,
     macro_down: AtomicBool,
     named_down: Mutex<HashSet<TriggerBinding>>,
+    mouse_named_down: Mutex<HashSet<MouseTriggerBinding>>,
     ctrl_down: AtomicBool,
     alt_down: AtomicBool,
     shift_down: AtomicBool,
@@ -184,6 +217,27 @@ pub fn update_live_clicker_triggers(triggers: HashMap<TriggerBinding, String>) {
     if let Ok(guard) = hook_state().lock() {
         if let Some(shared) = guard.as_ref() {
             *shared.clicker_triggers.lock().expect("clicker triggers") = triggers;
+        }
+    }
+}
+
+/// Live-update per-macro mouse trigger index.
+pub fn update_live_macro_mouse_triggers(triggers: HashMap<MouseTriggerBinding, String>) {
+    if let Ok(guard) = hook_state().lock() {
+        if let Some(shared) = guard.as_ref() {
+            *shared.mouse_triggers.lock().expect("mouse triggers") = triggers;
+        }
+    }
+}
+
+/// Live-update per-clicker mouse trigger index.
+pub fn update_live_clicker_mouse_triggers(triggers: HashMap<MouseTriggerBinding, String>) {
+    if let Ok(guard) = hook_state().lock() {
+        if let Some(shared) = guard.as_ref() {
+            *shared
+                .clicker_mouse_triggers
+                .lock()
+                .expect("clicker mouse triggers") = triggers;
         }
     }
 }
@@ -338,6 +392,93 @@ unsafe extern "system" fn low_level_keyboard_proc(
     CallNextHookEx(None, code, wparam, lparam)
 }
 
+#[cfg(windows)]
+fn mouse_button_from_msg(msg: u32) -> Option<(u8, bool)> {
+    match msg {
+        WM_LBUTTONDOWN => Some((0, true)),
+        WM_LBUTTONUP => Some((0, false)),
+        WM_RBUTTONDOWN => Some((1, true)),
+        WM_RBUTTONUP => Some((1, false)),
+        WM_MBUTTONDOWN => Some((2, true)),
+        WM_MBUTTONUP => Some((2, false)),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn low_level_mouse_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code >= 0 {
+        let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+        let injected = (info.flags & 0x0000_0001) != 0 || info.dwExtraInfo == INJECT_EXTRA_INFO;
+        if !injected {
+            if let Some((button, is_down)) = mouse_button_from_msg(wparam.0 as u32) {
+                if let Ok(guard) = hook_state().lock() {
+                    if let Some(shared) = guard.as_ref() {
+                        let ctrl = shared.ctrl_down.load(Ordering::SeqCst);
+                        let alt = shared.alt_down.load(Ordering::SeqCst);
+                        let shift = shared.shift_down.load(Ordering::SeqCst);
+                        let binding = MouseTriggerBinding {
+                            button,
+                            ctrl,
+                            alt,
+                            shift,
+                        };
+                        let macro_name = shared
+                            .mouse_triggers
+                            .lock()
+                            .expect("mouse triggers")
+                            .get(&binding)
+                            .cloned();
+                        let clicker_name = shared
+                            .clicker_mouse_triggers
+                            .lock()
+                            .expect("clicker mouse triggers")
+                            .get(&binding)
+                            .cloned();
+                        if let Some(name) = macro_name {
+                            if is_down {
+                                let mut named =
+                                    shared.mouse_named_down.lock().expect("mouse named");
+                                if named.insert(binding) {
+                                    drop(named);
+                                    (shared.callbacks.on_named_macro)(name);
+                                }
+                            } else {
+                                shared
+                                    .mouse_named_down
+                                    .lock()
+                                    .expect("mouse named")
+                                    .remove(&binding);
+                            }
+                        } else if let Some(name) = clicker_name {
+                            if is_down {
+                                let mut named =
+                                    shared.mouse_named_down.lock().expect("mouse named");
+                                if named.insert(binding) {
+                                    drop(named);
+                                    (shared.callbacks.on_named_clicker)(name);
+                                }
+                            } else {
+                                shared
+                                    .mouse_named_down
+                                    .lock()
+                                    .expect("mouse named")
+                                    .remove(&binding);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Never swallow mouse input — triggers observe only.
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
 pub struct HotkeyHook;
 
 impl HotkeyHook {
@@ -358,9 +499,12 @@ impl HotkeyHook {
                 callbacks,
                 triggers: Mutex::new(HashMap::new()),
                 clicker_triggers: Mutex::new(HashMap::new()),
+                mouse_triggers: Mutex::new(HashMap::new()),
+                clicker_mouse_triggers: Mutex::new(HashMap::new()),
                 action_down: AtomicBool::new(false),
                 macro_down: AtomicBool::new(false),
                 named_down: Mutex::new(HashSet::new()),
+                mouse_named_down: Mutex::new(HashSet::new()),
                 ctrl_down: AtomicBool::new(false),
                 alt_down: AtomicBool::new(false),
                 shift_down: AtomicBool::new(false),
@@ -368,11 +512,18 @@ impl HotkeyHook {
             *hook_state().lock().expect("hook state") = Some(Arc::clone(&shared));
 
             Ok(thread::spawn(move || {
-                let hook = unsafe {
+                let kb_hook = unsafe {
                     SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0)
                 };
-                match hook {
+                let mouse_hook = unsafe {
+                    SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0)
+                };
+                match kb_hook {
                     Ok(h) => {
+                        let mouse_h = mouse_hook.ok();
+                        if mouse_h.is_none() {
+                            eprintln!("failed to install mouse trigger hook");
+                        }
                         let mut msg = MSG::default();
                         while !stop.load(Ordering::SeqCst) {
                             let has = unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) };
@@ -389,11 +540,19 @@ impl HotkeyHook {
                             }
                         }
                         unsafe {
+                            if let Some(mh) = mouse_h {
+                                let _ = UnhookWindowsHookEx(mh);
+                            }
                             let _ = UnhookWindowsHookEx(h);
                         }
                     }
                     Err(e) => {
                         eprintln!("failed to install keyboard hook: {e}");
+                        if let Ok(mh) = mouse_hook {
+                            unsafe {
+                                let _ = UnhookWindowsHookEx(mh);
+                            }
+                        }
                     }
                 }
                 *hook_state().lock().expect("hook state") = None;
@@ -413,9 +572,12 @@ pub fn install_test_callbacks(callbacks: HotkeyCallbacks, bindings: HotkeyBindin
         callbacks,
         triggers: Mutex::new(HashMap::new()),
         clicker_triggers: Mutex::new(HashMap::new()),
+        mouse_triggers: Mutex::new(HashMap::new()),
+        clicker_mouse_triggers: Mutex::new(HashMap::new()),
         action_down: AtomicBool::new(false),
         macro_down: AtomicBool::new(false),
         named_down: Mutex::new(HashSet::new()),
+        mouse_named_down: Mutex::new(HashSet::new()),
         ctrl_down: AtomicBool::new(false),
         alt_down: AtomicBool::new(false),
         shift_down: AtomicBool::new(false),

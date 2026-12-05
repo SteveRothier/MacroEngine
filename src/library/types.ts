@@ -5,6 +5,8 @@ export type LibraryFolder = {
   name: string;
   parentId?: string | null;
   sortOrder?: number;
+  /** When set, folder acts as an app profile (activate when this exe is foreground). */
+  linkedExe?: string | null;
 };
 
 export type LibraryItemDto = {

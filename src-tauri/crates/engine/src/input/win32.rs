@@ -1,4 +1,4 @@
-use windows::Win32::Foundation::{CloseHandle, LPARAM, POINT, SYSTEMTIME};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, SYSTEMTIME};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -14,9 +14,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     GetPixel, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLR_INVALID,
-    DIB_RGB_COLORS, HGDIOBJ,
+    DIB_RGB_COLORS, HGDIOBJ, SRCCOPY,
 };
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
 use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON};
@@ -30,9 +30,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, DI_NORMAL,
-    HICON, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    SetForegroundWindow, ShowWindow, DI_NORMAL, HICON, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
+    SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE,
 };
 use windows::core::PCWSTR;
 
@@ -619,6 +619,137 @@ pub(crate) fn foreground_window_title() -> Option<String> {
             return Some(String::new());
         }
         Some(String::from_utf16_lossy(&buf[..written as usize]))
+    }
+}
+
+fn hwnd_title(hwnd: HWND) -> String {
+    unsafe {
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return String::new();
+        }
+        let mut buf = vec![0u16; (len + 1) as usize];
+        let written = GetWindowTextW(hwnd, &mut buf);
+        if written <= 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(&buf[..written as usize])
+    }
+}
+
+/// Bring the first visible top-level window whose title contains `needle` (case-insensitive).
+pub(crate) fn focus_window_by_title(needle: &str) -> bool {
+    let needle = needle.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    struct State {
+        needle: String,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+        let state = &mut *(lparam.0 as *mut State);
+        if state.found.is_some() {
+            return windows::core::BOOL(0);
+        }
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                return windows::core::BOOL(1);
+            }
+            let title = hwnd_title(hwnd).to_ascii_lowercase();
+            if title.contains(&state.needle) {
+                state.found = Some(hwnd);
+                return windows::core::BOOL(0);
+            }
+        }
+        windows::core::BOOL(1)
+    }
+    let mut state = State {
+        needle,
+        found: None,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut state as *mut _ as isize));
+        let Some(hwnd) = state.found else {
+            return false;
+        };
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+/// Capture an RGB screen rectangle via BitBlt (virtual-desktop coords).
+pub(crate) fn capture_screen_rgb(
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+) -> Option<crate::screen_match::RgbImage> {
+    if w == 0 || h == 0 || w > 4096 || h > 4096 {
+        return None;
+    }
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return None;
+        }
+        let mem_dc = CreateCompatibleDC(Some(screen));
+        if mem_dc.is_invalid() {
+            let _ = ReleaseDC(None, screen);
+            return None;
+        }
+        let bmp = CreateCompatibleBitmap(screen, w as i32, h as i32);
+        if bmp.is_invalid() {
+            let _ = DeleteDC(mem_dc);
+            let _ = ReleaseDC(None, screen);
+            return None;
+        }
+        let old = SelectObject(mem_dc, HGDIOBJ(bmp.0));
+        let ok = BitBlt(mem_dc, 0, 0, w as i32, h as i32, Some(screen), x, y, SRCCOPY).is_ok();
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w as i32,
+                biHeight: -(h as i32), // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0 as u32,
+                ..Default::default()
+            },
+            bmiColors: [Default::default(); 1],
+        };
+        let mut bgra = vec![0u8; (w * h * 4) as usize];
+        let got = if ok {
+            GetDIBits(
+                mem_dc,
+                bmp,
+                0,
+                h,
+                Some(bgra.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            )
+        } else {
+            0
+        };
+        let _ = SelectObject(mem_dc, old);
+        let _ = DeleteObject(HGDIOBJ(bmp.0));
+        let _ = DeleteDC(mem_dc);
+        let _ = ReleaseDC(None, screen);
+        if got == 0 {
+            return None;
+        }
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        for chunk in bgra.chunks_exact(4) {
+            rgb.extend_from_slice(&[chunk[2], chunk[1], chunk[0]]); // BGRA → RGB
+        }
+        Some(crate::screen_match::RgbImage {
+            width: w,
+            height: h,
+            pixels: rgb,
+        })
     }
 }
 

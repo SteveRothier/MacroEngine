@@ -4,7 +4,7 @@ import type { UiLocalePref } from "../i18n/locales";
 
 export type StartupView = "home" | "lastDocument";
 export type UiDensity = "comfortable" | "compact";
-export type AccentTheme = "lavender" | "default" | "blue" | "teal";
+export type AccentTheme = "copper" | "lavender" | "default" | "blue" | "teal";
 export type UiLocale = UiLocalePref;
 
 export type WindowBounds = {
@@ -65,6 +65,7 @@ export type AppearancePrefs = {
   reduceMotion: boolean;
   fontScale: number;
   accent: AccentTheme;
+  highContrast?: boolean;
 };
 
 export const DEFAULT_ACCUEIL_PREFS: AccueilPrefs = {
@@ -111,10 +112,11 @@ export const DEFAULT_CONFIRMATIONS_PREFS: ConfirmationsPrefs = {
 };
 
 export const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
-  density: "comfortable",
+  density: "compact",
   reduceMotion: false,
   fontScale: 1,
   accent: "lavender",
+  highContrast: false,
 };
 
 export function mergeAccueilPrefs(

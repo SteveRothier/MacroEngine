@@ -232,13 +232,13 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 44px;
-  padding: 8px 8px 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--caster-text-primary) 8%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--caster-text-primary) 5%, transparent);
+  min-height: 36px;
+  padding: 4px 4px 4px 6px;
+  border: none;
+  border-radius: var(--caster-radius-md);
+  background: transparent;
   color: var(--caster-text-secondary);
   font: inherit;
   text-align: left;
@@ -251,8 +251,8 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--caster-accent) 72%, #2a2436);
-  color: #fff;
+  background: color-mix(in srgb, var(--caster-accent) 72%, #242428);
+  color: var(--caster-accent-contrast);
   font-size: 12px;
   font-weight: 700;
   flex-shrink: 0;
@@ -746,12 +746,12 @@ body.is-lib-dragging * {
 }
 
 .caster-lib-folder-icon {
-  color: #d4a574;
+  color: #a89878;
   flex-shrink: 0;
 }
 
 .caster-lib-nav-row--folder:is(:hover, .is-active) .caster-lib-folder-icon {
-  color: #e8b98a;
+  color: #c4a46a;
 }
 
 .caster-lib-nav-row--folder:is(:hover, .is-active) .caster-lib-tree-twist {
@@ -771,6 +771,23 @@ body.is-lib-dragging * {
   height: 12px;
 }
 
+.caster-lib-item-activation {
+  flex-shrink: 1;
+  min-width: 0;
+  margin-inline-start: auto;
+  max-width: 4.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  opacity: 0.72;
+  color: var(--caster-text-muted);
+}
+
+.caster-lib-nav-row.is-running .caster-lib-item-activation {
+  margin-inline-start: 4px;
+}
+
 .caster-lib-item-running {
   flex-shrink: 0;
   margin-inline-start: auto;
@@ -781,8 +798,12 @@ body.is-lib-dragging * {
   letter-spacing: 0.03em;
   line-height: 1.35;
   text-transform: uppercase;
-  color: #0f2a1c;
-  background: #78b89a;
+  color: #0e0e10;
+  background: var(--caster-status-healthy);
+}
+
+.caster-lib-nav-row.is-running .caster-lib-item-running {
+  margin-inline-start: 4px;
 }
 
 .caster-lib-nav-row.is-running .caster-lib-item-fav {
@@ -824,27 +845,27 @@ body.is-lib-dragging * {
 }
 
 .caster-lib-kind--accent-amber {
-  color: #d4a574 !important;
+  color: #a89878 !important;
 }
 
 .caster-lib-kind--accent-coral {
-  color: #e08b7a !important;
+  color: #b8734a !important;
 }
 
 .caster-lib-kind--accent-mint {
-  color: #78b89a !important;
+  color: #6fa88a !important;
 }
 
 .caster-lib-kind--accent-sky {
-  color: #7aa7c7 !important;
+  color: #7a8fa3 !important;
 }
 
 .caster-lib-kind--accent-violet {
-  color: #a99acb !important;
+  color: #b8734a !important;
 }
 
 .caster-lib-kind--accent-rose {
-  color: #d77f88 !important;
+  color: #c87880 !important;
 }
 
 .caster-lib-nav-row:is(:hover, .is-active, .is-running) .caster-lib-kind {
@@ -854,15 +875,15 @@ body.is-lib-dragging * {
 .caster-lib-empty {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 12px 8px;
+  align-items: stretch;
+  gap: 8px;
+  margin: 16px 10px;
   padding: 0;
 }
 
 .caster-lib-empty-title {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--caster-text-primary);
   line-height: 1.3;
@@ -878,15 +899,15 @@ body.is-lib-dragging * {
 
 .caster-lib-empty-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin-top: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .caster-lib-empty-action {
   margin: 0;
-  padding: 0;
+  padding: 0 10px;
   border: none;
   background: transparent;
   color: var(--caster-accent);
@@ -896,10 +917,26 @@ body.is-lib-dragging * {
   cursor: pointer;
   -webkit-appearance: none;
   appearance: none;
+  text-align: left;
 }
 
 .caster-lib-empty-action.is-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--caster-control-h);
+  padding: 0 12px;
+  border-radius: var(--caster-radius-sm);
+  background: var(--caster-accent);
+  color: var(--caster-accent-contrast);
   font-weight: 600;
+  text-align: center;
+}
+
+.caster-lib-empty-action.is-primary:hover {
+  background: var(--caster-accent-hover);
+  color: var(--caster-accent-contrast);
+  text-decoration: none;
 }
 
 .caster-lib-empty-action:hover {

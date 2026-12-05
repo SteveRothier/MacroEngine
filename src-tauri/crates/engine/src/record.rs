@@ -46,6 +46,18 @@ pub struct RecordOptions {
     pub mouse_only: bool,
     #[serde(default)]
     pub keyboard_only: bool,
+    /// Drop all free mouse-move events (clicks still keep coordinates).
+    #[serde(default)]
+    pub ignore_mouse_moves: bool,
+    /// Merge delays shorter than this (ms). `0` = use default 30.
+    #[serde(default)]
+    pub merge_delay_below_ms: u64,
+    /// Snap delay values to this grid (ms). `0` = off.
+    #[serde(default)]
+    pub normalize_delay_ms: u64,
+    /// Prefer coordinates relative to the foreground window client origin.
+    #[serde(default)]
+    pub window_relative: bool,
 }
 
 /// Heuristics applied when a session ends.
@@ -53,6 +65,8 @@ pub struct RecordOptions {
 pub struct RecordPostProcess {
     pub merge_delay_below_ms: u64,
     pub simplify_move_px: i32,
+    pub normalize_delay_ms: u64,
+    pub drop_moves: bool,
 }
 
 impl Default for RecordPostProcess {
@@ -60,6 +74,27 @@ impl Default for RecordPostProcess {
         Self {
             merge_delay_below_ms: 30,
             simplify_move_px: MOVE_PX,
+            normalize_delay_ms: 0,
+            drop_moves: false,
+        }
+    }
+}
+
+impl RecordOptions {
+    pub fn to_postprocess(self) -> RecordPostProcess {
+        RecordPostProcess {
+            merge_delay_below_ms: if self.merge_delay_below_ms > 0 {
+                self.merge_delay_below_ms
+            } else {
+                30
+            },
+            simplify_move_px: if self.ignore_mouse_moves {
+                i32::MAX / 4
+            } else {
+                MOVE_PX
+            },
+            normalize_delay_ms: self.normalize_delay_ms,
+            drop_moves: self.ignore_mouse_moves,
         }
     }
 }
@@ -207,21 +242,18 @@ fn mouse_rec_to_action(id: String, rec: MouseRec) -> ActionNode {
             id,
             button,
             x: Some(x),
-            y: Some(y),
-        },
+            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None, count: 1},
         MouseRec::Down { button, x, y } => ActionNode::MouseDown {
             id,
             button,
             x: Some(x),
-            y: Some(y),
-        },
-        MouseRec::Move { x, y } => ActionNode::MouseMove { id, x, y },
+            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None},
+        MouseRec::Move { x, y } => ActionNode::MouseMove {id, x, y, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
         MouseRec::Up { button, x, y } => ActionNode::MouseUp {
             id,
             button,
             x: Some(x),
-            y: Some(y),
-        },
+            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None},
     }
 }
 
@@ -336,9 +368,9 @@ impl KeyGestureRecorder {
 
 fn key_rec_to_action(id: String, rec: KeyRec) -> ActionNode {
     match rec {
-        KeyRec::Tap { key, mods } => ActionNode::KeyTap { id, key, mods },
-        KeyRec::Down { key, mods } => ActionNode::KeyDown { id, key, mods },
-        KeyRec::Up { key, mods } => ActionNode::KeyUp { id, key, mods },
+        KeyRec::Tap { key, mods } => ActionNode::KeyTap {id, key, mods, enabled: None, repeat: None, note: None, breakpoint: None},
+        KeyRec::Down { key, mods } => ActionNode::KeyDown {id, key, mods, enabled: None, repeat: None, note: None, breakpoint: None},
+        KeyRec::Up { key, mods } => ActionNode::KeyUp {id, key, mods, enabled: None, repeat: None, note: None, breakpoint: None},
     }
 }
 
@@ -445,8 +477,7 @@ fn push_with_delay(shared: &RecordShared, action: ActionNode) {
         };
         actions.push(ActionNode::Delay {
             id,
-            ms: elapsed.as_millis() as u64,
-        });
+            ms: elapsed.as_millis() as u64, enabled: None, repeat: None, note: None, breakpoint: None});
     }
     actions.push(action);
     let count = actions.len();
@@ -490,8 +521,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                                     id,
                                     delta,
                                     x: Some(x),
-                                    y: Some(y),
-                                },
+                                    y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None},
                             );
                             return CallNextHookEx(None, code, wparam, lparam);
                         }
@@ -562,21 +592,50 @@ pub fn postprocess_actions(
     actions: Vec<ActionNode>,
     cfg: &RecordPostProcess,
 ) -> Vec<ActionNode> {
-    let merged = merge_short_delays(actions, cfg.merge_delay_below_ms);
-    simplify_moves(merged, cfg.simplify_move_px)
+    let dropped = if cfg.drop_moves {
+        actions
+            .into_iter()
+            .filter(|a| !matches!(a, ActionNode::MouseMove { .. }))
+            .collect()
+    } else {
+        actions
+    };
+    let merged = merge_short_delays(dropped, cfg.merge_delay_below_ms);
+    let simplified = simplify_moves(merged, cfg.simplify_move_px);
+    if cfg.normalize_delay_ms > 1 {
+        quantize_delays(simplified, cfg.normalize_delay_ms)
+    } else {
+        simplified
+    }
+}
+
+fn quantize_delays(actions: Vec<ActionNode>, step_ms: u64) -> Vec<ActionNode> {
+    let step = step_ms.max(1);
+    actions
+        .into_iter()
+        .map(|a| match a {
+            ActionNode::Delay { id, ms, ..} => {
+                let q = ((ms + step / 2) / step) * step;
+                ActionNode::Delay {
+                    id,
+                    ms: q.max(step), enabled: None, repeat: None, note: None, breakpoint: None}
+            }
+            other => other,
+        })
+        .collect()
 }
 
 fn merge_short_delays(actions: Vec<ActionNode>, threshold_ms: u64) -> Vec<ActionNode> {
     let mut out: Vec<ActionNode> = Vec::new();
     for action in actions {
-        if let ActionNode::Delay { id, ms } = &action {
+        if let ActionNode::Delay { id, ms, ..} = &action {
             if ms <= &threshold_ms {
                 if let Some(ActionNode::Delay { ms: prev, .. }) = out.last_mut() {
                     *prev = prev.saturating_add(*ms);
                     continue;
                 }
             }
-            out.push(ActionNode::Delay { id: id.clone(), ms: *ms });
+            out.push(ActionNode::Delay { id: id.clone(), ms: *ms, enabled: None, repeat: None, note: None, breakpoint: None});
         } else {
             out.push(action);
         }
@@ -589,14 +648,14 @@ fn simplify_moves(actions: Vec<ActionNode>, min_px: i32) -> Vec<ActionNode> {
     let mut i = 0;
     while i < actions.len() {
         let action = &actions[i];
-        if let ActionNode::MouseMove { id, x, y } = action {
+        if let ActionNode::MouseMove { id, x, y, .. } = action {
             let mut last_x = *x;
             let mut last_y = *y;
             let mut last_id = id.clone();
             let mut j = i + 1;
             while j < actions.len() {
                 match &actions[j] {
-                    ActionNode::MouseMove { x, y, id } => {
+                    ActionNode::MouseMove { x, y, id, .. } => {
                         let dx = (*x - last_x).abs();
                         let dy = (*y - last_y).abs();
                         if dx < min_px && dy < min_px {
@@ -614,8 +673,7 @@ fn simplify_moves(actions: Vec<ActionNode>, min_px: i32) -> Vec<ActionNode> {
             out.push(ActionNode::MouseMove {
                 id: last_id,
                 x: last_x,
-                y: last_y,
-            });
+                y: last_y, enabled: None, repeat: None, note: None, breakpoint: None, relative: false });
             i = j;
         } else {
             out.push(action.clone());
@@ -877,17 +935,14 @@ mod tests {
         let actions = vec![
             ActionNode::Delay {
                 id: "d1".into(),
-                ms: 10,
-            },
+                ms: 10, enabled: None, repeat: None, note: None, breakpoint: None},
             ActionNode::Delay {
                 id: "d2".into(),
-                ms: 15,
-            },
+                ms: 15, enabled: None, repeat: None, note: None, breakpoint: None},
             ActionNode::KeyTap {
                 id: "k".into(),
                 key: "A".into(),
-                mods: KeyMods::default(),
-            },
+                mods: KeyMods::default(), enabled: None, repeat: None, note: None, breakpoint: None},
         ];
         let out = merge_short_delays(actions, 30);
         assert_eq!(out.len(), 2);
@@ -900,18 +955,15 @@ mod tests {
             ActionNode::MouseMove {
                 id: "m1".into(),
                 x: 0,
-                y: 0,
-            },
+                y: 0, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
             ActionNode::MouseMove {
                 id: "m2".into(),
                 x: 2,
-                y: 1,
-            },
+                y: 1, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
             ActionNode::MouseMove {
                 id: "m3".into(),
                 x: 40,
-                y: 0,
-            },
+                y: 0, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
         ];
         let out = simplify_moves(actions, 8);
         assert_eq!(out.len(), 1);

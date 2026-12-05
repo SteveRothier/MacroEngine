@@ -17,7 +17,8 @@ use caster_engine::{
     parse_macro_json, prepare_library_index, prune_orphans,
     remove_library_entry, rename_library_entry_key, rename_library_folder,
     reorder_library_folders, rename_macro, rename_preset, save_macro_checked, save_preset,
-    set_library_folder_parent, save_preset_with_trigger, save_quick_access, save_settings,
+    set_library_folder_linked_exe, set_library_folder_parent, save_preset_with_trigger,
+    save_quick_access, save_settings,
     set_favorite, set_library_item_enabled, set_library_item_icon, set_library_item_locked,
     normalize_app_settings, AccueilPrefs,
     AppearancePrefs, AppSettings, AppState, AutomationPrefs, ClickPoint, ClickerConfig,
@@ -586,6 +587,15 @@ fn rename_library_folder_cmd(
 ) -> Result<LibraryFolder, String> {
     let kind = LibraryKind::parse(&kind).map_err(|e| e.to_string())?;
     rename_library_folder(&dir.0, kind, id, name).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_library_folder_linked_exe_cmd(
+    dir: State<'_, SettingsDir>,
+    id: String,
+    linked_exe: Option<String>,
+) -> Result<LibraryFolder, String> {
+    set_library_folder_linked_exe(&dir.0, id, linked_exe).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1724,6 +1734,10 @@ struct StartRecordArgs {
     replace: Option<bool>,
     mouse_only: Option<bool>,
     keyboard_only: Option<bool>,
+    ignore_mouse_moves: Option<bool>,
+    merge_delay_below_ms: Option<u64>,
+    normalize_delay_ms: Option<u64>,
+    window_relative: Option<bool>,
 }
 
 #[tauri::command]
@@ -1734,6 +1748,10 @@ fn start_record(
     let options = RecordOptions {
         mouse_only: args.mouse_only.unwrap_or(false),
         keyboard_only: args.keyboard_only.unwrap_or(false),
+        ignore_mouse_moves: args.ignore_mouse_moves.unwrap_or(false),
+        merge_delay_below_ms: args.merge_delay_below_ms.unwrap_or(0),
+        normalize_delay_ms: args.normalize_delay_ms.unwrap_or(0),
+        window_relative: args.window_relative.unwrap_or(false),
     };
     engine.start_record(args.replace.unwrap_or(false), options)?;
     Ok(RecordStatePayload {
@@ -2719,6 +2737,16 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                     serde_json::json!({ "index": index, "path": path, "repeat": repeat }),
                 );
             }
+            EngineEvent::EnvSnapshot { vars } => {
+                let map: serde_json::Map<String, serde_json::Value> = vars
+                    .into_iter()
+                    .map(|(k, v)| (k, serde_json::Value::String(v)))
+                    .collect();
+                let _ = emit_handle.emit(
+                    "engine://env",
+                    serde_json::json!({ "vars": map }),
+                );
+            }
             EngineEvent::RecordProgress { count } => {
                 let _ = emit_handle.emit(
                     "engine://record",
@@ -3145,6 +3173,7 @@ pub fn run() {
             list_library_items_cmd,
             create_library_folder_cmd,
             rename_library_folder_cmd,
+            set_library_folder_linked_exe_cmd,
             delete_library_folder_cmd,
             reorder_library_folders_cmd,
             set_library_folder_parent_cmd,

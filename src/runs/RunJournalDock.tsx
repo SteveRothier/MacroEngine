@@ -12,10 +12,14 @@ import {
   ClipboardCopy,
   Download,
   Filter,
+  MoreHorizontal,
   PanelBottomClose,
   PanelBottomOpen,
+  Pause,
   Pin,
+  Play,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -78,9 +82,11 @@ function readJournalH(): number {
 function matchesKind(line: JournalLine, kind: KindFilter): boolean {
   if (kind === "any") return true;
   const text = line.text;
-  if (kind === "macro") return /macro/i.test(text);
-  if (kind === "clicker") return /clicker/i.test(text);
-  return !/macro|clicker/i.test(text);
+  const isMacro = /\bmacros?\b|Macro\s*[«"]/i.test(text);
+  const isClicker = /\bclickers?\b|Clicker\s*[«"]/i.test(text);
+  if (kind === "macro") return isMacro;
+  if (kind === "clicker") return isClicker;
+  return !isMacro && !isClicker;
 }
 
 function matchesSeverity(line: JournalLine, severity: SeverityFilter): boolean {
@@ -390,38 +396,38 @@ export function RunJournalDock({
                   <Pin size={13} aria-hidden />
                 </button>
               </Tooltip>
-              <Tooltip content={t("runs.exportTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  aria-label={t("runs.export")}
-                  disabled={filtered.length === 0}
-                  onClick={copyFiltered}
-                >
-                  <ClipboardCopy size={13} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip content={t("runs.exportFileTitle")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  aria-label={t("runs.exportFile")}
-                  disabled={filtered.length === 0}
-                  onClick={saveFiltered}
-                >
-                  <Download size={13} aria-hidden />
-                </button>
-              </Tooltip>
-              <Tooltip content={t("runs.clear")}>
-                <button
-                  type="button"
-                  className="caster-titlebar-btn caster-titlebar-icon-btn"
-                  aria-label={t("runs.clear")}
-                  onClick={onClear}
-                >
-                  <Trash2 size={13} aria-hidden />
-                </button>
-              </Tooltip>
+              <DropdownMenu
+                label={t("runs.moreActions")}
+                ariaLabel={t("runs.moreActions")}
+                align="end"
+                triggerClassName="caster-titlebar-btn caster-titlebar-icon-btn"
+                items={[
+                  {
+                    id: "copy",
+                    label: t("runs.export"),
+                    icon: <ClipboardCopy size={14} aria-hidden />,
+                    disabled: filtered.length === 0,
+                    onSelect: copyFiltered,
+                  },
+                  {
+                    id: "export",
+                    label: t("runs.exportFile"),
+                    icon: <Download size={14} aria-hidden />,
+                    disabled: filtered.length === 0,
+                    onSelect: saveFiltered,
+                  },
+                  { id: "sep-clear", label: "", separator: true },
+                  {
+                    id: "clear",
+                    label: t("runs.clear"),
+                    icon: <Trash2 size={14} aria-hidden />,
+                    danger: true,
+                    onSelect: onClear,
+                  },
+                ]}
+              >
+                <MoreHorizontal size={13} aria-hidden />
+              </DropdownMenu>
             </div>
             <div
               className="caster-journal-body"
@@ -437,21 +443,41 @@ export function RunJournalDock({
             >
               {filtered.length === 0 ? (
                 <div className="caster-journal-empty">
-                  <EmptyState
-                    title={t("runs.emptyTitle")}
-                    lead={t("runs.emptyLead")}
-                    actions={
-                      emptyCta ? (
+                  {lines.length === 0 ? (
+                    <EmptyState
+                      title={t("runs.emptyTitle")}
+                      lead={t("runs.emptyLead")}
+                      actions={
+                        emptyCta ? (
+                          <button
+                            type="button"
+                            className="caster-btn caster-btn-ghost"
+                            onClick={emptyCta.onClick}
+                          >
+                            {emptyCta.label}
+                          </button>
+                        ) : undefined
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      title={t("runs.emptyFilteredTitle")}
+                      lead={t("runs.emptyFilteredLead")}
+                      actions={
                         <button
                           type="button"
                           className="caster-btn caster-btn-ghost"
-                          onClick={emptyCta.onClick}
+                          onClick={() => {
+                            setSeverity("all");
+                            setKind("any");
+                            setQuery("");
+                          }}
                         >
-                          {emptyCta.label}
+                          {t("runs.clearFilters")}
                         </button>
-                      ) : undefined
-                    }
-                  />
+                      }
+                    />
+                  )}
                 </div>
               ) : (
                 filtered.map((line, i) => (
@@ -509,6 +535,25 @@ export function RunJournalDock({
             className={`caster-status-bar-dot ${dotClass}`}
             aria-hidden
           />
+          {statusState === "running" ? (
+            <Play
+              className={`caster-status-bar-icon ${dotClass}`}
+              size={12}
+              aria-hidden
+            />
+          ) : statusState === "paused" ? (
+            <Pause
+              className={`caster-status-bar-icon ${dotClass}`}
+              size={12}
+              aria-hidden
+            />
+          ) : statusState === "error" ? (
+            <TriangleAlert
+              className={`caster-status-bar-icon ${dotClass}`}
+              size={12}
+              aria-hidden
+            />
+          ) : null}
           <span className="caster-journal-footer-run">{runLabel}</span>
         </button>
         <span className="caster-status-bar-spacer" />

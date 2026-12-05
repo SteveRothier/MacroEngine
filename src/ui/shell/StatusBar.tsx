@@ -1,3 +1,4 @@
+import { Pause, Play, TriangleAlert } from "lucide-react";
 import { useT } from "../../i18n";
 
 export type StatusBarState = "idle" | "running" | "paused" | "error";
@@ -37,9 +38,19 @@ export function StatusBar({
           ? "is-error"
           : "is-ready";
 
+  const StatusIcon =
+    state === "running" ? Play : state === "paused" ? Pause : state === "error" ? TriangleAlert : null;
+
   return (
     <div className="caster-status-bar" role="status" aria-live="polite">
       <span className={`caster-status-bar-dot ${dotClass}`} aria-hidden />
+      {StatusIcon ? (
+        <StatusIcon
+          className={`caster-status-bar-icon ${dotClass}`}
+          size={12}
+          aria-hidden
+        />
+      ) : null}
       <span className="caster-status-bar-label">{resolvedLabel}</span>
       {message ? (
         <span className="caster-status-bar-meta">{message}</span>
