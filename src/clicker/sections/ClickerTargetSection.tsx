@@ -20,8 +20,6 @@ type DropEdge = { index: number; edge: "before" | "after" };
 type DragGhost = {
   indexLabel: string;
   title: string;
-  x: number;
-  y: number;
   width: number;
   height: number;
   offsetX: number;
@@ -151,8 +149,9 @@ export function ClickerTargetSection({ editor: e }: Props) {
   const listRef = useRef<HTMLUListElement | null>(null);
   const pointsSectionRef = useRef<HTMLDivElement | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [drop, setDrop] = useState<DropEdge | null>(null);
   const [ghost, setGhost] = useState<DragGhost | null>(null);
+  const ghostElRef = useRef<HTMLDivElement | null>(null);
+  const ghostPosRef = useRef({ x: 0, y: 0, offsetX: 0, offsetY: 0 });
   const sessionRef = useRef<{
     from: number;
     pointerId: number;
@@ -162,6 +161,30 @@ export function ClickerTargetSection({ editor: e }: Props) {
   } | null>(null);
   const dropRef = useRef<DropEdge | null>(null);
   const suppressClickRef = useRef(false);
+
+  function placeClickerGhost(clientX: number, clientY: number) {
+    const pos = ghostPosRef.current;
+    pos.x = clientX;
+    pos.y = clientY;
+    const el = ghostElRef.current;
+    if (!el) return;
+    el.style.transform = `translate3d(${clientX - pos.offsetX}px, ${clientY - pos.offsetY}px, 0)`;
+  }
+
+  function syncPointDropDom(hit: DropEdge | null) {
+    const list = listRef.current;
+    if (!list) return;
+    for (const el of list.querySelectorAll(
+      ".caster-clicker-point-row.drop-before, .caster-clicker-point-row.drop-after",
+    )) {
+      el.classList.remove("drop-before", "drop-after");
+    }
+    if (!hit) return;
+    const row = list.querySelector(
+      `.caster-clicker-point-row[data-point-index="${hit.index}"]`,
+    );
+    row?.classList.add(hit.edge === "before" ? "drop-before" : "drop-after");
+  }
   const [multiIndices, setMultiIndices] = useState<Set<number>>(() => new Set());
   const multiAnchorRef = useRef<number | null>(null);
 
@@ -228,14 +251,15 @@ export function ClickerTargetSection({ editor: e }: Props) {
     [e],
   );
 
-  const clearDrag = useCallback(() => {
+  const clearDrag = () => {
     sessionRef.current = null;
     dropRef.current = null;
+    ghostElRef.current = null;
+    syncPointDropDom(null);
     setDragFrom(null);
-    setDrop(null);
     setGhost(null);
     document.body.classList.remove("action-list-is-dragging");
-  }, []);
+  };
 
   const onRowPointerDown = useCallback(
     (index: number, ev: React.PointerEvent) => {
@@ -274,21 +298,28 @@ export function ClickerTargetSection({ editor: e }: Props) {
           const pt = e.points[session.from];
           if (rowEl && pt) {
             const rect = rowEl.getBoundingClientRect();
+            const offsetX = moveEv.clientX - rect.left;
+            const offsetY = moveEv.clientY - rect.top;
+            ghostPosRef.current = {
+              x: moveEv.clientX,
+              y: moveEv.clientY,
+              offsetX,
+              offsetY,
+            };
             setGhost({
               indexLabel: String(session.from + 1),
               title: `${pt.x}, ${pt.y}`,
-              x: moveEv.clientX,
-              y: moveEv.clientY,
               width: rect.width,
               height: Math.min(rect.height, 40),
-              offsetX: moveEv.clientX - rect.left,
-              offsetY: moveEv.clientY - rect.top,
+              offsetX,
+              offsetY,
             });
+            requestAnimationFrame(() =>
+              placeClickerGhost(moveEv.clientX, moveEv.clientY),
+            );
           }
         } else {
-          setGhost((g) =>
-            g ? { ...g, x: moveEv.clientX, y: moveEv.clientY } : g,
-          );
+          placeClickerGhost(moveEv.clientX, moveEv.clientY);
         }
         const next = hitTestPointDrop(
           moveEv.clientX,
@@ -298,8 +329,15 @@ export function ClickerTargetSection({ editor: e }: Props) {
           dropRef.current,
           listRef.current,
         );
+        const prev = dropRef.current;
+        const same =
+          (prev == null && next == null) ||
+          (prev != null &&
+            next != null &&
+            prev.index === next.index &&
+            prev.edge === next.edge);
         dropRef.current = next;
-        setDrop(next);
+        if (!same) syncPointDropDom(next);
       };
 
       const onUp = (upEv: PointerEvent) => {
@@ -345,7 +383,7 @@ export function ClickerTargetSection({ editor: e }: Props) {
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onUp);
     },
-    [clearDrag, e],
+    [e],
   );
 
   const setMode = (next: TargetMode) => {
@@ -655,12 +693,6 @@ export function ClickerTargetSection({ editor: e }: Props) {
                       ? "is-multi-selected"
                       : "",
                     dragFrom === i ? "is-drag-source" : "",
-                    drop?.index === i && drop.edge === "before"
-                      ? "drop-before"
-                      : "",
-                    drop?.index === i && drop.edge === "after"
-                      ? "drop-after"
-                      : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -921,11 +953,12 @@ export function ClickerTargetSection({ editor: e }: Props) {
           {ghost && typeof document !== "undefined"
             ? createPortal(
                 <div
+                  ref={ghostElRef}
                   className="action-list-drag-ghost"
                   style={{
                     width: ghost.width,
                     height: ghost.height,
-                    transform: `translate(${ghost.x - ghost.offsetX}px, ${ghost.y - ghost.offsetY}px)`,
+                    transform: `translate3d(${ghostPosRef.current.x - ghost.offsetX}px, ${ghostPosRef.current.y - ghost.offsetY}px, 0)`,
                   }}
                   aria-hidden
                 >

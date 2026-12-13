@@ -9,16 +9,27 @@ export type MacroEditorTabId =
   | "properties"
   | "journal";
 
+export type MacroSettingsTabId = Exclude<MacroEditorTabId, "macro">;
+
 type Props = {
   value: MacroEditorTabId;
   onChange: (id: MacroEditorTabId) => void;
   journalBadge?: boolean;
   actionCount?: number;
   errorCount?: number;
+  /** Settings drawer: hide the Macro tab (list is always visible). */
+  settingsOnly?: boolean;
 };
 
-const TAB_IDS: MacroEditorTabId[] = [
+const ALL_TAB_IDS: MacroEditorTabId[] = [
   "macro",
+  "activation",
+  "scope",
+  "properties",
+  "journal",
+];
+
+const SETTINGS_TAB_IDS: MacroSettingsTabId[] = [
   "activation",
   "scope",
   "properties",
@@ -31,16 +42,18 @@ export function MacroEditorTabs({
   journalBadge,
   actionCount = 0,
   errorCount = 0,
+  settingsOnly = false,
 }: Props) {
   const t = useT();
+  const tabIds = settingsOnly ? SETTINGS_TAB_IDS : ALL_TAB_IDS;
   const items = useMemo(
     () =>
-      TAB_IDS.map((id) => ({
+      tabIds.map((id) => ({
         id,
         label: t(`macros.editorTabs.${id}`),
         badge: id === "journal" ? journalBadge : undefined,
         counts:
-          id === "macro"
+          !settingsOnly && id === "macro"
             ? [
                 { value: actionCount, tone: "muted" as const },
                 ...(errorCount > 0
@@ -49,7 +62,7 @@ export function MacroEditorTabs({
               ]
             : undefined,
       })),
-    [actionCount, errorCount, journalBadge, t],
+    [actionCount, errorCount, journalBadge, settingsOnly, t, tabIds],
   );
 
   return (

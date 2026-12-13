@@ -409,7 +409,7 @@ impl MacroVm {
                         bus,
                     };
                     for _ in 0..(*count).max(1) {
-                        self.registry.dispatch("mouse.click", &ctx)?;
+                    self.registry.dispatch("mouse.click", &ctx)?;
                     }
                     if let Some(ms) = post_delay_ms.as_ref().copied().filter(|m| *m > 0) {
                         let scaled = ((ms as f64) * delay_scale).round().max(0.0) as u64;

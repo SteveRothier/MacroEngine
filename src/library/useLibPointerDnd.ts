@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MutableRefObject,
@@ -9,6 +10,8 @@ import {
 import type { AutomationFolderOption, AutomationRow } from "../automations/types";
 import { computeFolderReorderIds } from "./libFolderOrder";
 import {
+  beginLibHitCache,
+  endLibHitCache,
   resolveFolderDropHit,
   resolveItemDropHit,
   sortFolderRows,
@@ -92,6 +95,43 @@ function applyCursorTransform(
   el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
 }
 
+function clearLibDropDom() {
+  const root = document.querySelector(".caster-workspace-library");
+  if (!root) return;
+  for (const el of root.querySelectorAll(
+    ".is-drop-target, .is-drop-before, .is-drop-after",
+  )) {
+    el.classList.remove("is-drop-target", "is-drop-before", "is-drop-after");
+  }
+}
+
+function applyLibDropDom(
+  nextTarget: string | null,
+  nextInd: LibDropIndicator | null,
+) {
+  clearLibDropDom();
+  if (nextTarget) {
+    if (nextTarget === UNFILED_ID) {
+      document
+        .querySelector(`.caster-lib-unfiled[data-folder-drop-id="${UNFILED_ID}"]`)
+        ?.classList.add("is-drop-target");
+    } else {
+      document
+        .querySelector(
+          `.caster-lib-nav-row--folder[data-nav-key="${CSS.escape(folderNavKey(nextTarget))}"]`,
+        )
+        ?.classList.add("is-drop-target");
+    }
+  }
+  if (nextInd) {
+    document
+      .querySelector(`[data-nav-key="${CSS.escape(nextInd.key)}"]`)
+      ?.classList.add(
+        nextInd.edge === "before" ? "is-drop-before" : "is-drop-after",
+      );
+  }
+}
+
 export function useLibPointerDnd({
   foldersRef,
   rowsRef,
@@ -99,10 +139,6 @@ export function useLibPointerDnd({
   onMoveFolder,
   onOpen,
 }: Options) {
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [dropIndicator, setDropIndicator] = useState<LibDropIndicator | null>(
-    null,
-  );
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<LibDragGhost | null>(null);
   const dragCursorRef = useRef<HTMLDivElement | null>(null);
@@ -110,6 +146,8 @@ export function useLibPointerDnd({
   const dragSessionRef = useRef<DragSession | null>(null);
   const dragArmedRef = useRef(false);
   const dropHitRef = useRef<DropHit | null>(null);
+  const dropTargetRef = useRef<string | null>(null);
+  const dropIndicatorRef = useRef<LibDropIndicator | null>(null);
   const suppressClickRef = useRef(false);
   const gestureIdRef = useRef(0);
   const onMoveItemRef = useRef(onMoveItem);
@@ -123,9 +161,11 @@ export function useLibPointerDnd({
     dragSessionRef.current = null;
     dragArmedRef.current = false;
     dropHitRef.current = null;
+    dropTargetRef.current = null;
+    dropIndicatorRef.current = null;
+    endLibHitCache();
+    clearLibDropDom();
     setDraggingKey(null);
-    setDropTarget(null);
-    setDropIndicator(null);
     setDragGhost(null);
     if (suppress) {
       suppressClickRef.current = true;
@@ -172,12 +212,35 @@ export function useLibPointerDnd({
         } catch {
           /* ignore */
         }
-        target.removeEventListener("pointermove", onMoveListener);
-        target.removeEventListener("pointerup", onUp);
-        target.removeEventListener("pointercancel", onUp);
         window.removeEventListener("pointermove", onMoveListener);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
+      };
+
+      const syncDropPaint = (hit: DropHit | null) => {
+        if (!hit || hit.cancel) {
+          if (dropTargetRef.current != null || dropIndicatorRef.current != null) {
+            dropTargetRef.current = null;
+            dropIndicatorRef.current = null;
+            applyLibDropDom(null, null);
+          }
+          return;
+        }
+        let nextTarget: string | null = null;
+        if (hit.mode === "item") {
+          nextTarget = hit.indicator == null ? hit.targetId : null;
+        } else {
+          nextTarget = hit.nestIntoId;
+        }
+        const nextInd = hit.indicator;
+        const sameTarget = dropTargetRef.current === nextTarget;
+        const sameInd =
+          dropIndicatorRef.current?.key === nextInd?.key &&
+          dropIndicatorRef.current?.edge === nextInd?.edge;
+        if (sameTarget && sameInd) return;
+        dropTargetRef.current = nextTarget;
+        dropIndicatorRef.current = nextInd;
+        applyLibDropDom(nextTarget, nextInd);
       };
 
       const onMoveListener = (ev: PointerEvent) => {
@@ -189,6 +252,7 @@ export function useLibPointerDnd({
           if (dist < LIB_DRAG_THRESHOLD_PX) return;
           dragArmedRef.current = true;
           ev.preventDefault();
+          beginLibHitCache();
           const pos = cursorGhostPosition(ev.clientX, ev.clientY);
           dragCursorPosRef.current = pos;
           setDraggingKey(dragKey);
@@ -220,25 +284,7 @@ export function useLibPointerDnd({
                 foldersRef.current,
               );
         dropHitRef.current = hit;
-        if (!hit || hit.cancel) {
-          setDropTarget((prev) => (prev == null ? prev : null));
-          setDropIndicator((prev) => (prev == null ? prev : null));
-          return;
-        }
-
-        let nextTarget: string | null = null;
-        if (hit.mode === "item") {
-          nextTarget = hit.indicator == null ? hit.targetId : null;
-        } else {
-          nextTarget = hit.nestIntoId;
-        }
-        setDropTarget((prev) => (prev === nextTarget ? prev : nextTarget));
-        const nextInd = hit.indicator;
-        setDropIndicator((prev) =>
-          prev?.key === nextInd?.key && prev?.edge === nextInd?.edge
-            ? prev
-            : nextInd,
-        );
+        syncDropPaint(hit);
       };
 
       const onUp = (ev: PointerEvent) => {
@@ -329,7 +375,6 @@ export function useLibPointerDnd({
             commit = Boolean(last && last.id !== live.id);
           }
 
-          // Validate order computable before commit.
           if (
             commit &&
             !computeFolderReorderIds(
@@ -351,9 +396,6 @@ export function useLibPointerDnd({
         }
       };
 
-      target.addEventListener("pointermove", onMoveListener);
-      target.addEventListener("pointerup", onUp);
-      target.addEventListener("pointercancel", onUp);
       window.addEventListener("pointermove", onMoveListener, {
         passive: false,
       });
@@ -407,6 +449,12 @@ export function useLibPointerDnd({
     return () => document.body.classList.remove("is-lib-dragging");
   }, [draggingKey]);
 
+  // Re-apply after React paint (draggingKey remounts className and would wipe classList).
+  useLayoutEffect(() => {
+    if (!draggingKey) return;
+    applyLibDropDom(dropTargetRef.current, dropIndicatorRef.current);
+  }, [draggingKey]);
+
   useEffect(() => {
     if (!draggingKey) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -428,8 +476,9 @@ export function useLibPointerDnd({
   );
 
   return {
-    dropTarget,
-    dropIndicator,
+    /** Always null — drop paint is DOM-only during move (API kept for callers). */
+    dropTarget: null as string | null,
+    dropIndicator: null as LibDropIndicator | null,
     draggingKey,
     dragGhost,
     setDragCursorNode,

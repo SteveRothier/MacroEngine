@@ -1,0 +1,50 @@
+/* Caster v2 — minimal motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  .caster-motion-slide-down {
+    animation: caster-slide-down 140ms var(--caster-ease-out, ease-out);
+  }
+
+  .caster-motion-empty {
+    animation: caster-fade-in 160ms var(--caster-ease-out, ease-out);
+  }
+
+  .caster-motion-pulse-once {
+    animation: caster-pulse-once 480ms var(--caster-ease-out, ease-out);
+  }
+}
+
+@keyframes caster-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes caster-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes caster-pulse-once {
+  0% {
+    background: var(--caster-accent-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.caster-root[data-reduce-motion="true"] .caster-motion-slide-down,
+.caster-root[data-reduce-motion="true"] .caster-motion-empty,
+.caster-root[data-reduce-motion="true"] .caster-motion-pulse-once {
+  animation: none !important;
+}

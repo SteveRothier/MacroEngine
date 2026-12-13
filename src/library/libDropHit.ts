@@ -143,15 +143,53 @@ function hitFromItem(
   };
 }
 
+/** Cached querySelectorAll results for one drag gesture (cleared on end). */
+let libHitNodeCache: {
+  items: Map<Element, HTMLElement[]>;
+  folders: Map<Element, HTMLElement[]>;
+} | null = null;
+
+export function beginLibHitCache() {
+  libHitNodeCache = { items: new Map(), folders: new Map() };
+}
+
+export function endLibHitCache() {
+  libHitNodeCache = null;
+}
+
+function cachedItems(container: Element): HTMLElement[] {
+  const cache = libHitNodeCache;
+  let list = cache?.items.get(container);
+  if (!list) {
+    list = Array.from(
+      container.querySelectorAll<HTMLElement>(".caster-lib-item[data-nav-key]"),
+    );
+    cache?.items.set(container, list);
+  }
+  return list;
+}
+
+function cachedFolders(container: Element): HTMLElement[] {
+  const cache = libHitNodeCache;
+  let list = cache?.folders.get(container);
+  if (!list) {
+    list = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        ".caster-lib-nav-row--folder[data-nav-key]",
+      ),
+    );
+    cache?.folders.set(container, list);
+  }
+  return list;
+}
+
 function nearestItemInContainer(
   container: Element,
   clientY: number,
 ): HTMLElement | null {
-  const items = container.querySelectorAll(".caster-lib-item[data-nav-key]");
   let best: HTMLElement | null = null;
   let bestDist = Infinity;
-  for (const node of items) {
-    if (!(node instanceof HTMLElement)) continue;
+  for (const node of cachedItems(container)) {
     const rect = node.getBoundingClientRect();
     const mid = rect.top + rect.height / 2;
     const dist = Math.abs(clientY - mid);
@@ -167,13 +205,9 @@ function nearestFolderRowInContainer(
   container: Element,
   clientY: number,
 ): HTMLElement | null {
-  const rows = container.querySelectorAll(
-    ".caster-lib-nav-row--folder[data-nav-key]",
-  );
   let best: HTMLElement | null = null;
   let bestDist = Infinity;
-  for (const node of rows) {
-    if (!(node instanceof HTMLElement)) continue;
+  for (const node of cachedFolders(container)) {
     const rect = node.getBoundingClientRect();
     const mid = rect.top + rect.height / 2;
     const dist = Math.abs(clientY - mid);

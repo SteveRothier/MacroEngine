@@ -165,16 +165,16 @@ export function MacroMetaBar({
           </span>
         </span>
         {dirty ? (
-          <span className="caster-dirty-pill caster-dirty-pill--compact">
+          <span className="caster-macro-meta-plain caster-macro-meta-plain--dirty">
             {t("shell.dirty")}
           </span>
         ) : null}
         <span
-          className={`caster-macro-meta-chip caster-macro-meta-chip--status ${statusTone}`}
+          className={`caster-macro-meta-plain caster-macro-meta-plain--status ${statusTone}`}
         >
           {t(statusKey)}
         </span>
-        <span className="caster-macro-meta-chip">
+        <span className="caster-macro-meta-plain">
           {t("macros.toolbar.metaActions", { n: actionCount })}
         </span>
       </div>
@@ -201,25 +201,22 @@ export function MacroMetaStrip({
     >
       <div className="caster-macro-meta-identity">
         {errorCount > 0 ? (
-          <span className="caster-macro-meta-chip caster-macro-meta-chip--error">
+          <span className="caster-macro-meta-plain caster-macro-meta-plain--error">
             {t("macros.toolbar.metaErrors", { n: errorCount })}
           </span>
         ) : null}
         {cycleMs > 0 ? (
-          <span className="caster-macro-meta-chip caster-macro-meta-chip--cycle">
+          <span className="caster-macro-meta-plain">
             {t("macros.toolbar.metaCycle", { cycle: formatCycle(cycleMs) })}
           </span>
         ) : null}
         {hotkeyLabel ? (
-          <span className="caster-macro-meta-chip caster-macro-meta-chip--hotkey">
+          <span className="caster-macro-meta-plain caster-macro-meta-plain--hotkey">
             {t("macros.toolbar.metaTrigger", { key: hotkeyLabel })}
           </span>
         ) : null}
         {targetApp ? (
-          <span
-            className="caster-macro-meta-chip caster-macro-meta-chip--app"
-            title={targetApp}
-          >
+          <span className="caster-macro-meta-plain" title={targetApp}>
             {targetApp}
           </span>
         ) : null}

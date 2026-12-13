@@ -23,14 +23,15 @@ import {
   MacroEditorTabPanel,
   MacroEditorTabs,
   type MacroEditorTabId,
+  type MacroSettingsTabId,
 } from "../MacroEditorTabs";
-import { MacroEditorTips } from "../MacroEditorTips";
-import { MacroMetaBar, MacroMetaStrip } from "../MacroMetaBar";
+import { MacroMetaBar } from "../MacroMetaBar";
 import { MacroJournalPreview } from "../MacroJournalPreview";
 import { MacroSettingsPanel } from "../MacroSettingsPanel";
 import { MacroValidationBanner } from "../MacroValidationBanner";
 import { RuntimeVarsPanel } from "../RuntimeVarsPanel";
 import { EditorPane } from "../../ui/shell";
+import { X } from "lucide-react";
 import { setLibraryItemTags } from "../../library/libraryItemTags";
 import {
   buildTemplateActions,
@@ -63,7 +64,6 @@ import {
   type MacroAction,
   type MacroDocument,
 } from "../types";
-import { estimateCycleMs } from "../estimateCycleMs";
 import {
   applyAllIssueFixes,
   applyIssueFix,
@@ -1188,8 +1188,31 @@ export function MacroEditorView({
 
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [editorTab, setEditorTab] = useState<MacroEditorTabId>("macro");
-  const [listFilter, setListFilter] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] =
+    useState<MacroSettingsTabId>("activation");
+  const [listFilter] = useState("");
+  const editorTab: MacroEditorTabId = settingsOpen ? settingsTab : "macro";
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
 
   const validationIssues = useMemo(
     () =>
@@ -1208,25 +1231,10 @@ export function MacroEditorView({
     () => flattenTree(doc.actions).length,
     [doc.actions],
   );
-  const errorCount = useMemo(
-    () => validationIssues.filter((i) => i.severity === "error").length,
-    [validationIssues],
-  );
-  const cycleMs = useMemo(() => estimateCycleMs(doc.actions), [doc.actions]);
   const hotkeyLabel = useMemo(() => {
     if (doc.trigger.type !== "hotkey") return null;
     return triggerHotkeyLabel(doc.trigger);
   }, [doc.trigger]);
-  const targetApp = useMemo(() => {
-    const mode = doc.processFilter ?? "off";
-    if (mode === "off") return null;
-    const filter =
-      mode === "local"
-        ? (doc.localProcessFilter ?? globalProcessFilter)
-        : globalProcessFilter;
-    if (!filter.enabled || filter.names.length === 0) return null;
-    return filter.names[0] ?? null;
-  }, [doc.localProcessFilter, doc.processFilter, globalProcessFilter]);
 
   const focusIssueRow = useCallback((issue: ActionIssue) => {
     setSelectedPath(issue.path);
@@ -1436,6 +1444,8 @@ export function MacroEditorView({
           next ? t("macros.toolbar.dryRunOn") : t("macros.toolbar.dryRunOff"),
         );
       }}
+      settingsOpen={settingsOpen}
+      onOpenSettings={() => setSettingsOpen((v) => !v)}
     />,
     { active },
   );
@@ -1447,28 +1457,14 @@ export function MacroEditorView({
     >
       {titleBarPortal}
       <div className="caster-editor-layout caster-editor-layout--full">
-        <div className="caster-seq-panel">
-          {editorTab === "macro" ? <MacroEditorTips /> : null}
-          <MacroMetaStrip
-            errorCount={errorCount}
-            cycleMs={cycleMs}
-            hotkeyLabel={hotkeyLabel}
-            targetApp={targetApp}
-          />
-          <MacroEditorTabs
-            value={editorTab}
-            onChange={setEditorTab}
-            actionCount={actionCount}
-            errorCount={errorCount}
-          />
+        <div className="caster-seq-panel caster-seq-panel--list-first">
           <div
             className="caster-seq-scroll"
             onClick={(e) => {
-              if (editorTab !== "macro") return;
               const el = e.target as HTMLElement;
               if (
                 el.closest(
-                  ".action-list-item, .action-list-bulk, .action-list-empty, .action-list-shell, .action-list-inline-props, .caster-action-picker-root, .caster-dropdown-menu-root, .caster-menu-popover, .caster-context-menu, .caster-display-popover, button, a, input, select, textarea, label, [role='button']",
+                  ".action-list-item, .action-list-bulk, .action-list-empty, .action-list-shell, .action-insert-palette, .caster-action-picker-root, .caster-dropdown-menu-root, .caster-menu-popover, .caster-context-menu, .caster-display-popover, .caster-macro-settings-drawer, button, a, input, select, textarea, label, [role='button']",
                 )
               ) {
                 return;
@@ -1476,7 +1472,7 @@ export function MacroEditorView({
               setSelectedPath(null);
             }}
             onContextMenu={
-              editorLocked || editorTab !== "macro"
+              editorLocked
                 ? undefined
                 : (e) => {
                     const el = e.target as HTMLElement;
@@ -1495,92 +1491,110 @@ export function MacroEditorView({
                 aria-live="polite"
               />
             ) : (
-              <>
-                <MacroEditorTabPanel id="macro" active={editorTab}>
-                  <div className="action-list-workspace">
-                    <ActionInsertRail
-                      disabled={editorLocked || recording}
-                      onInsert={(kind) => addAction(kind)}
-                      moreMenuItems={buildActionAddMenu(addAction, t)}
-                      filterQuery={listFilter}
-                      onFilterChange={setListFilter}
-                      recording={recording}
-                      onStartRecord={
-                        recording ? undefined : () => void onStartRecord()
-                      }
-                    />
-                    <div className="action-list-workspace-main">
-                      <MacroValidationBanner
-                        issues={validationIssues}
-                        onSelectIssue={focusIssueRow}
-                        onFixIssue={onFixIssue}
-                        onFixAll={onFixAllIssues}
-                      />
-                      <ActionList
-                        actions={doc.actions}
-                        filterQuery={listFilter}
-                        selectedPath={selectedPath}
-                        activePath={activePath}
-                        readOnly={editorLocked}
-                        confirmDeleteAction={confirmationsPrefs.deleteAction}
-                        issues={validationIssues}
-                        onFixIssue={onFixIssue}
-                        pulsePathKey={pulsePathKey}
-                        onSelect={(path) => setSelectedPath(path)}
-                        onReorder={(from, to) => {
-                          const next = reorderAtPath(doc.actions, from, to);
-                          if (next) updateDoc({ ...doc, actions: next });
-                        }}
-                        onRemove={onRemove}
-                        onRemoveMany={onRemoveMany}
-                        onDuplicate={onDuplicate}
-                        onDuplicateMany={onDuplicateMany}
-                        onMove={onMove}
-                        onMoveMany={onMoveMany}
-                        onRunFrom={
-                          recording ? undefined : (path) => void onRunFrom(path)
-                        }
-                        onInsertBefore={onInsertBefore}
-                        onInsertAfter={onInsertAfter}
-                        onPasteAfter={onPasteAfter}
-                        onAddKind={addAction}
-                        onOpenAddMenu={() => setAddMenuOpen(true)}
-                        onEmptyAdd={() => addAction("mouse.click")}
-                        addMenuItems={buildActionAddMenu(addAction, t)}
-                        addMenuOpen={addMenuOpen}
-                        onAddMenuOpenChange={setAddMenuOpen}
-                        onStartRecord={
-                          recording ? undefined : () => void onStartRecord()
-                        }
-                        onApplyPreset={(name) => void onApplyPreset(name)}
-                        onApplyTemplate={(id) => {
-                          if (editorLocked || recording) return;
-                          const built = buildTemplateActions(
-                            id as MacroTemplateId,
-                          );
-                          if (!built.length) return;
-                          updateDoc({
-                            ...docRef.current,
-                            actions: [...docRef.current.actions, ...built],
-                          });
-                          toast.success(t("macros.announce.inserted"));
-                        }}
-                        onClearSelection={() => setSelectedPath(null)}
-                        onUndo={editorLocked ? undefined : undo}
-                        onRedo={editorLocked ? undefined : redo}
-                        canUndo={canUndo}
-                        canRedo={canRedo}
-                        onChangeAction={(path, a) =>
-                          updateDoc({
-                            ...doc,
-                            actions: updateAtPath(doc.actions, path, a),
-                          })
-                        }
-                        onAddToBranch={addToBranchAt}
-                      />
-                    </div>
-                  </div>
-                </MacroEditorTabPanel>
+              <div className="action-list-workspace">
+                <ActionInsertRail
+                  disabled={editorLocked || recording}
+                  onInsert={(kind) => addAction(kind)}
+                  moreMenuItems={buildActionAddMenu(addAction, t)}
+                />
+                <div className="action-list-workspace-main">
+                  <MacroValidationBanner
+                    issues={validationIssues}
+                    onSelectIssue={focusIssueRow}
+                    onFixIssue={onFixIssue}
+                    onFixAll={onFixAllIssues}
+                  />
+                  <ActionList
+                    actions={doc.actions}
+                    filterQuery={listFilter}
+                    selectedPath={selectedPath}
+                    activePath={activePath}
+                    readOnly={editorLocked}
+                    confirmDeleteAction={confirmationsPrefs.deleteAction}
+                    issues={validationIssues}
+                    onFixIssue={onFixIssue}
+                    pulsePathKey={pulsePathKey}
+                    onSelect={(path) => setSelectedPath(path)}
+                    onReorder={(from, to) => {
+                      const next = reorderAtPath(doc.actions, from, to);
+                      if (next) updateDoc({ ...doc, actions: next });
+                    }}
+                    onRemove={onRemove}
+                    onRemoveMany={onRemoveMany}
+                    onDuplicate={onDuplicate}
+                    onDuplicateMany={onDuplicateMany}
+                    onMove={onMove}
+                    onMoveMany={onMoveMany}
+                    onRunFrom={
+                      recording ? undefined : (path) => void onRunFrom(path)
+                    }
+                    onInsertBefore={onInsertBefore}
+                    onInsertAfter={onInsertAfter}
+                    onPasteAfter={onPasteAfter}
+                    onAddKind={addAction}
+                    onOpenAddMenu={() => setAddMenuOpen(true)}
+                    onEmptyAdd={() => addAction("mouse.click")}
+                    addMenuItems={buildActionAddMenu(addAction, t)}
+                    addMenuOpen={addMenuOpen}
+                    onAddMenuOpenChange={setAddMenuOpen}
+                    onStartRecord={
+                      recording ? undefined : () => void onStartRecord()
+                    }
+                    onApplyPreset={(name) => void onApplyPreset(name)}
+                    onApplyTemplate={(id) => {
+                      if (editorLocked || recording) return;
+                      const built = buildTemplateActions(
+                        id as MacroTemplateId,
+                      );
+                      if (!built.length) return;
+                      updateDoc({
+                        ...docRef.current,
+                        actions: [...docRef.current.actions, ...built],
+                      });
+                      toast.success(t("macros.announce.inserted"));
+                    }}
+                    onClearSelection={() => setSelectedPath(null)}
+                    onUndo={editorLocked ? undefined : undo}
+                    onRedo={editorLocked ? undefined : redo}
+                    canUndo={canUndo}
+                    canRedo={canRedo}
+                    onChangeAction={(path, a) =>
+                      updateDoc({
+                        ...doc,
+                        actions: updateAtPath(doc.actions, path, a),
+                      })
+                    }
+                    onAddToBranch={addToBranchAt}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+          {settingsOpen ? (
+            <aside
+              className="caster-macro-settings-drawer"
+              aria-label={t("macros.settings.title")}
+            >
+              <div className="caster-macro-settings-drawer-head">
+                <MacroEditorTabs
+                  value={settingsTab}
+                  onChange={(id) => {
+                    if (id === "macro") return;
+                    setSettingsTab(id);
+                  }}
+                  settingsOnly
+                />
+                <button
+                  type="button"
+                  className="caster-btn caster-btn-ghost caster-macro-settings-drawer-close"
+                  aria-label={t("macros.settings.close")}
+                  title={t("macros.settings.close")}
+                  onClick={() => setSettingsOpen(false)}
+                >
+                  <X size={14} aria-hidden />
+                </button>
+              </div>
+              <div className="caster-macro-settings-drawer-body">
                 <MacroEditorTabPanel id="activation" active={editorTab}>
                   <EditorPane narrow>
                     <MacroSettingsPanel
@@ -1756,9 +1770,9 @@ export function MacroEditorView({
                     <RuntimeVarsPanel actions={doc.actions} live />
                   </EditorPane>
                 </MacroEditorTabPanel>
-              </>
-            )}
-          </div>
+              </div>
+            </aside>
+          ) : null}
         </div>
       </div>
       <CommandPalette

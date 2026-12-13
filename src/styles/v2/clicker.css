@@ -1,0 +1,198 @@
+/* Caster v2 — clicker minimal wrappers */
+
+.caster-clicker-studio,
+.caster-clicker-studio--editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.caster-clicker-scene {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--caster-bg-canvas);
+}
+
+.caster-clicker-scene-chrome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--caster-border-subtle);
+}
+
+.caster-clicker-scene-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.caster-clicker-scene-hint,
+.caster-clicker-scene-empty {
+  padding: 16px;
+  color: var(--caster-text-muted);
+  font-size: 12px;
+}
+
+.caster-clicker-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--caster-border-subtle);
+}
+
+.caster-inspector,
+.caster-inspector-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--caster-bg-elevated);
+  border-left: 1px solid var(--caster-border-subtle);
+}
+
+.caster-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--caster-border-subtle);
+}
+
+.caster-inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.caster-inspector-section {
+  border-bottom: 1px solid var(--caster-border-subtle);
+}
+
+.caster-inspector-section-body {
+  padding: 8px 12px 12px;
+}
+
+.caster-journal-panel,
+.caster-console-host > * {
+  min-height: 0;
+}
+
+/* Overlay windows (transparent) */
+html[data-window="picker"],
+html[data-window="overlay"],
+html[data-window="zones"],
+html[data-window="picker"] body,
+html[data-window="overlay"] body,
+html[data-window="zones"] body,
+html[data-window="picker"] #root,
+html[data-window="overlay"] #root,
+html[data-window="zones"] #root {
+  background: transparent !important;
+}
+
+.overlay {
+  position: fixed;
+  inset: auto 12px 12px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--caster-border-strong);
+  border-radius: var(--caster-radius-md);
+  background: color-mix(in srgb, var(--caster-bg-elevated) 92%, transparent);
+  color: var(--caster-text-primary);
+  box-shadow: var(--caster-shadow-float);
+  font-size: 12px;
+  -webkit-app-region: no-drag;
+}
+
+.overlay-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.overlay-state {
+  font-weight: 650;
+}
+
+.overlay-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--caster-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay-sep {
+  opacity: 0.5;
+}
+
+.overlay-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.overlay-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-sm);
+  background: transparent;
+  color: var(--caster-text-secondary);
+  font-size: 11px;
+}
+
+.overlay-btn:hover:not(:disabled) {
+  color: var(--caster-text-primary);
+  background: var(--caster-bg-hover);
+}
+
+.overlay-btn--stop {
+  color: var(--caster-status-failed);
+}
+
+.pick-overlay {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  cursor: crosshair;
+}
+
+.pick-overlay-banner {
+  position: fixed;
+  left: 50%;
+  top: 24px;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border: 1px solid var(--caster-border-strong);
+  border-radius: var(--caster-radius-md);
+  background: var(--caster-bg-elevated);
+  color: var(--caster-text-primary);
+  font-size: 12px;
+  box-shadow: var(--caster-shadow-float);
+  pointer-events: none;
+}
+
+.pick-overlay-cross {
+  position: fixed;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border: 1px solid var(--caster-accent);
+  border-radius: 50%;
+  pointer-events: none;
+}

@@ -8,7 +8,6 @@ import {
   Copy,
   Download,
   Lock,
-  TestTube2,
   LockOpen,
   MoreHorizontal,
   Pause,
@@ -16,10 +15,12 @@ import {
   Plus,
   Redo2,
   Scissors,
+  Settings,
   Square,
   Trash2,
   Undo2,
   Upload,
+  Wrench,
 } from "lucide-react";
 import { useT } from "../../i18n";
 import {
@@ -82,6 +83,9 @@ type Props = {
   onStepModeChange?: (stepMode: boolean) => void;
   /** Hotkey shown on the Exécuter button (e.g. F9). */
   runHotkeyLabel?: string | null;
+  /** Opens Activation / Scope / Properties / Journal drawer. */
+  onOpenSettings?: () => void;
+  settingsOpen?: boolean;
 };
 
 export function MacroTitleBarTools({
@@ -127,6 +131,8 @@ export function MacroTitleBarTools({
   stepMode = false,
   onStepModeChange,
   runHotkeyLabel = null,
+  onOpenSettings,
+  settingsOpen = false,
 }: Props) {
   const t = useT();
   const toolbarCtx = useContextMenuState();
@@ -181,39 +187,14 @@ export function MacroTitleBarTools({
         disabled: locked || busy || !canMoveDown || !onMoveDown,
         onSelect: () => onMoveDown?.(),
       },
-      { id: "sep-capture", label: "", separator: true },
-      ...(recording
-        ? ([
-            recordPaused
-              ? {
-                  id: "resume-capture",
-                  label: t("macros.toolbar.resumeCapture"),
-                  icon: <Play size={14} />,
-                  onSelect: onResumeRecord,
-                }
-              : {
-                  id: "pause-capture",
-                  label: t("macros.toolbar.pauseCapture"),
-                  icon: <Pause size={14} />,
-                  onSelect: onPauseRecord,
-                },
-            {
-              id: "stop-capture",
-              label: t("macros.toolbar.stopCapture"),
-              icon: <Square size={14} />,
-              onSelect: onStopRecord,
-            },
-          ] satisfies MenuItemDef[])
-        : ([
-            {
-              id: "capture",
-              label: t("macros.toolbar.capture"),
-              icon: <Circle size={14} />,
-              disabled: locked || busy,
-              onSelect: onStartRecord,
-            },
-          ] satisfies MenuItemDef[])),
       { id: "sep-io", label: "", separator: true },
+      {
+        id: "step-mode",
+        label: t("macros.toolbar.stepMode"),
+        icon: <span className="caster-toolbar-step-glyph">1</span>,
+        disabled: busy || !onStepModeChange,
+        onSelect: () => onStepModeChange?.(!stepMode),
+      },
       {
         id: "import",
         label: t("macros.menu.more.import"),
@@ -275,6 +256,8 @@ export function MacroTitleBarTools({
       onExport,
       onLockChange,
       onBack,
+      stepMode,
+      onStepModeChange,
     ],
   );
 
@@ -356,45 +339,104 @@ export function MacroTitleBarTools({
         }
         end={
           <>
-            <Tooltip side="bottom" content={t("macros.toolbar.stepModeTitle")}>
-              <button
-                type="button"
-                className={[
-                  "caster-toolbar-dry-run",
-                  stepMode ? "is-on" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                disabled={busy || !onStepModeChange}
-                aria-label={t("macros.toolbar.stepMode")}
-                aria-pressed={stepMode}
-                onClick={() => onStepModeChange?.(!stepMode)}
-              >
-                <span className="caster-toolbar-dry-run-label">
-                  {t("macros.toolbar.stepMode")}
-                </span>
-              </button>
-            </Tooltip>
-            <Tooltip side="bottom" content={t("macros.toolbar.dryRunTitle")}>
-              <button
-                type="button"
-                className={[
-                  "caster-toolbar-dry-run",
-                  dryRun ? "is-on" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                disabled={busy || !onDryRunChange}
-                aria-label={t("macros.toolbar.dryRun")}
-                aria-pressed={dryRun}
-                onClick={() => onDryRunChange?.(!dryRun)}
-              >
-                <TestTube2 size={14} aria-hidden />
-                <span className="caster-toolbar-dry-run-label">
-                  {t("macros.toolbar.dryRun")}
-                </span>
-              </button>
-            </Tooltip>
+            <div className="caster-toolbar-group caster-toolbar-group--primary">
+              {recording ? (
+                <>
+                  <Tooltip
+                    side="bottom"
+                    content={
+                      recordPaused
+                        ? t("macros.toolbar.resumeCapture")
+                        : t("macros.toolbar.pauseCapture")
+                    }
+                  >
+                    <button
+                      type="button"
+                      className="caster-titlebar-btn caster-titlebar-text-btn"
+                      onClick={() =>
+                        recordPaused ? onResumeRecord() : onPauseRecord()
+                      }
+                    >
+                      {recordPaused ? (
+                        <Play size={14} aria-hidden />
+                      ) : (
+                        <Pause size={14} aria-hidden />
+                      )}
+                      <span>
+                        {recordPaused
+                          ? t("macros.toolbar.resumeCapture")
+                          : t("macros.toolbar.pauseCapture")}
+                      </span>
+                    </button>
+                  </Tooltip>
+                  <Tooltip
+                    side="bottom"
+                    content={t("macros.toolbar.stopCapture")}
+                  >
+                    <button
+                      type="button"
+                      className="caster-titlebar-btn caster-titlebar-text-btn is-recording"
+                      onClick={onStopRecord}
+                    >
+                      <Square size={14} aria-hidden />
+                      <span>{t("macros.toolbar.stopCapture")}</span>
+                    </button>
+                  </Tooltip>
+                </>
+              ) : (
+                <Tooltip
+                  side="bottom"
+                  content={t("macros.toolbar.capture")}
+                >
+                  <button
+                    type="button"
+                    className="caster-titlebar-btn caster-titlebar-text-btn"
+                    disabled={locked || busy}
+                    onClick={onStartRecord}
+                  >
+                    <Circle size={14} aria-hidden />
+                    <span>{t("macros.menu.add.record")}</span>
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip side="bottom" content={t("macros.toolbar.dryRunTitle")}>
+                <button
+                  type="button"
+                  className={[
+                    "caster-titlebar-btn",
+                    "caster-titlebar-text-btn",
+                    dryRun ? "is-active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  disabled={busy || !onDryRunChange}
+                  aria-pressed={dryRun}
+                  onClick={() => onDryRunChange?.(!dryRun)}
+                >
+                  <Wrench size={14} aria-hidden />
+                  <span>{t("macros.toolbar.dryRun")}</span>
+                </button>
+              </Tooltip>
+              {onOpenSettings ? (
+                <Tooltip side="bottom" content={t("macros.settings.title")}>
+                  <button
+                    type="button"
+                    className={[
+                      "caster-titlebar-btn",
+                      "caster-titlebar-text-btn",
+                      settingsOpen ? "is-active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    aria-pressed={settingsOpen}
+                    onClick={onOpenSettings}
+                  >
+                    <Settings size={14} aria-hidden />
+                    <span>{t("macros.settings.short")}</span>
+                  </button>
+                </Tooltip>
+              ) : null}
+            </div>
             <div
               className={[
                 "caster-titlebar-run-group",

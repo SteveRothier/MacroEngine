@@ -640,6 +640,65 @@ export function dragGestureEndIndex(
   return null;
 }
 
+/** X/Y for ListView columns (null when not a positioned action). */
+export function actionListXy(action: MacroAction): {
+  x: number | null;
+  y: number | null;
+} {
+  if (!("x" in action) || !("y" in action)) return { x: null, y: null };
+  const x = action.x;
+  const y = action.y;
+  return {
+    x: typeof x === "number" && Number.isFinite(x) ? x : null,
+    y: typeof y === "number" && Number.isFinite(y) ? y : null,
+  };
+}
+
+/**
+ * Non-XY detail for ListView « Détail » column (ms, key, button, condition…).
+ * Coords live in X/Y columns — never duplicate them here.
+ */
+export function actionListDetail(action: MacroAction, t: TFunction): string {
+  const xy = actionListXy(action);
+  const hasXy = xy.x != null || xy.y != null;
+  switch (action.type) {
+    case "mouse.click":
+      return clickPhrase(action.button, t);
+    case "mouse.down":
+    case "mouse.up":
+      return mouseButtonLabel(action.button, t);
+    case "mouse.move":
+      return hasXy ? "" : t("macros.action.detail.xy", { x: action.x, y: action.y });
+    case "mouse.wheel":
+      return String(action.delta);
+    case "delay":
+      return t("macros.action.desc.waitMs", { ms: action.ms });
+    case "key.tap":
+    case "key.down":
+    case "key.up": {
+      const mods = modsSummary(action.mods);
+      const key = action.key.trim() || "…";
+      return mods ? `${mods}+${key}` : key;
+    }
+    default: {
+      const cols = actionColumnSummaries(action, t);
+      const parts = [cols.primary, cols.detail, cols.extra].filter(
+        (p): p is string => Boolean(p) && p !== "delay-bar",
+      );
+      if (hasXy) {
+        return parts
+          .filter((p) => !detailLooksLikeCoords(p))
+          .join(" · ");
+      }
+      return parts.join(" · ");
+    }
+  }
+}
+
+function detailLooksLikeCoords(detail: string): boolean {
+  return /^X\s|-?\d/.test(detail) || detail.includes(" Y ") || /^\d+,\d+/.test(detail);
+}
+
 /** Title that collapses a recorded drag into a readable gesture label. */
 export function actionTitleInList(
   list: MacroAction[],

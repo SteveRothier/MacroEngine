@@ -14,6 +14,8 @@ import "./App.css";
 import "./ui/shell/tokens.css";
 import "./ui/shell/shell.css";
 import "./ui/shell/motion.css";
+/* Must load after shell.css — App re-imports shell and would otherwise crush overrides. */
+import "./styles/v2/editor-jitbit.css";
 
 function OverlayView() {
   const prefs = mergeShellPrefs();

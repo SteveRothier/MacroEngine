@@ -6453,7 +6453,7 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
     1.5rem;
   align-items: center;
   column-gap: 6px;
-  padding: 6px 8px 6px 4px !important;
+  padding: 6px 8px 6px 4px;
   margin: 0 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--caster-border-subtle) 55%, transparent);
   border-radius: 0;
@@ -6489,6 +6489,222 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   transition: background var(--caster-dur-fast) var(--caster-ease);
   cursor: pointer;
   overflow: hidden; /* one continuous accordion surface */
+}
+
+/* ListView: flush grid — no card margins / old 6-col tracks */
+.caster-root .action-list.action-list--listview {
+  margin: 0;
+  padding: 0;
+}
+.caster-root .action-list.action-list--listview > li.action-list-head,
+.caster-root .action-list.action-list--listview > li.action-list-item {
+  margin: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.caster-root .action-list.action-list--listview > li.action-list-item {
+  display: block;
+  background: transparent;
+  min-height: 26px;
+  box-shadow: none;
+}
+.caster-root .action-list.action-list--listview > li.action-list-head,
+.caster-root .action-list.action-list--listview .action-list-item-main {
+  --alv-pad-left: 18px;
+  --alv-pad-x: 8px;
+  --alv-gap: 8px;
+  --alv-row-h: 28px;
+  display: grid;
+  grid-template-columns:
+    28px
+    minmax(8rem, 1.1fr)
+    minmax(6rem, 1fr)
+    8.5rem
+    24px;
+  column-gap: var(--alv-gap);
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 0 var(--alv-pad-x) 0 var(--alv-pad-left);
+  box-sizing: border-box;
+}
+.caster-root .action-list.action-list--listview > li.action-list-head {
+  height: var(--alv-row-h);
+  min-height: var(--alv-row-h);
+  opacity: 1;
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--caster-bg-secondary) 85%, var(--caster-bg-elevated));
+}
+.caster-root .action-list.action-list--listview > li.action-list-item {
+  overflow: hidden;
+  min-height: var(--alv-row-h);
+}
+.caster-root .action-list.action-list--listview .action-list-item-main {
+  min-height: var(--alv-row-h);
+  height: var(--alv-row-h);
+  overflow: hidden;
+  padding: 0 var(--alv-pad-x) 0 var(--alv-pad-left);
+}
+.caster-root .action-list.action-list--listview .idx,
+.caster-root .action-list.action-list--listview .act-col-head--idx {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  height: 100%;
+}
+.caster-root .action-list.action-list--listview li.action-list-item--linear > .action-list-item-main,
+.caster-root .action-list.action-list--listview li.action-list-item--listview > .action-list-item-main {
+  grid-template-columns:
+    28px
+    minmax(8rem, 1.1fr)
+    minmax(6rem, 1fr)
+    8.5rem
+    24px;
+  padding: 0 var(--alv-pad-x) 0 var(--alv-pad-left);
+}
+/* Commande: fixed icon slot + label, vertically centered */
+.caster-root .action-list.action-list--listview .act-type-cell,
+.caster-root .action-list.action-list--listview .act-col--command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding-left: calc(var(--nest-depth, 0) * 12px);
+  overflow: hidden;
+}
+.caster-root .action-list.action-list--listview .act-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--caster-text-muted);
+}
+.caster-root .action-list.action-list--listview .action-list-item[data-tone] .act-icon {
+  color: var(--caster-text-muted);
+}
+.caster-root .action-list.action-list--listview .act-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.caster-root .action-list.action-list--listview .action-list-item-main > .lbl .act-type,
+.caster-root .action-list.action-list--listview .action-list-item[data-tone] .action-list-item-main > .lbl .act-type {
+  display: block;
+  padding: 0;
+  margin: 0;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--caster-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Valeur: single-line inputs, no bleed */
+.caster-root .action-list.action-list--listview .act-col--detail,
+.caster-root .action-list.action-list--listview .act-col--value {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.caster-root .action-list.action-list--listview .act-xy-pair {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+}
+.caster-root .action-list.action-list--listview .act-xy-sep {
+  flex: 0 0 auto;
+  width: 1rem;
+  text-align: center;
+  line-height: 22px;
+  font-size: 11px;
+  color: var(--caster-text-muted);
+  opacity: 0.75;
+}
+.caster-root .action-list.action-list--listview .act-xy-empty,
+.caster-root .action-list.action-list--listview .act-params-summary {
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.caster-root .action-list.action-list--listview input.action-list-cell-input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--caster-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  box-sizing: border-box;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.caster-root .action-list.action-list--listview input.action-list-cell-input--xy {
+  flex: 1 1 0;
+  width: 0; /* force equal flex share, prevent 100% width stack */
+  min-width: 0;
+}
+.caster-root .action-list.action-list--listview input.action-list-cell-input::-webkit-outer-spin-button,
+.caster-root .action-list.action-list--listview input.action-list-cell-input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.caster-root .action-list.action-list--listview input.action-list-cell-input:hover,
+.caster-root .action-list.action-list--listview input.action-list-cell-input:focus {
+  border-color: transparent;
+  background: transparent;
+  outline: none;
+  color: var(--caster-text-primary);
+}
+.caster-root .action-list.action-list--listview > li.action-list-item > .act-drag-handle {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  bottom: auto;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.caster-root .action-list.action-list--listview > li.action-list-item > .act-drag-handle .act-drag-dots {
+  width: 7px;
+  height: 10px;
+  margin: 0;
+}
+.caster-root .action-list.action-list--listview > li.action-list-item:hover > .act-drag-handle,
+.caster-root .action-list.action-list--listview > li.action-list-item.selected > .act-drag-handle,
+.caster-root .action-list.action-list--listview > li.action-list-item:focus-within > .act-drag-handle {
+  opacity: 0.85;
+  pointer-events: auto;
 }
 
 .caster-root .action-list-item-main {
@@ -8101,14 +8317,14 @@ body.action-list-is-dragging .caster-root .action-list-item .act-drag-handle {
   align-items: stretch;
 }
 
-.caster-root[data-density="compact"] .action-list li.action-list-head {
-  padding: 4px 16px !important;
+.caster-root[data-density="compact"] .action-list:not(.action-list--listview) li.action-list-head {
+  padding: 4px 16px;
 }
 
-.caster-root[data-density="compact"] .action-list li.action-list-item {
+.caster-root[data-density="compact"] .action-list:not(.action-list--listview) li.action-list-item {
   min-height: 34px;
 }
-.caster-root[data-density="compact"] .action-list li.action-list-item > .action-list-item-main {
+.caster-root[data-density="compact"] .action-list:not(.action-list--listview) li.action-list-item > .action-list-item-main {
   padding: 3px 14px;
   min-height: 34px;
 }
@@ -9508,6 +9724,26 @@ button.caster-select-trigger.action-cell-select {
   letter-spacing: 0.01em;
   user-select: none;
   pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* ListView: même hauteur / baseline que les lignes d’action */
+.caster-root .action-list.action-list--listview .action-list-item.is-drag-source {
+  min-height: var(--alv-row-h, 28px);
+  height: var(--alv-row-h, 28px);
+  overflow: hidden;
+}
+.caster-root .action-list.action-list--listview .action-list-drag-origin {
+  height: var(--alv-row-h, 28px);
+  min-height: var(--alv-row-h, 28px);
+  max-height: var(--alv-row-h, 28px);
+  padding: 0 var(--alv-pad-x, 8px) 0 var(--alv-pad-left, 18px);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 body.action-list-is-dragging {

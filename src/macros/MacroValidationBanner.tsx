@@ -42,7 +42,7 @@ export function MacroValidationBanner({
 
   return (
     <div
-      className="caster-macro-validation-banner caster-motion-slide-down"
+      className="caster-macro-validation-banner caster-macro-validation-banner--compact caster-motion-slide-down"
       role="alert"
       data-macro-validation-banner
     >

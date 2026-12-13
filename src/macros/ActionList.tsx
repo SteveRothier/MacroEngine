@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   AlertTriangle,
   ArrowDown,
@@ -32,14 +32,12 @@ import {
   Undo2,
   Variable,
   Workflow,
-  Wrench,
   X,
 } from "lucide-react";
 import { confirmAction } from "../ui";
 import {
   ActionPickerMenu,
   ContextMenu,
-  InspectorChromeProvider,
   Tooltip,
   findMenuItem,
   useContextMenuState,
@@ -64,6 +62,8 @@ import {
   actionColumnSummaries,
   actionDetail,
   actionHasDisclosure,
+  actionListDetail,
+  actionListXy,
   actionTitle,
   actionTitleInList,
   actionTone,
@@ -74,14 +74,12 @@ import {
   issuesForPath,
   type ActionIssue,
 } from "./validateMacroActions";
-import { ActionParamCells } from "./ActionParamCells";
-import { ActionProps } from "./ActionProps";
-import { ControlFlowAdvancedProps } from "./ControlFlowAdvancedProps";
 import {
   pathHasPrefix,
   parsePathKey,
   remapCollapsedAfterReorder,
 } from "./collapseRemap";
+import { WheelNumberInput } from "../ui/WheelNumberInput";
 
 function ActionToneIcon({
   tone,
@@ -499,25 +497,50 @@ function dropToReorderPaths(
   return { fromPath, toPath: [...dropParent, insertIdx] };
 }
 
-/** Closest action row by Y when the pointer sits in a gap / margin (anti-flicker). */
-function nearestActionRowAtY(
-  listEl: HTMLElement,
-  y: number,
-): HTMLElement | null {
-  const nodes = listEl.querySelectorAll<HTMLElement>(
+type RowRect = { top: number; bottom: number; mid: number; h: number };
+type RowRectCache = {
+  listLeft: number;
+  listWidth: number;
+  listTop: number;
+  listBottom: number;
+  rows: Map<number, RowRect>;
+};
+
+function rebuildRowRectCache(listEl: HTMLElement): RowRectCache {
+  const listRect = listEl.getBoundingClientRect();
+  const rows = new Map<number, RowRect>();
+  for (const node of listEl.querySelectorAll<HTMLElement>(
     ".action-list-item[data-list-index]",
-  );
-  let best: HTMLElement | null = null;
+  )) {
+    const idx = Number(node.getAttribute("data-list-index"));
+    if (!Number.isFinite(idx)) continue;
+    const r = node.getBoundingClientRect();
+    rows.set(idx, {
+      top: r.top,
+      bottom: r.bottom,
+      mid: r.top + r.height / 2,
+      h: r.height,
+    });
+  }
+  return {
+    listLeft: listRect.left,
+    listWidth: listRect.width,
+    listTop: listRect.top,
+    listBottom: listRect.bottom,
+    rows,
+  };
+}
+
+function nearestActionRowIndexAtY(cache: RowRectCache, y: number): number | null {
+  let best: number | null = null;
   let bestDist = Infinity;
-  for (const node of nodes) {
-    const rect = node.getBoundingClientRect();
-    const mid = rect.top + rect.height / 2;
+  for (const [idx, r] of cache.rows) {
     const dist =
-      y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
-    const score = dist === 0 ? Math.abs(y - mid) * 0.01 : dist;
+      y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const score = dist === 0 ? Math.abs(y - r.mid) * 0.01 : dist;
     if (score < bestDist) {
       bestDist = score;
-      best = node;
+      best = idx;
     }
   }
   return best;
@@ -530,6 +553,7 @@ function hitTestListDrop(
   rows: FlatRow[],
   prev: DropEdge | null,
   listEl: HTMLElement | null,
+  cache: RowRectCache | null,
 ): DropEdge | null {
   if (rows.length === 0) return null;
   const lastIndex = rows.length - 1;
@@ -566,71 +590,59 @@ function hitTestListDrop(
     }
   }
 
-  let row =
-    el instanceof Element
-      ? (el.closest(".action-list-item[data-list-index]") as HTMLElement | null)
-      : null;
-
-  // Gaps / margins / list padding: resolve nearest row instead of clearing
-  // the drop target (that was the main DnD flicker between actions).
-  if (!row && listEl) {
-    const listRect = listEl.getBoundingClientRect();
-    const inListX =
-      x >= listRect.left - 8 && x <= listRect.right + 8;
-    const inListY =
-      y >= listRect.top - LIST_END_SLACK_PX &&
-      y <= listRect.bottom + LIST_END_SLACK_PX;
-    if (inListX && inListY) {
-      row = nearestActionRowAtY(listEl, y);
+  let index: number | null = null;
+  if (el instanceof Element) {
+    const row = el.closest(
+      ".action-list-item[data-list-index]",
+    ) as HTMLElement | null;
+    if (row) {
+      const raw = Number(row.getAttribute("data-list-index"));
+      if (Number.isFinite(raw)) index = raw;
     }
   }
 
-  if (!row) {
-    // Sticky: keep last slot while briefly leaving the list.
-    return prev && prev.intoBranch == null ? prev : null;
+  // Gaps / margins: nearest cached row (no querySelectorAll per move).
+  if (index == null && cache) {
+    const inListX =
+      x >= cache.listLeft - 8 && x <= cache.listLeft + cache.listWidth + 8;
+    const inListY =
+      y >= cache.listTop - LIST_END_SLACK_PX &&
+      y <= cache.listBottom + LIST_END_SLACK_PX;
+    if (inListX && inListY) index = nearestActionRowIndexAtY(cache, y);
+  } else if (index == null && listEl) {
+    // Fallback if cache missing (should be rare).
+    const rebuilt = rebuildRowRectCache(listEl);
+    index = nearestActionRowIndexAtY(rebuilt, y);
   }
 
-  if (!(row instanceof HTMLElement)) return null;
-  const raw = row.getAttribute("data-list-index");
-  if (raw == null) return null;
-  let index = Number(raw);
-  if (!Number.isFinite(index) || index < 0 || index >= rows.length) return null;
+  if (index == null) {
+    return prev && prev.intoBranch == null ? prev : null;
+  }
+  if (index < 0 || index >= rows.length) return null;
 
   // Over the drag source: aim at the nearest neighbor gap, keep prev if none.
   if (index === fromIndex) {
     if (prev && prev.intoBranch == null) return prev;
-    const rect = row.getBoundingClientRect();
-    if (y < rect.top + rect.height / 2 && index > 0) {
-      index = index - 1;
-    } else if (index < lastIndex) {
-      index = index + 1;
-    } else if (index > 0) {
-      index = index - 1;
-    } else {
-      return null;
-    }
+    const r = cache?.rows.get(index);
+    const mid = r?.mid ?? 0;
+    if (y < mid && index > 0) index = index - 1;
+    else if (index < lastIndex) index = index + 1;
+    else if (index > 0) index = index - 1;
+    else return null;
   }
 
   const hitPath = rows[index]?.path;
   if (!hitPath) return null;
   if (isAncestorPath(fromPath, hitPath)) return null;
 
-  const targetRow =
-    row.getAttribute("data-list-index") === String(index)
-      ? row
-      : (listEl?.querySelector(
-          `.action-list-item[data-list-index="${index}"]`,
-        ) as HTMLElement | null);
-  if (!targetRow) return prev && prev.intoBranch == null ? prev : null;
-  const rect = targetRow.getBoundingClientRect();
+  const rect = cache?.rows.get(index);
+  if (!rect) return prev && prev.intoBranch == null ? prev : null;
 
   const isLast = index === lastIndex;
   const splitY = isLast
-    ? rect.top + rect.height * LAST_ROW_AFTER_RATIO
-    : rect.top + rect.height / 2;
+    ? rect.top + rect.h * LAST_ROW_AFTER_RATIO
+    : rect.mid;
 
-  // One insertion slot between two rows: fold "before i" → "after i-1"
-  // so we never show two different drop targets for the same gap.
   const preferBefore = y < splitY;
   let edge: "before" | "after" = preferBefore ? "before" : "after";
   let targetIndex = index;
@@ -640,7 +652,6 @@ function hitTestListDrop(
     edge = "after";
   }
 
-  // Hysteresis: stick to previous slot near the midpoint / shared gap.
   if (prev && prev.intoBranch == null && Math.abs(y - splitY) < EDGE_HYSTERESIS_PX) {
     const sameSlot =
       (prev.index === targetIndex && prev.edge === edge) ||
@@ -649,9 +660,7 @@ function hitTestListDrop(
         prev.edge === "after" &&
         prev.index === index - 1) ||
       (!preferBefore && prev.edge === "after" && prev.index === index);
-    if (sameSlot) {
-      return { index: prev.index, edge: prev.edge };
-    }
+    if (sameSlot) return { index: prev.index, edge: prev.edge };
   }
 
   if (targetIndex === fromIndex) {
@@ -660,8 +669,10 @@ function hitTestListDrop(
   return { index: targetIndex, edge };
 }
 
-function autoScrollNearEdges(list: HTMLElement | null, clientY: number) {
-  if (!list) return;
+/** @returns true if scrollTop changed (caller should rebuild rect cache). */
+function autoScrollNearEdges(list: HTMLElement | null, clientY: number): boolean {
+  if (!list) return false;
+  const before = list.scrollTop;
   const rect = list.getBoundingClientRect();
   if (clientY < rect.top + AUTO_SCROLL_EDGE_PX) {
     const t = 1 - (clientY - rect.top) / AUTO_SCROLL_EDGE_PX;
@@ -670,6 +681,7 @@ function autoScrollNearEdges(list: HTMLElement | null, clientY: number) {
     const t = 1 - (rect.bottom - clientY) / AUTO_SCROLL_EDGE_PX;
     list.scrollTop += Math.ceil(AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)));
   }
+  return list.scrollTop !== before;
 }
 
 export function ActionList({
@@ -709,12 +721,12 @@ export function ActionList({
   addMenuOpen,
   onAddMenuOpenChange,
   issues = [],
-  onFixIssue,
+  onFixIssue: _onFixIssue,
   pulsePathKey = null,
 }: Props) {
   const t = useT();
   const [announce, setAnnounce] = useState("");
-  const rows: FlatRow[] = flattenTree(actions);
+  const rows = useMemo(() => flattenTree(actions), [actions]);
   const issuesByPath = useMemo(() => {
     const map = new Map<string, ActionIssue[]>();
     for (const issue of issues) {
@@ -748,14 +760,17 @@ export function ActionList({
   const disclosureSnapshotRef = useRef<MacroAction | null>(null);
   const disclosurePathRef = useRef<ActionPath | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dropEdge, setDropEdge] = useState<DropEdge | null>(null);
   const [ghost, setGhost] = useState<DragGhost | null>(null);
-  const [dropPaint, setDropPaint] = useState<DropPaint | null>(null);
   const ghostElRef = useRef<HTMLDivElement | null>(null);
   const dropLineElRef = useRef<HTMLDivElement | null>(null);
   const dropPillElRef = useRef<HTMLDivElement | null>(null);
+  const dropPillTextRef = useRef<HTMLSpanElement | null>(null);
   const ghostPosRef = useRef({ x: 0, y: 0, offsetX: 48, offsetY: 14 });
   const dropPaintRef = useRef<DropPaint | null>(null);
+  const dropEdgeRef = useRef<DropEdge | null>(null);
+  const rectCacheRef = useRef<RowRectCache | null>(null);
+  const dropLabelTRef = useRef(t);
+  dropLabelTRef.current = t;
 
   function placeGhost(clientX: number, clientY: number) {
     const pos = ghostPosRef.current;
@@ -766,25 +781,22 @@ export function ActionList({
     el.style.transform = `translate3d(${clientX - pos.offsetX}px, ${clientY - pos.offsetY}px, 0)`;
   }
 
-  function measureDropPaint(hit: DropEdge | null): DropPaint | null {
-    if (!hit) return null;
-    const list = listRef.current;
-    if (!list) return null;
-    const rowEl = list.querySelector(
-      `.action-list-item[data-list-index="${hit.index}"]`,
-    ) as HTMLElement | null;
-    if (!rowEl) return null;
+  function measureDropPaint(
+    hit: DropEdge | null,
+    cache: RowRectCache | null,
+  ): DropPaint | null {
+    if (!hit || hit.intoBranch) return null;
     const row = rowsRef.current[hit.index];
     if (!row) return null;
     const siblingIdx = row.path[row.path.length - 1]!;
     const slotN =
       hit.edge === "before" ? siblingIdx + 1 : siblingIdx + 2;
-    const listRect = list.getBoundingClientRect();
-    const rowRect = rowEl.getBoundingClientRect();
+    const rowRect = cache?.rows.get(hit.index);
+    if (!cache || !rowRect) return null;
     const y = hit.edge === "before" ? rowRect.top : rowRect.bottom;
     return {
-      left: Math.round(listRect.left + 10),
-      width: Math.round(Math.max(40, listRect.width - 20)),
+      left: Math.round(cache.listLeft + 10),
+      width: Math.round(Math.max(40, cache.listWidth - 20)),
       y: Math.round(y),
       slotN,
     };
@@ -793,6 +805,7 @@ export function ActionList({
   function applyDropPaintDom(paint: DropPaint | null) {
     const line = dropLineElRef.current;
     const pill = dropPillElRef.current;
+    const pillText = dropPillTextRef.current;
     if (!line || !pill) return;
     if (!paint) {
       line.style.visibility = "hidden";
@@ -806,10 +819,32 @@ export function ActionList({
     line.style.width = `${paint.width}px`;
     pill.style.left = `${paint.left + paint.width}px`;
     pill.style.top = `${paint.y}px`;
+    if (pillText) {
+      pillText.textContent = dropLabelTRef.current("macros.menu.list.dropAt", {
+        n: padIndex(paint.slotN),
+      });
+    }
+  }
+
+  function syncBranchSlotDropDom(hit: DropEdge | null) {
+    const list = listRef.current;
+    if (!list) return;
+    for (const el of list.querySelectorAll(
+      ".action-list-branch-slot.is-drop-target",
+    )) {
+      el.classList.remove("is-drop-target");
+    }
+    if (!hit?.intoBranch) return;
+    const parentPath = rowsRef.current[hit.index]?.path;
+    if (!parentPath) return;
+    const el = list.querySelector(
+      `.action-list-branch-slot[data-branch-parent="${CSS.escape(pathKey(parentPath))}"][data-branch-key="${hit.intoBranch}"]`,
+    );
+    el?.classList.add("is-drop-target");
   }
 
   function syncDropPaint(hit: DropEdge | null) {
-    const next = measureDropPaint(hit);
+    const next = measureDropPaint(hit, rectCacheRef.current);
     const prev = dropPaintRef.current;
     const geomSame =
       (prev == null && next == null) ||
@@ -822,9 +857,7 @@ export function ActionList({
     const presenceSame = (prev == null) === (next == null);
     if (geomSame && slotSame && presenceSame) return;
     dropPaintRef.current = next;
-    // Geometry via DOM (no remount flicker); React only when slot label / presence changes.
-    if (!geomSame || !presenceSame) applyDropPaintDom(next);
-    if (!slotSame || !presenceSame) setDropPaint(next);
+    applyDropPaintDom(next);
   }
   const [clipboardTick, setClipboardTick] = useState(0);
   const [multiKeys, setMultiKeys] = useState<Set<string>>(() => new Set());
@@ -852,7 +885,6 @@ export function ActionList({
     count: number;
   } | null>(null);
   const sessionRef = useRef<DragSession | null>(null);
-  const dropEdgeRef = useRef<DropEdge | null>(null);
   const rowsRef = useRef(rows);
   const listRef = useRef<HTMLUListElement>(null);
   const suppressClickRef = useRef(false);
@@ -1779,21 +1811,28 @@ export function ActionList({
   function clearDrag() {
     sessionRef.current = null;
     dropEdgeRef.current = null;
+    rectCacheRef.current = null;
     ghostElRef.current = null;
     dropLineElRef.current = null;
     dropPillElRef.current = null;
+    dropPillTextRef.current = null;
     dropPaintRef.current = null;
+    syncBranchSlotDropDom(null);
     setDragFrom(null);
-    setDropEdge(null);
     setGhost(null);
-    setDropPaint(null);
     document.body.classList.remove("action-list-is-dragging");
   }
 
+  // After is-drag-source collapses the origin row, refresh rect cache (else drop line décalé).
   useLayoutEffect(() => {
-    if (!ghost) return;
-    applyDropPaintDom(dropPaintRef.current);
-  }, [ghost, dropPaint]);
+    if (dragFrom == null || !listRef.current) return;
+    rectCacheRef.current = rebuildRowRectCache(listRef.current);
+    syncDropPaint(dropEdgeRef.current);
+    if (ghost) {
+      applyDropPaintDom(dropPaintRef.current);
+      placeGhost(ghostPosRef.current.x, ghostPosRef.current.y);
+    }
+  }, [dragFrom, ghost]);
 
   function appReduceMotion(): boolean {
     const root = document.querySelector(".caster-root");
@@ -1875,9 +1914,6 @@ export function ActionList({
       } catch {
         /* ignore */
       }
-      handleEl.removeEventListener("pointermove", onMove);
-      handleEl.removeEventListener("pointerup", onUp);
-      handleEl.removeEventListener("pointercancel", onUp);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -1894,6 +1930,9 @@ export function ActionList({
         suppressClickRef.current = true;
         setDragFrom(session.from);
         document.body.classList.add("action-list-is-dragging");
+        if (listRef.current) {
+          rectCacheRef.current = rebuildRowRectCache(listRef.current);
+        }
         const rowEl = listRef.current?.querySelector(
           `.action-list-item[data-list-index="${session.from}"]`,
         ) as HTMLElement | null;
@@ -1927,7 +1966,9 @@ export function ActionList({
         ev.preventDefault();
         placeGhost(ev.clientX, ev.clientY);
       }
-      autoScrollNearEdges(listRef.current, ev.clientY);
+      if (autoScrollNearEdges(listRef.current, ev.clientY) && listRef.current) {
+        rectCacheRef.current = rebuildRowRectCache(listRef.current);
+      }
       const hit = hitTestListDrop(
         ev.clientX,
         ev.clientY,
@@ -1935,6 +1976,7 @@ export function ActionList({
         rowsRef.current,
         dropEdgeRef.current,
         listRef.current,
+        rectCacheRef.current,
       );
       const prev = dropEdgeRef.current;
       const same =
@@ -1945,8 +1987,8 @@ export function ActionList({
           prev.edge === hit.edge &&
           prev.intoBranch === hit.intoBranch);
       dropEdgeRef.current = hit;
-      if (!same) setDropEdge(hit);
-      // Always remeasure: list may have scrolled under a stable drop edge.
+      if (!same) syncBranchSlotDropDom(hit);
+      // Remeasure when slot or scroll changed under a sticky edge.
       syncDropPaint(hit);
     };
 
@@ -1970,6 +2012,7 @@ export function ActionList({
             currentRows,
             dropEdgeRef.current,
             listRef.current,
+            rectCacheRef.current,
           )
         : null;
 
@@ -1983,25 +2026,21 @@ export function ActionList({
         return;
       }
 
-      // Only motion kept: FLIP slide of rows after reorder (+ ghost follow while dragging).
-      if (!appReduceMotion()) pendingFlipRef.current = captureRowRects();
       setCollapsedControls((prev) =>
         remapCollapsedAfterReorder(prev, paths.fromPath, paths.toPath),
       );
-      clearDrag();
+      // Restore normal row heights before FLIP capture (source was collapsed).
+      flushSync(() => {
+        clearDrag();
+      });
+      if (!appReduceMotion()) pendingFlipRef.current = captureRowRects();
       onReorderRef.current(paths.fromPath, paths.toPath);
     };
 
-    handleEl.addEventListener("pointermove", onMove);
-    handleEl.addEventListener("pointerup", onUp);
-    handleEl.addEventListener("pointercancel", onUp);
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
   }
-
-  const dragFromPath =
-    dragFrom != null ? (rows[dragFrom]?.path ?? null) : null;
 
   const clearSelectionIfBackground = (target: EventTarget | null) => {
     if (!onClearSelection || !selectedPath) return;
@@ -2056,11 +2095,12 @@ export function ActionList({
         ref={listRef}
         role="grid"
         aria-rowcount={actionRowCount}
-        aria-label={t("macros.menu.list.headAction")}
+        aria-label={t("macros.menu.list.headCommand")}
         tabIndex={0}
         className={[
           "action-list",
           "action-list-dense",
+          "action-list--listview",
           dragFrom != null ? "is-dragging" : "",
         ]
           .filter(Boolean)
@@ -2095,20 +2135,21 @@ export function ActionList({
             : undefined
         }
       >
-        {rows.length > 0 ? (
-          <li className="action-list-head action-list-head--inline" aria-hidden>
-            <span />
-            <span>{t("macros.menu.list.headIndex")}</span>
-            <span className="lbl">{t("macros.menu.list.headAction")}</span>
-            <span className="act-col act-col--primary">
-              {t("macros.menu.list.headPrimary")}
-            </span>
-            <span className="act-col act-col--detail">
-              {t("macros.menu.list.headDetail")}
-            </span>
-            <span />
-          </li>
-        ) : null}
+        <li className="action-list-head" role="row" aria-hidden>
+          <span className="act-col-head act-col-head--idx">
+            {t("macros.menu.list.headIndex")}
+          </span>
+          <span className="act-col-head act-col-head--command">
+            {t("macros.menu.list.headCommand")}
+          </span>
+          <span className="act-col-head act-col-head--detail">
+            {t("macros.menu.list.headDetail")}
+          </span>
+          <span className="act-col-head act-col-head--value">
+            {t("macros.menu.list.headValue")}
+          </span>
+          <span className="act-col-head act-col-head--ops" />
+        </li>
         {displayItems.map((item) => {
           if (item.kind === "branch-slot") {
             if (
@@ -2123,17 +2164,6 @@ export function ActionList({
             const addAria = t("macros.params.addToBranchNamed", {
               branch: label,
             });
-            const parentFlat = rows.findIndex((r) =>
-              pathsEqual(r.path, item.parentPath),
-            );
-            const slotDropTarget =
-              dragFromPath != null &&
-              parentFlat >= 0 &&
-              dropEdge != null &&
-              dropEdge.index === parentFlat &&
-              dropEdge.edge === "after" &&
-              dropEdge.intoBranch === item.branch &&
-              !isAncestorPath(dragFromPath, item.parentPath);
             return (
               <li
                 key={item.key}
@@ -2142,7 +2172,6 @@ export function ActionList({
                   "action-list-branch-slot",
                   "nested",
                   branchClass,
-                  slotDropTarget ? "is-drop-target" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -2217,12 +2246,15 @@ export function ActionList({
           })();
 
           const tone = actionTone(row.action.type);
-          const typeLabel = actionTitle(row.action.type, t);
+          const typeLabel = actionTitleInList(siblings, siblingIdx, t);
           const rowKey = pathKey(row.path);
-          const canDisclose = actionHasDisclosure(row.action.type);
-          const propsExpanded =
-            disclosureKey === rowKey && disclosureOpen;
-          const propsMounted = disclosureKey === rowKey;
+          const detailText = actionListDetail(row.action, t);
+          const xy = actionListXy(row.action);
+          const hasXy = xy.x != null || xy.y != null;
+          const xyLabel = hasXy ? `${xy.x ?? "—"} / ${xy.y ?? "—"}` : "";
+          /* Détail = libellé ; Valeur = champs éditables (ms, X/Y…). */
+          const detailReadonly =
+            row.action.type === "delay" ? "" : detailText;
           const rowIssues = issuesByPath.get(rowKey) ?? issuesForPath(issues, rowKey);
           const rowErrors = rowIssues.filter((i) => i.severity === "error");
 
@@ -2233,7 +2265,7 @@ export function ActionList({
                 className={[
                   "action-list-item",
                   "action-list-item--linear",
-                  "action-list-item--inline-edit",
+                  "action-list-item--listview",
                   "has-hover-reveal",
                   pathsEqual(selectedPath, row.path) ||
                   multiKeys.has(rowKey)
@@ -2247,7 +2279,6 @@ export function ActionList({
                   row.branchLabel === "else" ? "branch-else" : "",
                   isControlFlow ? "action-list-control-row" : "",
                   controlCollapsed ? "is-collapsed" : "",
-                  propsMounted ? "is-props-open" : "",
                   !actionIsEnabled(row.action) ? "is-step-disabled" : "",
                   row.action.breakpoint ? "has-breakpoint" : "",
                   pulsePathKey === rowKey ? "caster-motion-pulse-once" : "",
@@ -2274,18 +2305,15 @@ export function ActionList({
                   }
                   const el = e.target as HTMLElement;
                   if (el.closest(".row-ops")) return;
-                  if (el.closest(".action-list-inline-props")) return;
-                  // Block only real controls inside the edit layer (summary
-                  // clicks still select / disclose like Linear rows).
-                  if (
-                    el.closest(
-                      ".act-params-editors input, .act-params-editors select, .act-params-editors textarea, .act-params-editors button, .act-params-editors label.action-cell-mod, .act-params-editors .action-cell-btn, .act-params-editors .caster-condition-field, .act-params-editors .caster-condition-swatch, .act-params-editors .caster-select-trigger",
-                    )
-                  ) {
+                  if (el.closest("input, select, textarea, button, label")) {
                     return;
                   }
-                  if (isControlFlow) {
+                  if (
+                    isControlFlow &&
+                    el.closest(".action-list-control-fold-hit")
+                  ) {
                     toggleControlCollapse(row.path);
+                    return;
                   }
                   selectRow(row.path, e);
                 }}
@@ -2300,87 +2328,137 @@ export function ActionList({
                     : undefined
                 }
                 {...(isControlFlow
-                  ? {
-                      "aria-expanded": !controlCollapsed,
-                    }
-                  : canDisclose
-                    ? { "aria-expanded": propsExpanded }
-                    : {})}
+                  ? { "aria-expanded": !controlCollapsed }
+                  : {})}
               >
-                <div className="action-list-item-main">
-                  <span
-                    className={[
-                      "act-drag-handle",
-                      locked || readOnly ? "is-inert" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    role="button"
-                    tabIndex={-1}
-                    aria-hidden={locked || readOnly ? true : undefined}
-                    aria-label={
-                      locked || readOnly
-                        ? undefined
-                        : t("macros.menu.list.dragHandle")
-                    }
-                    title={
-                      locked || readOnly
-                        ? undefined
-                        : t("macros.menu.list.dragHandle")
-                    }
-                    onClick={(e) => e.stopPropagation()}
-                    onPointerDown={
-                      locked || readOnly
-                        ? undefined
-                        : (ev) => onHandlePointerDown(flatIndex, ev)
-                    }
-                  >
-                    <span className="act-drag-dots" aria-hidden>
-                      <span />
-                      <span />
-                      <span />
-                      <span />
-                      <span />
-                      <span />
-                    </span>
+                <span
+                  className={[
+                    "act-drag-handle",
+                    locked || readOnly ? "is-inert" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  role="button"
+                  tabIndex={-1}
+                  aria-hidden={locked || readOnly ? true : undefined}
+                  aria-label={
+                    locked || readOnly
+                      ? undefined
+                      : t("macros.menu.list.dragHandle")
+                  }
+                  title={
+                    locked || readOnly
+                      ? undefined
+                      : t("macros.menu.list.dragHandle")
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={
+                    locked || readOnly
+                      ? undefined
+                      : (ev) => onHandlePointerDown(flatIndex, ev)
+                  }
+                >
+                  <span className="act-drag-dots" aria-hidden>
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                    <span />
                   </span>
+                </span>
+                <div className="action-list-item-main">
                   <span className="idx">{padIndex(siblingIdx + 1)}</span>
-                  <span className="lbl act-type-cell">
+                  <span className="lbl act-type-cell act-col--command">
                     <span className="act-icon" aria-hidden>
                       <ActionToneIcon tone={tone} />
                     </span>
                     <span className="act-type">{typeLabel}</span>
+                    {rowErrors.length > 0 ? (
+                      <AlertTriangle
+                        size={12}
+                        className="act-row-warn"
+                        aria-hidden
+                      />
+                    ) : null}
                   </span>
-                  {onChangeAction ? (
-                    <ActionParamCells
-                      action={row.action}
-                      disabled={locked || readOnly}
-                      summaryOnly
-                      hasError={rowErrors.length > 0}
-                      onChange={(next) => onChangeAction(row.path, next)}
-                      onActivate={() => selectRow(row.path)}
-                    />
-                  ) : (
-                    (() => {
-                      const cols = actionColumnSummaries(row.action, t);
-                      return (
-                        <>
-                          <div className="act-col act-col--primary">
-                            <span className="act-params-summary">
-                              {cols.primary}
-                            </span>
-                          </div>
-                          <div className="act-col act-col--detail">
-                            {cols.detail && cols.detail !== "delay-bar" ? (
-                              <span className="act-params-summary">
-                                {cols.detail}
-                              </span>
-                            ) : null}
-                          </div>
-                        </>
-                      );
-                    })()
-                  )}
+                  <div className="act-col act-col--detail">
+                    {detailReadonly ? (
+                      <span
+                        className="act-params-summary"
+                        title={detailReadonly}
+                      >
+                        {detailReadonly}
+                      </span>
+                    ) : (
+                      <span className="act-xy-empty" aria-hidden>
+                        —
+                      </span>
+                    )}
+                  </div>
+                  <div className="act-col act-col--value">
+                    {row.action.type === "delay" && onChangeAction ? (
+                      <WheelNumberInput
+                        className="action-list-cell-input"
+                        disabled={locked || readOnly}
+                        value={row.action.ms}
+                        min={0}
+                        step={1}
+                        aria-label={t("macros.menu.list.headValue")}
+                        onValueChange={(ms) => {
+                          if (row.action.type !== "delay") return;
+                          onChangeAction(row.path, { ...row.action, ms });
+                        }}
+                      />
+                    ) : hasXy &&
+                      onChangeAction &&
+                      "x" in row.action &&
+                      "y" in row.action ? (
+                      <span className="act-xy-pair">
+                        <WheelNumberInput
+                          className="action-list-cell-input action-list-cell-input--xy"
+                          disabled={locked || readOnly}
+                          value={xy.x ?? 0}
+                          step={1}
+                          aria-label={t("macros.menu.list.headX")}
+                          onValueChange={(x) => {
+                            if (!("x" in row.action) || !("y" in row.action))
+                              return;
+                            onChangeAction(row.path, {
+                              ...row.action,
+                              x,
+                            });
+                          }}
+                        />
+                        <span className="act-xy-sep" aria-hidden>
+                          /
+                        </span>
+                        <WheelNumberInput
+                          className="action-list-cell-input action-list-cell-input--xy"
+                          disabled={locked || readOnly}
+                          value={xy.y ?? 0}
+                          step={1}
+                          aria-label={t("macros.menu.list.headY")}
+                          onValueChange={(y) => {
+                            if (!("x" in row.action) || !("y" in row.action))
+                              return;
+                            onChangeAction(row.path, {
+                              ...row.action,
+                              y,
+                            });
+                          }}
+                        />
+                      </span>
+                    ) : hasXy ? (
+                      <span className="act-params-summary" title={xyLabel}>
+                        {xyLabel}
+                      </span>
+                    ) : (
+                      <span className="act-xy-empty" aria-hidden>
+                        —
+                      </span>
+                    )}
+                  </div>
                   <div
                     className={[
                       "row-ops",
@@ -2408,98 +2486,10 @@ export function ActionList({
                       <MoreHorizontal size={14} aria-hidden />
                     </button>
                   </div>
-                  {isControlFlow ? (
-                    <span
-                      className="action-list-control-fold-hit"
-                      aria-hidden
-                    />
-                  ) : null}
                 </div>
                 {dragFrom === flatIndex ? (
                   <div className="action-list-drag-origin" aria-hidden>
                     {t("macros.menu.list.dragOriginHint")}
-                  </div>
-                ) : null}
-                {rowErrors.length > 0 ? (
-                  <div className="action-list-row-errors">
-                    {rowErrors.map((issue) => (
-                      <div key={issue.id} className="action-list-row-error">
-                        <AlertTriangle size={13} aria-hidden />
-                        <span className="action-list-row-error-msg">
-                          {t(issue.messageKey, issue.messageParams)}
-                        </span>
-                        {(issue.fixes?.length
-                          ? issue.fixes
-                          : issue.fix
-                            ? [issue.fix]
-                            : []
-                        ).map((fix) =>
-                          onFixIssue ? (
-                            <button
-                              key={fix.labelKey}
-                              type="button"
-                              className="caster-btn caster-btn-ghost action-list-row-error-fix"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void onFixIssue(issue, fix);
-                              }}
-                            >
-                              <Wrench size={12} aria-hidden />
-                              {t(fix.labelKey, fix.labelParams)}
-                            </button>
-                          ) : null,
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                {propsMounted && onChangeAction ? (
-                  <div
-                    className={[
-                      "action-list-inline-props",
-                      disclosureOpen ? "is-open" : "is-closing",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    data-props-path={rowKey}
-                  >
-                    <div className="action-list-inline-props-clip">
-                      <div className="caster-inline-props">
-                        <InspectorChromeProvider variant="plain">
-                          {row.action.type === "control.while" ? (
-                            <ControlFlowAdvancedProps
-                              action={row.action}
-                              disabled={locked || readOnly}
-                              onChange={(next) =>
-                                onChangeAction(row.path, next)
-                              }
-                            />
-                          ) : (
-                            <ActionProps
-                              action={row.action}
-                              disabled={locked || readOnly}
-                              onChange={(next) =>
-                                onChangeAction(row.path, next)
-                              }
-                              onDuplicate={
-                                onDuplicate
-                                  ? () => onDuplicate(row.path)
-                                  : undefined
-                              }
-                              onDelete={() => {
-                                onRemove(row.path);
-                                setAnnounce(t("macros.announce.deleted"));
-                                disclosureSnapshotRef.current = null;
-                                disclosurePathRef.current = null;
-                                closeDisclosure();
-                              }}
-                              onCommit={commitDisclosure}
-                              onCancel={cancelDisclosure}
-                            />
-                          )}
-                        </InspectorChromeProvider>
-                      </div>
-                    </div>
                   </div>
                 ) : null}
               </li>
@@ -2786,11 +2776,11 @@ export function ActionList({
                 className="action-list-drag-drop-line"
                 style={{
                   position: "absolute",
-                  left: dropPaint?.left ?? 0,
-                  top: dropPaint?.y ?? 0,
-                  width: dropPaint?.width ?? 0,
+                  left: 0,
+                  top: 0,
+                  width: 0,
                   transform: "translateY(-50%)",
-                  visibility: dropPaint ? "visible" : "hidden",
+                  visibility: "hidden",
                 }}
               />
               <div
@@ -2798,18 +2788,14 @@ export function ActionList({
                 className="action-list-drag-drop-pill"
                 style={{
                   position: "absolute",
-                  left: dropPaint
-                    ? dropPaint.left + dropPaint.width
-                    : 0,
-                  top: dropPaint?.y ?? 0,
+                  left: 0,
+                  top: 0,
                   transform: "translate(-100%, -50%)",
-                  visibility: dropPaint ? "visible" : "hidden",
+                  visibility: "hidden",
                 }}
               >
                 <ArrowLeft size={11} aria-hidden />
-                {t("macros.menu.list.dropAt", {
-                  n: padIndex(dropPaint?.slotN ?? 1),
-                })}
+                <span ref={dropPillTextRef} />
               </div>
               <div
                 ref={ghostElRef}
