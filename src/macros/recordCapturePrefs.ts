@@ -1,0 +1,63 @@
+const STORAGE_KEY = "macro.recordOptions";
+
+export type RecordCaptureSource = "both" | "mouse" | "keyboard";
+
+export type RecordCapturePrefs = {
+  source: RecordCaptureSource;
+  ignoreMouseMoves: boolean;
+  cleanup: boolean;
+};
+
+export const DEFAULT_RECORD_CAPTURE_PREFS: RecordCapturePrefs = {
+  source: "both",
+  ignoreMouseMoves: true,
+  cleanup: true,
+};
+
+function isSource(v: unknown): v is RecordCaptureSource {
+  return v === "both" || v === "mouse" || v === "keyboard";
+}
+
+export function loadRecordCapturePrefs(): RecordCapturePrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_RECORD_CAPTURE_PREFS };
+    const parsed = JSON.parse(raw) as Partial<RecordCapturePrefs>;
+    return {
+      source: isSource(parsed.source)
+        ? parsed.source
+        : DEFAULT_RECORD_CAPTURE_PREFS.source,
+      ignoreMouseMoves:
+        typeof parsed.ignoreMouseMoves === "boolean"
+          ? parsed.ignoreMouseMoves
+          : DEFAULT_RECORD_CAPTURE_PREFS.ignoreMouseMoves,
+      cleanup:
+        typeof parsed.cleanup === "boolean"
+          ? parsed.cleanup
+          : DEFAULT_RECORD_CAPTURE_PREFS.cleanup,
+    };
+  } catch {
+    return { ...DEFAULT_RECORD_CAPTURE_PREFS };
+  }
+}
+
+export function saveRecordCapturePrefs(prefs: RecordCapturePrefs): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+/** Args for Tauri `start_record` from UI prefs. */
+export function recordPrefsToStartArgs(prefs: RecordCapturePrefs) {
+  return {
+    replace: false as const,
+    mouseOnly: prefs.source === "mouse",
+    keyboardOnly: prefs.source === "keyboard",
+    ignoreMouseMoves: prefs.ignoreMouseMoves,
+    mergeDelayBelowMs: prefs.cleanup ? 40 : 0,
+    normalizeDelayMs: prefs.cleanup ? 10 : 0,
+    windowRelative: false as const,
+  };
+}

@@ -13,6 +13,8 @@ import { createPortal } from "react-dom";
 import {
   ArrowDown,
   ArrowUp,
+  Check,
+  ChevronDown,
   Circle,
   ClipboardPaste,
   Copy,
@@ -33,13 +35,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useT } from "../i18n";
-import { Tooltip } from "../ui/shell";
+import { DropdownMenu, Tooltip, type DropdownEntry } from "../ui/shell";
 import type { MacroAction } from "./types";
 import {
   INSERT_CATEGORIES,
   INSERT_CATEGORY_CLUSTERS,
   type InsertCategory,
 } from "./actionInsertCatalog";
+import type { RecordCapturePrefs } from "./recordCapturePrefs";
 
 export type ActionInsertEditTools = {
   canUndo?: boolean;
@@ -76,6 +79,8 @@ export type ActionInsertEditTools = {
   onResumeRecord?: () => void;
   onStopRecord?: () => void;
   canRecord?: boolean;
+  recordPrefs?: RecordCapturePrefs;
+  onRecordPrefsChange?: (prefs: RecordCapturePrefs) => void;
   filterQuery?: string;
   onFilterChange?: (query: string) => void;
 };
@@ -178,6 +183,121 @@ function ToolGroup({
       role="group"
     >
       {children}
+    </div>
+  );
+}
+
+function markSelected(selected: boolean): ReactNode {
+  return selected ? (
+    <Check size={14} strokeWidth={2} aria-hidden />
+  ) : (
+    <span className="action-insert-record-check-spacer" aria-hidden />
+  );
+}
+
+function RecordCaptureSplit({
+  disabled,
+  prefs,
+  onPrefsChange,
+  onStart,
+}: {
+  disabled?: boolean;
+  prefs?: RecordCapturePrefs;
+  onPrefsChange?: (prefs: RecordCapturePrefs) => void;
+  onStart?: () => void;
+}) {
+  const t = useT();
+  const source = prefs?.source ?? "both";
+  const ignoreMoves = prefs?.ignoreMouseMoves ?? true;
+  const cleanup = prefs?.cleanup ?? true;
+
+  const patch = (partial: Partial<RecordCapturePrefs>) => {
+    if (!prefs || !onPrefsChange) return;
+    onPrefsChange({ ...prefs, ...partial });
+  };
+
+  const items: DropdownEntry[] = [
+    {
+      id: "record-source",
+      label: t("macros.toolbar.recordSource"),
+      items: [
+        {
+          id: "src-both",
+          label: t("macros.toolbar.recordBoth"),
+          icon: markSelected(source === "both"),
+          onSelect: () => patch({ source: "both" }),
+        },
+        {
+          id: "src-mouse",
+          label: t("macros.toolbar.recordMouseOnly"),
+          icon: markSelected(source === "mouse"),
+          onSelect: () => patch({ source: "mouse" }),
+        },
+        {
+          id: "src-keyboard",
+          label: t("macros.toolbar.recordKeyboardOnly"),
+          icon: markSelected(source === "keyboard"),
+          onSelect: () => patch({ source: "keyboard" }),
+        },
+      ],
+    },
+    {
+      id: "record-moves",
+      label: t("macros.toolbar.recordMoves"),
+      items: [
+        {
+          id: "moves-ignore",
+          label: t("macros.toolbar.recordIgnoreMoves"),
+          icon: markSelected(ignoreMoves),
+          onSelect: () => patch({ ignoreMouseMoves: true }),
+        },
+        {
+          id: "moves-keep",
+          label: t("macros.toolbar.recordKeepMoves"),
+          icon: markSelected(!ignoreMoves),
+          onSelect: () => patch({ ignoreMouseMoves: false }),
+        },
+      ],
+    },
+    {
+      id: "record-cleanup",
+      label: t("macros.toolbar.recordCleanup"),
+      items: [
+        {
+          id: "cleanup-on",
+          label: t("macros.toolbar.recordCleanupOn"),
+          icon: markSelected(cleanup),
+          onSelect: () => patch({ cleanup: true }),
+        },
+        {
+          id: "cleanup-off",
+          label: t("macros.toolbar.recordCleanupOff"),
+          icon: markSelected(!cleanup),
+          onSelect: () => patch({ cleanup: false }),
+        },
+      ],
+    },
+  ];
+
+  return (
+    <div className="action-insert-record-split" role="group">
+      <ToolBtn
+        icon={Circle}
+        label={t("macros.menu.add.record")}
+        disabled={disabled}
+        recording
+        onClick={onStart}
+      />
+      <DropdownMenu
+        ariaLabel={t("macros.toolbar.recordOptionsMenu")}
+        align="end"
+        disabled={disabled || !prefs || !onPrefsChange}
+        stopTriggerPropagation
+        triggerClassName="action-insert-tool-btn action-insert-tool-btn--record action-insert-record-chevron"
+        items={items}
+      >
+        <ChevronDown size={12} strokeWidth={2} aria-hidden />
+      </DropdownMenu>
     </div>
   );
 }
@@ -532,12 +652,11 @@ export function ActionInsertRail({ disabled, onInsert, edit }: Props) {
                   />
                 </>
               ) : (
-                <ToolBtn
-                  icon={Circle}
-                  label={t("macros.menu.add.record")}
+                <RecordCaptureSplit
                   disabled={!edit.canRecord || !edit.onStartRecord}
-                  recording
-                  onClick={edit.onStartRecord}
+                  prefs={edit.recordPrefs}
+                  onPrefsChange={edit.onRecordPrefsChange}
+                  onStart={edit.onStartRecord}
                 />
               )}
             </ToolGroup>

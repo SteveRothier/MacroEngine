@@ -91,7 +91,8 @@
 }
 
 .caster-root .action-insert-cat-cluster > .caster-tooltip-wrap,
-.caster-root .action-insert-tool-group > .caster-tooltip-wrap {
+.caster-root .action-insert-tool-group > .caster-tooltip-wrap,
+.caster-root .action-insert-tool-group > .caster-dropdown-menu-root {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -99,6 +100,70 @@
   width: var(--aip-row-h);
   height: 100%;
   line-height: 0;
+}
+
+/* Capturer + chevron = une seule pastille (fond unique, pas de jointure) */
+.caster-root .action-insert-record-split {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  height: calc(var(--aip-row-h) - 6px);
+  margin-inline: 2px;
+  padding-inline: 2px;
+  gap: 0;
+  border-radius: var(--aip-chip-r);
+  transition: background 120ms var(--caster-ease, ease);
+}
+
+.caster-root .action-insert-record-split:hover:has(button:not(:disabled)) {
+  background: color-mix(in srgb, #c87880 14%, transparent);
+}
+
+.caster-root .action-insert-record-split > .caster-tooltip-wrap,
+.caster-root .action-insert-record-split > .caster-dropdown-menu-root {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 100%;
+  line-height: 0;
+}
+
+.caster-root .action-insert-record-split .action-insert-tool-btn--record,
+.caster-root .action-insert-record-chevron {
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.caster-root .action-insert-record-split .action-insert-tool-btn--record {
+  width: 18px !important;
+  min-width: 18px !important;
+}
+
+.caster-root .action-insert-record-chevron {
+  width: 12px !important;
+  min-width: 12px !important;
+}
+
+.caster-root .action-insert-record-split:hover .action-insert-tool-btn--record:not(:disabled),
+.caster-root .action-insert-record-split:hover .action-insert-record-chevron:not(:disabled),
+.caster-root .action-insert-record-split .action-insert-tool-btn--record:hover:not(:disabled),
+.caster-root .action-insert-record-chevron:hover:not(:disabled) {
+  color: #e07070;
+  background: transparent !important;
+}
+
+.caster-root .action-insert-record-check-spacer {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
 }
 
 .caster-root .action-insert-tool-group {

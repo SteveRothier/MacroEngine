@@ -200,6 +200,14 @@ export const macros = defineCatalog({
       recordCaptureTitle: "Filtrer la capture",
       recordCaptureMessage:
         "Enregistrer uniquement la souris, uniquement le clavier, ou les deux ?",
+      recordOptionsMenu: "Options d’enregistrement",
+      recordSource: "Source",
+      recordMoves: "Mouvements",
+      recordIgnoreMoves: "Ignorer les moves",
+      recordKeepMoves: "Garder les moves",
+      recordCleanup: "Nettoyage",
+      recordCleanupOn: "Fusion délais + grille",
+      recordCleanupOff: "Sans nettoyage",
     },
     permissions: {
       label: "Permissions",
@@ -1054,6 +1062,14 @@ export const macros = defineCatalog({
       recordCaptureTitle: "Filter capture",
       recordCaptureMessage:
         "Record mouse only, keyboard only, or both?",
+      recordOptionsMenu: "Recording options",
+      recordSource: "Source",
+      recordMoves: "Movement",
+      recordIgnoreMoves: "Ignore mouse moves",
+      recordKeepMoves: "Keep mouse moves",
+      recordCleanup: "Cleanup",
+      recordCleanupOn: "Merge delays + grid",
+      recordCleanupOff: "No cleanup",
     },
     permissions: {
       label: "Permissions",

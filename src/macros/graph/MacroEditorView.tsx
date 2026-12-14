@@ -20,6 +20,12 @@ import {
 import { ActionInsertRail } from "../ActionInsertRail";
 import { buildActionAddMenu, makeAction } from "../actionFactory";
 import {
+  loadRecordCapturePrefs,
+  recordPrefsToStartArgs,
+  saveRecordCapturePrefs,
+  type RecordCapturePrefs,
+} from "../recordCapturePrefs";
+import {
   MacroEditorTabPanel,
   MacroEditorTabs,
   type MacroEditorTabId,
@@ -193,6 +199,11 @@ export function MacroEditorView({
 
   useEffect(() => subscribeActionClipboard(() => setClipboardTick((n) => n + 1)), []);
   const [recordCount, setRecordCount] = useState(0);
+  const [recordPrefs, setRecordPrefs] = useState<RecordCapturePrefs>(() =>
+    loadRecordCapturePrefs(),
+  );
+  const recordPrefsRef = useRef(recordPrefs);
+  recordPrefsRef.current = recordPrefs;
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [globalProcessFilter, setGlobalProcessFilter] = useState<ProcessFilter>(
@@ -853,15 +864,7 @@ export function MacroEditorView({
       recordPreviewCountRef.current = -1;
       recordingRef.current = true;
       await invoke("start_record", {
-        args: {
-          replace: false,
-          mouseOnly: false,
-          keyboardOnly: false,
-          ignoreMouseMoves: true,
-          mergeDelayBelowMs: 40,
-          normalizeDelayMs: 10,
-          windowRelative: false,
-        },
+        args: recordPrefsToStartArgs(recordPrefsRef.current),
       });
       setRecording(true);
       setRecordPaused(false);
@@ -1566,6 +1569,11 @@ export function MacroEditorView({
                     onPauseRecord: () => void onPauseRecord(),
                     onResumeRecord: () => void onResumeRecord(),
                     onStopRecord: () => void onStopRecord(),
+                    recordPrefs,
+                    onRecordPrefsChange: (next) => {
+                      setRecordPrefs(next);
+                      saveRecordCapturePrefs(next);
+                    },
                     filterQuery: listFilter,
                     onFilterChange: setListFilter,
                   }}
