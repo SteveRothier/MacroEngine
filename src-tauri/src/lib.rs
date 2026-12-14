@@ -25,7 +25,7 @@ use caster_engine::{
     ClickerMetrics,
     ClickerPreset, ClickerPresetSummary, ConfirmationsPrefs, ConvertMode, ConvertResult, DrawnRect,
     EngineEvent, EngineState, HotkeyBindings, LibraryFolder, LibraryIndexDto, LibraryKind,
-    ListLibraryQuery, LogLevel, MacroDocument, MacroSummary, NativeZoneOverlay, PickedPoint,
+    ActionNode, ListLibraryQuery, LogLevel, MacroDocument, MacroSummary, NativeZoneOverlay, PickedPoint,
     ProcessFilter, ProcessFilterPreset, QuickAccess, QuickKind, RecordOptions, ScreenGeom, ScreenGeomDto,
     ShellPrefs, StopZone,
     ThemeMode, Trigger, UiLocale, WindowBounds, clamp_overlay_opacity,
@@ -1796,6 +1796,11 @@ fn get_record_state(engine: State<'_, AppState>) -> RecordStatePayload {
 }
 
 #[tauri::command]
+fn get_record_actions(engine: State<'_, AppState>) -> Vec<ActionNode> {
+    engine.record_snapshot_actions()
+}
+
+#[tauri::command]
 fn get_hotkey_bindings(engine: State<'_, AppState>) -> HotkeyBindings {
     engine.hotkey_bindings()
 }
@@ -3206,6 +3211,7 @@ pub fn run() {
             resume_record,
             stop_record,
             get_record_state,
+            get_record_actions,
             emergency_stop,
             get_hotkey_bindings,
             set_hotkey_bindings

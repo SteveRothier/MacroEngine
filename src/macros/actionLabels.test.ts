@@ -53,9 +53,12 @@ describe("actionTone", () => {
     expect(actionTone("delay")).toBe("wait");
   });
 
-  it("maps data / system families", () => {
+  it("maps data / env / system families", () => {
     expect(actionTone("var.set")).toBe("data");
     expect(actionTone("clipboard.set")).toBe("data");
+    expect(actionTone("window.focus")).toBe("env");
+    expect(actionTone("screen.capture")).toBe("env");
+    expect(actionTone("file.copy")).toBe("env");
     expect(actionTone("macro.run")).toBe("system");
     expect(actionTone("clicker.start")).toBe("system");
     expect(actionTone("http.request")).toBe("system");

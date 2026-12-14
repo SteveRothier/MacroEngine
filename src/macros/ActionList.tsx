@@ -9,6 +9,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import {
   AlertTriangle,
+  AppWindow,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -92,6 +93,8 @@ function ActionToneIcon({
       return <MousePointerClick size={size} aria-hidden />;
     case "wait":
       return <Clock size={size} aria-hidden />;
+    case "env":
+      return <AppWindow size={size} aria-hidden />;
     case "key":
       return <Keyboard size={size} aria-hidden />;
     case "logic":
@@ -159,6 +162,8 @@ type Props = {
   ) => void;
   /** Briefly pulse this path after a quick-fix. */
   pulsePathKey?: string | null;
+  /** Keep the last row in view when the list grows (e.g. live record). */
+  followTail?: boolean;
 };
 
 const DRAG_THRESHOLD_PX = 6;
@@ -723,10 +728,12 @@ export function ActionList({
   issues = [],
   onFixIssue: _onFixIssue,
   pulsePathKey = null,
+  followTail = false,
 }: Props) {
   const t = useT();
   const [announce, setAnnounce] = useState("");
   const rows = useMemo(() => flattenTree(actions), [actions]);
+  const followTailLenRef = useRef(rows.length);
   const issuesByPath = useMemo(() => {
     const map = new Map<string, ActionIssue[]>();
     for (const issue of issues) {
@@ -907,6 +914,37 @@ export function ActionList({
       el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [activePath]);
+
+  useEffect(() => {
+    const len = rows.length;
+    if (!followTail) {
+      followTailLenRef.current = len;
+      return;
+    }
+    if (len <= followTailLenRef.current) {
+      followTailLenRef.current = len;
+      return;
+    }
+    followTailLenRef.current = len;
+    const id = window.requestAnimationFrame(() => {
+      const scroller = listRef.current?.closest(
+        ".action-list-workspace-main",
+      );
+      if (scroller instanceof HTMLElement) {
+        scroller.scrollTop = scroller.scrollHeight;
+        return;
+      }
+      const last = rows[len - 1];
+      if (!last) return;
+      const el = listRef.current?.querySelector(
+        `[data-list-path="${CSS.escape(pathKey(last.path))}"]`,
+      );
+      if (el instanceof HTMLElement) {
+        el.scrollIntoView({ block: "end", behavior: "smooth" });
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [followTail, rows]);
 
   useEffect(() => {
     return () => {

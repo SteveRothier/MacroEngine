@@ -532,11 +532,6 @@ export function actionTone(type: MacroAction["type"]): string {
     case "text.replace":
     case "text.transform":
       return "data";
-    case "macro.run":
-    case "clicker.start":
-    case "http.request":
-    case "json.path":
-    case "process.run":
     case "window.focus":
     case "window.close":
     case "window.state":
@@ -544,12 +539,6 @@ export function actionTone(type: MacroAction["type"]): string {
     case "window.move":
     case "window.resize":
     case "window.get":
-    case "app.notify":
-    case "app.launch":
-    case "app.url":
-    case "app.beep":
-    case "system.shutdown":
-    case "system.sleep":
     case "file.copy":
     case "file.move":
     case "file.delete":
@@ -561,12 +550,24 @@ export function actionTone(type: MacroAction["type"]): string {
     case "folder.delete":
     case "folder.zip":
     case "folder.unzip":
-    case "checkpoint.save":
-    case "checkpoint.resume":
     case "screen.image":
     case "screen.pixel":
     case "screen.findPixel":
     case "screen.capture":
+      return "env";
+    case "macro.run":
+    case "clicker.start":
+    case "http.request":
+    case "json.path":
+    case "process.run":
+    case "app.notify":
+    case "app.launch":
+    case "app.url":
+    case "app.beep":
+    case "system.shutdown":
+    case "system.sleep":
+    case "checkpoint.save":
+    case "checkpoint.resume":
     case "dialog.message":
     case "dialog.confirm":
     case "dialog.prompt":
@@ -590,6 +591,7 @@ export function actionCategoryPill(
     case "mouse":
       return t("macros.action.pill.mouse");
     case "wait":
+    case "env":
       return t("macros.action.pill.wait");
     case "key":
       return t("macros.action.pill.key");

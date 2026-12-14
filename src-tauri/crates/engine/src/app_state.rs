@@ -1135,6 +1135,14 @@ impl AppState {
         }
     }
 
+    pub fn record_snapshot_actions(&self) -> Vec<crate::schema::ActionNode> {
+        if self.is_recording() {
+            RecordSession::snapshot_actions()
+        } else {
+            Vec::new()
+        }
+    }
+
     pub fn set_macros_config_dir(&self, dir: std::path::PathBuf) {
         *self.macros_config_dir.lock().expect("macros dir") = Some(dir);
     }

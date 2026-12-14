@@ -826,6 +826,17 @@ impl RecordSession {
             .map(|shared| shared.actions.lock().map(|a| a.len()).unwrap_or(0))
             .unwrap_or(0)
     }
+
+    /// Clone of actions captured so far (empty if idle). Raw — postprocess runs on stop.
+    pub fn snapshot_actions() -> Vec<ActionNode> {
+        let Ok(guard) = record_state().lock() else {
+            return Vec::new();
+        };
+        guard
+            .as_ref()
+            .and_then(|shared| shared.actions.lock().ok().map(|a| a.clone()))
+            .unwrap_or_default()
+    }
 }
 
 #[cfg(test)]

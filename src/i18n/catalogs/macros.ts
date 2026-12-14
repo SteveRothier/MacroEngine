@@ -221,6 +221,7 @@ export const macros = defineCatalog({
         window: "Fenêtre",
         files: "Fichiers",
         screen: "Écran",
+        meta: "Meta",
       },
       add: {
         railLabel: "Ajouter",
@@ -1074,6 +1075,7 @@ export const macros = defineCatalog({
         window: "Window",
         files: "Files",
         screen: "Screen",
+        meta: "Meta",
       },
       add: {
         railLabel: "Add",

@@ -8,7 +8,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { confirmAction, confirmChoice } from "../../ui";
+import { confirmAction } from "../../ui";
 import { useToast } from "../../ui/shell";
 import {
   ActionList,
@@ -209,6 +209,13 @@ export function MacroEditorView({
   const macroIdRef = useRef(macroId);
   const lockedRef = useRef(locked);
   const dirtyRef = useRef(dirty);
+  const recordingRef = useRef(false);
+  const recordBaseActionsRef = useRef<MacroAction[]>([]);
+  const recordPreviewCountRef = useRef(-1);
+  const updateDocRef = useRef<(
+    next: MacroDocument,
+    opts?: { skipHistory?: boolean },
+  ) => void>(() => {});
   const selectedPathRef = useRef(selectedPath);
   const pastRef = useRef<HistoryEntry[]>([]);
   const futureRef = useRef<HistoryEntry[]>([]);
@@ -218,6 +225,7 @@ export function MacroEditorView({
   macroIdRef.current = macroId;
   lockedRef.current = locked;
   dirtyRef.current = dirty;
+  recordingRef.current = recording;
   selectedPathRef.current = selectedPath;
 
   const editorLocked = locked || recording;
@@ -434,6 +442,27 @@ export function MacroEditorView({
     };
   }, []);
 
+  const applyLiveRecordPreview = useCallback(async (countHint?: number) => {
+    if (!recordingRef.current) return;
+    try {
+      const recorded = await invoke<MacroAction[]>("get_record_actions");
+      const count =
+        typeof countHint === "number" ? countHint : recorded.length;
+      setRecordCount(count);
+      if (count === recordPreviewCountRef.current) return;
+      recordPreviewCountRef.current = count;
+      updateDocRef.current(
+        {
+          ...docRef.current,
+          actions: [...recordBaseActionsRef.current, ...recorded],
+        },
+        { skipHistory: true },
+      );
+    } catch {
+      /* ignore — session may have ended */
+    }
+  }, []);
+
   const syncRecordState = useCallback(async () => {
     try {
       const rec = await invoke<{
@@ -441,15 +470,30 @@ export function MacroEditorView({
         paused?: boolean;
         actionCount?: number;
       }>("get_record_state");
+      const wasRecording = recordingRef.current;
       setRecording(rec.recording);
+      recordingRef.current = rec.recording;
       setRecordPaused(!!rec.paused);
-      if (rec.recording && typeof rec.actionCount === "number") {
-        setRecordCount(rec.actionCount);
+      if (rec.recording) {
+        if (!wasRecording && recordPreviewCountRef.current < 0) {
+          const n = rec.actionCount ?? 0;
+          const actions = docRef.current.actions;
+          recordBaseActionsRef.current =
+            n > 0 && actions.length >= n
+              ? actions.slice(0, actions.length - n)
+              : [...actions];
+        }
+        if (typeof rec.actionCount === "number") {
+          setRecordCount(rec.actionCount);
+        }
+        await applyLiveRecordPreview(rec.actionCount);
+      } else if (wasRecording) {
+        recordPreviewCountRef.current = -1;
       }
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [applyLiveRecordPreview]);
 
   useEffect(() => {
     void syncRecordState();
@@ -488,6 +532,8 @@ export function MacroEditorView({
       const recordUn = await listen<{ count: number }>("engine://record", (e) => {
         setRecordCount(e.payload.count);
         setRecording(true);
+        recordingRef.current = true;
+        void applyLiveRecordPreview(e.payload.count);
       });
       if (cancelled) {
         recordUn();
@@ -501,7 +547,7 @@ export function MacroEditorView({
       unAction?.();
       unRecord?.();
     };
-  }, []);
+  }, [applyLiveRecordPreview]);
 
   useEffect(() => {
     if (engineState !== "running" && engineState !== "paused") {
@@ -531,6 +577,7 @@ export function MacroEditorView({
     },
     [syncHistoryFlags],
   );
+  updateDocRef.current = updateDoc;
 
   const undo = useCallback(() => {
     if (lockedRef.current || pastRef.current.length === 0) return;
@@ -800,38 +847,16 @@ export function MacroEditorView({
   const onStartRecord = useCallback(async () => {
     if (locked || recording) return;
     try {
-      let replace = false;
-      if (docRef.current.actions.length > 0) {
-        const outcome = await confirmChoice({
-          title: t("macros.confirm.recordModeTitle"),
-          message: t("macros.confirm.recordModeMessage"),
-          confirmLabel: t("macros.confirm.recordModeReplace"),
-          discardLabel: t("macros.confirm.recordModeAppend"),
-          cancelLabel: t("common.cancel"),
-          danger: false,
-        });
-        if (outcome === "cancel") return;
-        replace = outcome === "confirm";
-      }
-      // Capture filter: confirm = mouse-only, discard = keyboard-only, cancel = both.
-      const captureMode = await confirmChoice({
-        title: t("macros.params.recordCaptureTitle"),
-        message: t("macros.params.recordCaptureMessage"),
-        confirmLabel: t("macros.params.recordMouseOnly"),
-        discardLabel: t("macros.params.recordKeyboardOnly"),
-        cancelLabel: t("macros.params.recordBoth"),
-        danger: false,
-      });
-      const mouseOnly = captureMode === "confirm";
-      const keyboardOnly = captureMode === "discard";
-
       await flushAutosave();
       await invoke("set_macro", { doc: docRef.current });
+      recordBaseActionsRef.current = [...docRef.current.actions];
+      recordPreviewCountRef.current = -1;
+      recordingRef.current = true;
       await invoke("start_record", {
         args: {
-          replace,
-          mouseOnly,
-          keyboardOnly,
+          replace: false,
+          mouseOnly: false,
+          keyboardOnly: false,
           ignoreMouseMoves: true,
           mergeDelayBelowMs: 40,
           normalizeDelayMs: 10,
@@ -844,6 +869,8 @@ export function MacroEditorView({
       setActivePath(null);
       toast.success(t("macros.toast.captureStarted"));
     } catch (e) {
+      recordingRef.current = false;
+      recordPreviewCountRef.current = -1;
       setRecording(false);
       toast.error(errMessage(e, t("macros.toast.captureStartFailed")));
       await syncRecordState();
@@ -904,12 +931,16 @@ export function MacroEditorView({
       const next = sanitizeMacroDocument(
         await invoke<MacroDocument>("stop_record"),
       );
+      recordingRef.current = false;
+      recordPreviewCountRef.current = -1;
       setRecording(false);
       setRecordPaused(false);
       applyRecordedDoc(next);
       void persistNow(next, macroIdRef.current).catch(() => {});
       toast.success(t("macros.toast.captureApplied"));
     } catch (e) {
+      recordingRef.current = false;
+      recordPreviewCountRef.current = -1;
       setRecording(false);
       toast.error(errMessage(e, t("macros.toast.captureAlreadyStopped")));
       await syncRecordState();
@@ -1191,7 +1222,7 @@ export function MacroEditorView({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] =
     useState<MacroSettingsTabId>("activation");
-  const [listFilter] = useState("");
+  const [listFilter, setListFilter] = useState("");
   const editorTab: MacroEditorTabId = settingsOpen ? settingsTab : "macro";
 
   useEffect(() => {
@@ -1418,23 +1449,6 @@ export function MacroEditorView({
       onPauseRecord={() => void onPauseRecord()}
       onResumeRecord={() => void onResumeRecord()}
       onStopRecord={() => void onStopRecord()}
-      canUndo={canUndo}
-      canRedo={canRedo}
-      onUndo={editorLocked ? undefined : undo}
-      onRedo={editorLocked ? undefined : redo}
-      canCopySteps={Boolean(selectedPath)}
-      canPasteSteps={clipboardTick >= 0 && hasActionClipboard()}
-      canCutSteps={Boolean(selectedPath)}
-      canDeleteSteps={Boolean(selectedPath)}
-      canMoveUp={canMoveUp}
-      canMoveDown={canMoveDown}
-      onCopySteps={onCopySteps}
-      onPasteSteps={onPasteSteps}
-      onCutSteps={onCutSteps}
-      onDeleteSteps={() => void onDeleteSteps()}
-      onMoveUp={onMoveUp}
-      onMoveDown={onMoveDown}
-      addMenuItems={buildActionAddMenu(addAction, t)}
       dryRun={dryRun}
       stepMode={stepMode}
       onStepModeChange={setStepMode}
@@ -1493,9 +1507,68 @@ export function MacroEditorView({
             ) : (
               <div className="action-list-workspace">
                 <ActionInsertRail
-                  disabled={editorLocked || recording}
+                  disabled={editorLocked}
                   onInsert={(kind) => addAction(kind)}
-                  moreMenuItems={buildActionAddMenu(addAction, t)}
+                  edit={{
+                    canUndo,
+                    canRedo,
+                    onUndo: editorLocked ? undefined : undo,
+                    onRedo: editorLocked ? undefined : redo,
+                    canCut: Boolean(selectedPath),
+                    canCopy: Boolean(selectedPath),
+                    canPaste: clipboardTick >= 0 && hasActionClipboard(),
+                    onCut: onCutSteps,
+                    onCopy: onCopySteps,
+                    onPaste: onPasteSteps,
+                    canMoveUp,
+                    canMoveDown,
+                    onMoveUp,
+                    onMoveDown,
+                    canDelete: Boolean(selectedPath),
+                    onDelete: () => void onDeleteSteps(),
+                    canClearSelection: Boolean(selectedPath),
+                    onClearSelection: () => setSelectedPath(null),
+                    stepMode,
+                    onStepModeChange: setStepMode,
+                    onImport: () => void onImportMacro(),
+                    canImport: !editorLocked && !recording && !loading,
+                    onExport: () => void onExportMacro(),
+                    canExport: !recording && !loading,
+                    locked,
+                    canLock: !loading,
+                    onLockChange: (nextLocked) => {
+                      void (async () => {
+                        try {
+                          await invoke("set_library_item_locked_cmd", {
+                            kind: "macro",
+                            id: macroId,
+                            locked: nextLocked,
+                          });
+                          setLocked(nextLocked);
+                          toast.success(
+                            nextLocked
+                              ? t("automations.toast.locked")
+                              : t("automations.toast.unlocked"),
+                          );
+                        } catch (e) {
+                          toast.error(
+                            typeof e === "string"
+                              ? e
+                              : t("automations.toast.lockFail"),
+                          );
+                        }
+                      })();
+                    },
+                    recording,
+                    recordPaused,
+                    canRecord: !locked && !loading,
+                    onStartRecord: () => void onStartRecord(),
+                    onPauseRecord: () => void onPauseRecord(),
+                    onResumeRecord: () => void onResumeRecord(),
+                    onStopRecord: () => void onStopRecord(),
+                    filterQuery: listFilter,
+                    onFilterChange: setListFilter,
+                  }}
                 />
                 <div className="action-list-workspace-main">
                   <MacroValidationBanner
@@ -1509,6 +1582,7 @@ export function MacroEditorView({
                     filterQuery={listFilter}
                     selectedPath={selectedPath}
                     activePath={activePath}
+                    followTail={recording}
                     readOnly={editorLocked}
                     confirmDeleteAction={confirmationsPrefs.deleteAction}
                     issues={validationIssues}
