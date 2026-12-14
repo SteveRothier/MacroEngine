@@ -899,10 +899,27 @@ export function ActionList({
   const onRemoveRef = useRef(onRemove);
   const onPasteAfterRef = useRef(onPasteAfter);
   const pendingFlipRef = useRef<Map<string, DOMRect> | null>(null);
+  const marqueeSessionRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  /** Ignore the click / clear that follows a Ctrl+drag marquee. */
+  const marqueeGuardRef = useRef(false);
+  const marqueeGuardTimerRef = useRef<number | null>(null);
+  const [marqueeBox, setMarqueeBox] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const onSelectRef = useRef(onSelect);
   rowsRef.current = rows;
   onReorderRef.current = onReorder;
   onRemoveRef.current = onRemove;
   onPasteAfterRef.current = onPasteAfter;
+  onSelectRef.current = onSelect;
 
   useEffect(() => {
     if (!activePath) return;
@@ -1035,12 +1052,14 @@ export function ActionList({
 
   useEffect(() => {
     if (!selectedPath) {
+      if (marqueeGuardRef.current) return;
       setMultiKeys(new Set());
       multiAnchorRef.current = null;
       return;
     }
     const key = pathKey(selectedPath);
     setMultiKeys((prev) => {
+      if (marqueeGuardRef.current && prev.size > 1) return prev;
       if (prev.size <= 1 && prev.has(key)) return prev;
       if (prev.has(key) && prev.size > 1) return prev;
       return new Set([key]);
@@ -1052,7 +1071,7 @@ export function ActionList({
     path: ActionPath,
     e?: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean },
   ) => {
-    if (suppressClickRef.current) {
+    if (suppressClickRef.current || marqueeGuardRef.current) {
       suppressClickRef.current = false;
       return;
     }
@@ -1861,6 +1880,142 @@ export function ActionList({
     document.body.classList.remove("action-list-is-dragging");
   }
 
+  function rectsIntersect(
+    a: { left: number; top: number; right: number; bottom: number },
+    b: DOMRect,
+  ) {
+    return !(
+      b.right < a.left ||
+      b.left > a.right ||
+      b.bottom < a.top ||
+      b.top > a.bottom
+    );
+  }
+
+  function applyMarqueeSelection(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    opts?: { commitPrimary?: boolean },
+  ) {
+    const list = listRef.current;
+    if (!list) return;
+    const box = {
+      left: Math.min(x0, x1),
+      top: Math.min(y0, y1),
+      right: Math.max(x0, x1),
+      bottom: Math.max(y0, y1),
+    };
+    const keys: string[] = [];
+    let lastPath: ActionPath | null = null;
+    for (const el of list.querySelectorAll<HTMLElement>(
+      ".action-list-item[data-list-path]",
+    )) {
+      if (!rectsIntersect(box, el.getBoundingClientRect())) continue;
+      const key = el.getAttribute("data-list-path");
+      if (!key) continue;
+      keys.push(key);
+      lastPath = parsePathKey(key);
+    }
+    if (keys.length === 0) return;
+    setMultiKeys(new Set(keys));
+    if (lastPath) {
+      multiAnchorRef.current = pathKey(lastPath);
+      if (opts?.commitPrimary !== false) {
+        onSelectRef.current(lastPath);
+      }
+    }
+  }
+
+  function armMarqueeGuard() {
+    marqueeGuardRef.current = true;
+    suppressClickRef.current = true;
+    if (marqueeGuardTimerRef.current != null) {
+      window.clearTimeout(marqueeGuardTimerRef.current);
+    }
+    // Survive the synthetic click after pointerup (and bubbling clears).
+    marqueeGuardTimerRef.current = window.setTimeout(() => {
+      marqueeGuardRef.current = false;
+      suppressClickRef.current = false;
+      marqueeGuardTimerRef.current = null;
+    }, 120);
+  }
+
+  function onListMarqueePointerDown(e: ReactPointerEvent) {
+    if (locked || readOnly || disabled) return;
+    if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return;
+    if (sessionRef.current || marqueeSessionRef.current) return;
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    if (!el) return;
+    if (
+      el.closest(
+        ".act-drag-handle, .row-ops, input, select, textarea, button, label, a, [role='button'], [role='menuitem']",
+      )
+    ) {
+      return;
+    }
+    marqueeSessionRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    };
+    const pointerId = e.pointerId;
+
+    const onMove = (ev: PointerEvent) => {
+      const s = marqueeSessionRef.current;
+      if (!s || ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - s.startX;
+      const dy = ev.clientY - s.startY;
+      if (!s.active) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        s.active = true;
+        armMarqueeGuard();
+        document.body.classList.add("action-list-is-marquee");
+        try {
+          listRef.current?.setPointerCapture(pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      const left = Math.min(s.startX, ev.clientX);
+      const top = Math.min(s.startY, ev.clientY);
+      const width = Math.abs(ev.clientX - s.startX);
+      const height = Math.abs(ev.clientY - s.startY);
+      setMarqueeBox({ left, top, width, height });
+      applyMarqueeSelection(s.startX, s.startY, ev.clientX, ev.clientY, {
+        commitPrimary: false,
+      });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const s = marqueeSessionRef.current;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      marqueeSessionRef.current = null;
+      setMarqueeBox(null);
+      document.body.classList.remove("action-list-is-marquee");
+      try {
+        listRef.current?.releasePointerCapture(pointerId);
+      } catch {
+        /* ignore */
+      }
+      if (s?.active) {
+        armMarqueeGuard();
+        applyMarqueeSelection(s.startX, s.startY, ev.clientX, ev.clientY, {
+          commitPrimary: true,
+        });
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   // After is-drag-source collapses the origin row, refresh rect cache (else drop line décalé).
   useLayoutEffect(() => {
     if (dragFrom == null || !listRef.current) return;
@@ -2081,6 +2236,7 @@ export function ActionList({
   }
 
   const clearSelectionIfBackground = (target: EventTarget | null) => {
+    if (suppressClickRef.current || marqueeGuardRef.current) return;
     if (!onClearSelection || !selectedPath) return;
     const el = target instanceof HTMLElement ? target : null;
     if (!el) return;
@@ -2129,6 +2285,21 @@ export function ActionList({
       <div className="sr-only" role="status" aria-live="polite">
         {announce}
       </div>
+      {marqueeBox
+        ? createPortal(
+            <div
+              className="action-list-marquee"
+              aria-hidden
+              style={{
+                left: marqueeBox.left,
+                top: marqueeBox.top,
+                width: marqueeBox.width,
+                height: marqueeBox.height,
+              }}
+            />,
+            document.body,
+          )
+        : null}
       <ul
         ref={listRef}
         role="grid"
@@ -2140,9 +2311,11 @@ export function ActionList({
           "action-list-dense",
           "action-list--listview",
           dragFrom != null ? "is-dragging" : "",
+          marqueeBox ? "is-marquee" : "",
         ]
           .filter(Boolean)
           .join(" ")}
+        onPointerDown={onListMarqueePointerDown}
         onKeyDown={(e) => {
           if (isEditableTarget(e.target)) return;
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

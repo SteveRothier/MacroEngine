@@ -32,6 +32,22 @@
   background: transparent;
 }
 
+.caster-root .action-list-marquee {
+  position: fixed;
+  z-index: 90;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--caster-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--caster-accent) 16%, transparent);
+  border-radius: 2px;
+}
+
+.caster-root .action-list.is-marquee,
+body.action-list-is-marquee {
+  user-select: none;
+  cursor: crosshair;
+}
+
 /* Shared category palette (barre d’ajout + liste Commande) */
 .caster-root {
   --aip-cat-interaction: #d4a574;

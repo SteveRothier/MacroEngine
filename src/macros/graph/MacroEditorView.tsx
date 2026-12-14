@@ -162,7 +162,7 @@ function errMessage(e: unknown, fallback: string): string {
 
 export function MacroEditorView({
   macroId,
-  onBack,
+  onBack: _onBack,
   onDirtyChange,
   onRenamed,
   onOpenMacro,
@@ -1412,49 +1412,16 @@ export function MacroEditorView({
           actionCount={actionCount}
         />
       }
-      onBack={onBack}
-      locked={locked}
-      onLockChange={(nextLocked) => {
-        void (async () => {
-          try {
-            await invoke("set_library_item_locked_cmd", {
-              kind: "macro",
-              id: macroId,
-              locked: nextLocked,
-            });
-            setLocked(nextLocked);
-            toast.success(
-              nextLocked
-                ? t("automations.toast.locked")
-                : t("automations.toast.unlocked"),
-            );
-          } catch (e) {
-            toast.error(
-              typeof e === "string" ? e : t("automations.toast.lockFail"),
-            );
-          }
-        })();
-      }}
-      onImport={() => void onImportMacro()}
-      onExport={() => void onExportMacro()}
       loading={loading}
       engineState={engineState}
       recording={recording}
-      recordPaused={recordPaused}
-      recordCount={recordCount}
       onPlay={() => void onPlay()}
       playBlocked={blockingValidation}
       playBlockedReason={t("macros.validation.blockedRun")}
       runHotkeyLabel={hotkeyLabel}
       onResume={() => void onResumeSession()}
       onStop={() => void onStopSession()}
-      onStartRecord={() => void onStartRecord()}
-      onPauseRecord={() => void onPauseRecord()}
-      onResumeRecord={() => void onResumeRecord()}
-      onStopRecord={() => void onStopRecord()}
       dryRun={dryRun}
-      stepMode={stepMode}
-      onStepModeChange={setStepMode}
       onDryRunChange={(next) => {
         setDryRun(next);
         toast.info(
