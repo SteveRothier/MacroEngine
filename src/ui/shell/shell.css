@@ -6807,72 +6807,6 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   height: 14px;
 }
 
-/* Hover: ligne nette + pill, sans glow/transition (évite le flash orange). */
-.caster-root .action-list-drop-line {
-  position: absolute;
-  left: 4px;
-  right: 8px;
-  height: 2px;
-  border-radius: 1px;
-  z-index: 5;
-  pointer-events: none;
-  background: var(--caster-accent);
-  box-shadow: none;
-  transition: none;
-  animation: none;
-}
-
-.caster-root .action-list-drop-line.is-before {
-  top: 0;
-}
-
-.caster-root .action-list-drop-line.is-after {
-  top: auto;
-  bottom: 0;
-}
-
-.caster-root .action-list-drop-pill {
-  position: absolute;
-  right: 10px;
-  left: auto;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  pointer-events: none;
-  padding: 0.28rem 0.65rem;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
-  color: var(--caster-bg-app);
-  background: var(--caster-accent);
-  box-shadow: none;
-  transition: none;
-  animation: none;
-}
-
-/* overflow:hidden de la ligne coupe la pill — ouvrir pendant le drop.
-   z-index bas : ne doit pas passer devant le fantôme (couche drag). */
-.caster-root .action-list-item.drop-before,
-.caster-root .action-list-item.drop-after {
-  overflow: visible;
-  z-index: 2;
-}
-
-.caster-root .action-list-item.drop-before .action-list-drop-pill {
-  top: 0;
-  transform: translateY(-50%);
-}
-
-.caster-root .action-list-item.drop-after .action-list-drop-pill {
-  top: auto;
-  bottom: 0;
-  transform: translateY(50%);
-}
-
 .caster-root .inline-click-row {
   display: flex;
   flex-wrap: wrap;
@@ -9592,12 +9526,6 @@ button.caster-select-trigger.action-cell-select {
   color: var(--caster-accent);
 }
 
-.caster-root .action-list-branch-slot.drop-before::before,
-.caster-root .action-list-branch-slot.drop-after::after {
-  content: none;
-  display: none;
-}
-
 .caster-root .action-list-branch-slot > .idx {
   display: inline-flex;
   align-items: center;
@@ -9709,7 +9637,7 @@ button.caster-select-trigger.action-cell-select {
 }
 
 /* Ne laisser que le bandeau d’origine — aucun résumé / erreur / props. */
-.caster-root .action-list-item.is-drag-source > :not(.action-list-drag-origin):not(.action-list-drop-line):not(.action-list-drop-pill) {
+.caster-root .action-list-item.is-drag-source > :not(.action-list-drag-origin) {
   display: none !important;
 }
 
@@ -9756,7 +9684,13 @@ body.action-list-is-dragging .action-list-item {
   transition: none !important;
 }
 
-/* Pendant le drag : lignes en retrait (chrome dépôt = couche portal au-dessus). */
+/* Long lists: prevent scroll-anchoring from shifting the viewport mid-drop. */
+.caster-root .action-list-workspace-main,
+.caster-root .action-list.action-list--listview > li.action-list-item {
+  overflow-anchor: none;
+}
+
+/* Pendant le drag : lignes en retrait (indicateur = marqueur in-flow). */
 body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source) > .action-list-item-main {
   opacity: 0.55;
 }
@@ -9767,7 +9701,7 @@ body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source)
   flex-direction: column;
 }
 
-/* Couche plein viewport : fantôme + ligne/pill de dépôt (hors overflow liste). */
+/* Couche plein viewport : fantôme + barre de dépôt (DOM direct, sans setState). */
 .action-list-drag-layer {
   position: fixed;
   inset: 0;
@@ -9777,15 +9711,13 @@ body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source)
 }
 
 .action-list-drag-drop-line {
-  position: relative;
+  position: absolute;
   height: 2px;
   border-radius: 1px;
   background: var(--caster-accent, #b8734a);
-  box-shadow: none;
   pointer-events: none;
 }
 
-/* Pastille ronde à gauche de la ligne (mock Copie). */
 .action-list-drag-drop-line::before {
   content: "";
   position: absolute;
@@ -9796,7 +9728,8 @@ body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source)
   border-radius: 50%;
   background: var(--caster-accent, #b8734a);
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--caster-bg-app, #0e0e10) 70%, transparent);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--caster-bg-app, #0e0e10) 70%, transparent);
 }
 
 .action-list-drag-drop-pill {
@@ -9813,7 +9746,6 @@ body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source)
   color: var(--caster-bg-app, #0e0e10);
   background: var(--caster-accent, #b8734a);
   pointer-events: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 .action-list-drag-ghost {

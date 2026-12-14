@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   AppWindow,
@@ -81,6 +81,11 @@ import {
   remapCollapsedAfterReorder,
 } from "./collapseRemap";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
+import {
+  getActionListScroller,
+  hitTestDropContentY,
+  type DropHit,
+} from "./actionListDnD";
 
 function ActionToneIcon({
   tone,
@@ -167,12 +172,6 @@ type Props = {
 };
 
 const DRAG_THRESHOLD_PX = 6;
-const EDGE_HYSTERESIS_PX = 12;
-const FLIP_MS = 200;
-/** Extra hit area past the last row so dropping at end is easy. */
-const LIST_END_SLACK_PX = 64;
-/** On the last row, "after" starts earlier (top 28% = before, rest = after). */
-const LAST_ROW_AFTER_RATIO = 0.28;
 const AUTO_SCROLL_EDGE_PX = 48;
 const AUTO_SCROLL_MAX_PX = 18;
 
@@ -271,14 +270,6 @@ type DragGhost = {
   indexLabel: string;
   offsetX: number;
   offsetY: number;
-};
-
-/** Drop line + pill painted in the same top layer as the ghost (viewport coords). */
-type DropPaint = {
-  left: number;
-  width: number;
-  y: number;
-  slotN: number;
 };
 
 function padIndex(n: number): string {
@@ -502,72 +493,20 @@ function dropToReorderPaths(
   return { fromPath, toPath: [...dropParent, insertIdx] };
 }
 
-type RowRect = { top: number; bottom: number; mid: number; h: number };
-type RowRectCache = {
-  listLeft: number;
-  listWidth: number;
-  listTop: number;
-  listBottom: number;
-  rows: Map<number, RowRect>;
-};
-
-function rebuildRowRectCache(listEl: HTMLElement): RowRectCache {
-  const listRect = listEl.getBoundingClientRect();
-  const rows = new Map<number, RowRect>();
-  for (const node of listEl.querySelectorAll<HTMLElement>(
-    ".action-list-item[data-list-index]",
-  )) {
-    const idx = Number(node.getAttribute("data-list-index"));
-    if (!Number.isFinite(idx)) continue;
-    const r = node.getBoundingClientRect();
-    rows.set(idx, {
-      top: r.top,
-      bottom: r.bottom,
-      mid: r.top + r.height / 2,
-      h: r.height,
-    });
-  }
-  return {
-    listLeft: listRect.left,
-    listWidth: listRect.width,
-    listTop: listRect.top,
-    listBottom: listRect.bottom,
-    rows,
-  };
-}
-
-function nearestActionRowIndexAtY(cache: RowRectCache, y: number): number | null {
-  let best: number | null = null;
-  let bestDist = Infinity;
-  for (const [idx, r] of cache.rows) {
-    const dist =
-      y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
-    const score = dist === 0 ? Math.abs(y - r.mid) * 0.01 : dist;
-    if (score < bestDist) {
-      bestDist = score;
-      best = idx;
-    }
-  }
-  return best;
-}
-
-function hitTestListDrop(
-  x: number,
-  y: number,
+/** Branch slots via elementFromPoint; otherwise content-Y bands (scroll-safe). */
+function resolveDropHit(
+  clientX: number,
+  clientY: number,
   fromIndex: number,
   rows: FlatRow[],
   prev: DropEdge | null,
   listEl: HTMLElement | null,
-  cache: RowRectCache | null,
 ): DropEdge | null {
-  if (rows.length === 0) return null;
-  const lastIndex = rows.length - 1;
+  if (!listEl || rows.length === 0) return null;
   const fromPath = rows[fromIndex]?.path;
   if (!fromPath) return null;
 
-  const el = document.elementFromPoint(x, y);
-
-  // Empty branch slot (+ then/else/body) → nest into that branch.
+  const el = document.elementFromPoint(clientX, clientY);
   if (el instanceof Element) {
     const slot = el.closest(
       ".action-list-branch-slot[data-branch-parent][data-branch-key]",
@@ -595,98 +534,38 @@ function hitTestListDrop(
     }
   }
 
-  let index: number | null = null;
-  if (el instanceof Element) {
-    const row = el.closest(
-      ".action-list-item[data-list-index]",
-    ) as HTMLElement | null;
-    if (row) {
-      const raw = Number(row.getAttribute("data-list-index"));
-      if (Number.isFinite(raw)) index = raw;
-    }
-  }
-
-  // Gaps / margins: nearest cached row (no querySelectorAll per move).
-  if (index == null && cache) {
-    const inListX =
-      x >= cache.listLeft - 8 && x <= cache.listLeft + cache.listWidth + 8;
-    const inListY =
-      y >= cache.listTop - LIST_END_SLACK_PX &&
-      y <= cache.listBottom + LIST_END_SLACK_PX;
-    if (inListX && inListY) index = nearestActionRowIndexAtY(cache, y);
-  } else if (index == null && listEl) {
-    // Fallback if cache missing (should be rare).
-    const rebuilt = rebuildRowRectCache(listEl);
-    index = nearestActionRowIndexAtY(rebuilt, y);
-  }
-
-  if (index == null) {
-    return prev && prev.intoBranch == null ? prev : null;
-  }
-  if (index < 0 || index >= rows.length) return null;
-
-  // Over the drag source: aim at the nearest neighbor gap, keep prev if none.
-  if (index === fromIndex) {
-    if (prev && prev.intoBranch == null) return prev;
-    const r = cache?.rows.get(index);
-    const mid = r?.mid ?? 0;
-    if (y < mid && index > 0) index = index - 1;
-    else if (index < lastIndex) index = index + 1;
-    else if (index > 0) index = index - 1;
-    else return null;
-  }
-
-  const hitPath = rows[index]?.path;
-  if (!hitPath) return null;
-  if (isAncestorPath(fromPath, hitPath)) return null;
-
-  const rect = cache?.rows.get(index);
-  if (!rect) return prev && prev.intoBranch == null ? prev : null;
-
-  const isLast = index === lastIndex;
-  const splitY = isLast
-    ? rect.top + rect.h * LAST_ROW_AFTER_RATIO
-    : rect.mid;
-
-  const preferBefore = y < splitY;
-  let edge: "before" | "after" = preferBefore ? "before" : "after";
-  let targetIndex = index;
-
-  if (edge === "before" && index > 0) {
-    targetIndex = index - 1;
-    edge = "after";
-  }
-
-  if (prev && prev.intoBranch == null && Math.abs(y - splitY) < EDGE_HYSTERESIS_PX) {
-    const sameSlot =
-      (prev.index === targetIndex && prev.edge === edge) ||
-      (preferBefore &&
-        index > 0 &&
-        prev.edge === "after" &&
-        prev.index === index - 1) ||
-      (!preferBefore && prev.edge === "after" && prev.index === index);
-    if (sameSlot) return { index: prev.index, edge: prev.edge };
-  }
-
-  if (targetIndex === fromIndex) {
-    return prev && prev.intoBranch == null ? prev : null;
-  }
-  return { index: targetIndex, edge };
+  const hit: DropHit | null = hitTestDropContentY(
+    clientY,
+    fromIndex,
+    rows.length,
+    listEl,
+    prev && prev.intoBranch == null ? prev : null,
+  );
+  if (!hit) return null;
+  const hitPath = rows[hit.index]?.path;
+  if (!hitPath || isAncestorPath(fromPath, hitPath)) return null;
+  return hit;
 }
 
 /** @returns true if scrollTop changed (caller should rebuild rect cache). */
 function autoScrollNearEdges(list: HTMLElement | null, clientY: number): boolean {
   if (!list) return false;
-  const before = list.scrollTop;
-  const rect = list.getBoundingClientRect();
+  // Scroll the workspace pane — the `<ul>` itself is not the scrollport.
+  const scroller = getActionListScroller(list) ?? list;
+  const before = scroller.scrollTop;
+  const rect = scroller.getBoundingClientRect();
   if (clientY < rect.top + AUTO_SCROLL_EDGE_PX) {
     const t = 1 - (clientY - rect.top) / AUTO_SCROLL_EDGE_PX;
-    list.scrollTop -= Math.ceil(AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)));
+    scroller.scrollTop -= Math.ceil(
+      AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)),
+    );
   } else if (clientY > rect.bottom - AUTO_SCROLL_EDGE_PX) {
     const t = 1 - (rect.bottom - clientY) / AUTO_SCROLL_EDGE_PX;
-    list.scrollTop += Math.ceil(AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)));
+    scroller.scrollTop += Math.ceil(
+      AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)),
+    );
   }
-  return list.scrollTop !== before;
+  return scroller.scrollTop !== before;
 }
 
 export function ActionList({
@@ -767,15 +646,15 @@ export function ActionList({
   const disclosureSnapshotRef = useRef<MacroAction | null>(null);
   const disclosurePathRef = useRef<ActionPath | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
+  /** Prefer id over flatIndex so the origin placeholder stays on the right row. */
+  const [dragFromId, setDragFromId] = useState<string | null>(null);
   const [ghost, setGhost] = useState<DragGhost | null>(null);
   const ghostElRef = useRef<HTMLDivElement | null>(null);
   const dropLineElRef = useRef<HTMLDivElement | null>(null);
   const dropPillElRef = useRef<HTMLDivElement | null>(null);
   const dropPillTextRef = useRef<HTMLSpanElement | null>(null);
   const ghostPosRef = useRef({ x: 0, y: 0, offsetX: 48, offsetY: 14 });
-  const dropPaintRef = useRef<DropPaint | null>(null);
   const dropEdgeRef = useRef<DropEdge | null>(null);
-  const rectCacheRef = useRef<RowRectCache | null>(null);
   const dropLabelTRef = useRef(t);
   dropLabelTRef.current = t;
 
@@ -788,47 +667,45 @@ export function ActionList({
     el.style.transform = `translate3d(${clientX - pos.offsetX}px, ${clientY - pos.offsetY}px, 0)`;
   }
 
-  function measureDropPaint(
-    hit: DropEdge | null,
-    cache: RowRectCache | null,
-  ): DropPaint | null {
-    if (!hit || hit.intoBranch) return null;
-    const row = rowsRef.current[hit.index];
-    if (!row) return null;
-    const siblingIdx = row.path[row.path.length - 1]!;
-    const slotN =
-      hit.edge === "before" ? siblingIdx + 1 : siblingIdx + 2;
-    const rowRect = cache?.rows.get(hit.index);
-    if (!cache || !rowRect) return null;
-    const y = hit.edge === "before" ? rowRect.top : rowRect.bottom;
-    return {
-      left: Math.round(cache.listLeft + 10),
-      width: Math.round(Math.max(40, cache.listWidth - 20)),
-      y: Math.round(y),
-      slotN,
-    };
-  }
-
-  function applyDropPaintDom(paint: DropPaint | null) {
+  /** Paint drop bar via DOM (no React re-render → no lag vs pointer). */
+  function paintDropIndicator(hit: DropEdge | null) {
     const line = dropLineElRef.current;
     const pill = dropPillElRef.current;
     const pillText = dropPillTextRef.current;
     if (!line || !pill) return;
-    if (!paint) {
+    if (!hit || hit.intoBranch) {
       line.style.visibility = "hidden";
       pill.style.visibility = "hidden";
       return;
     }
+    const list = listRef.current;
+    const rowEl = list?.querySelector(
+      `.action-list-item[data-list-index="${hit.index}"]`,
+    ) as HTMLElement | null;
+    if (!list || !rowEl) {
+      line.style.visibility = "hidden";
+      pill.style.visibility = "hidden";
+      return;
+    }
+    const row = rowsRef.current[hit.index];
+    const siblingIdx = row?.path[row.path.length - 1] ?? 0;
+    const slotN = hit.edge === "before" ? siblingIdx + 1 : siblingIdx + 2;
+    const depth = row?.depth ?? 0;
+    const listRect = list.getBoundingClientRect();
+    const r = rowEl.getBoundingClientRect();
+    const y = hit.edge === "before" ? r.top : r.bottom;
+    const left = Math.round(listRect.left + 10 + depth * 12);
+    const width = Math.round(Math.max(40, listRect.right - 10 - left));
     line.style.visibility = "visible";
     pill.style.visibility = "visible";
-    line.style.left = `${paint.left}px`;
-    line.style.top = `${paint.y}px`;
-    line.style.width = `${paint.width}px`;
-    pill.style.left = `${paint.left + paint.width}px`;
-    pill.style.top = `${paint.y}px`;
+    line.style.left = `${left}px`;
+    line.style.top = `${Math.round(y)}px`;
+    line.style.width = `${width}px`;
+    pill.style.left = `${left + width}px`;
+    pill.style.top = `${Math.round(y)}px`;
     if (pillText) {
       pillText.textContent = dropLabelTRef.current("macros.menu.list.dropAt", {
-        n: padIndex(paint.slotN),
+        n: padIndex(slotN),
       });
     }
   }
@@ -850,22 +727,21 @@ export function ActionList({
     el?.classList.add("is-drop-target");
   }
 
-  function syncDropPaint(hit: DropEdge | null) {
-    const next = measureDropPaint(hit, rectCacheRef.current);
-    const prev = dropPaintRef.current;
-    const geomSame =
-      (prev == null && next == null) ||
+  function commitDropEdge(hit: DropEdge | null) {
+    const prev = dropEdgeRef.current;
+    const same =
+      (prev == null && hit == null) ||
       (prev != null &&
-        next != null &&
-        prev.left === next.left &&
-        prev.width === next.width &&
-        prev.y === next.y);
-    const slotSame = prev?.slotN === next?.slotN;
-    const presenceSame = (prev == null) === (next == null);
-    if (geomSame && slotSame && presenceSame) return;
-    dropPaintRef.current = next;
-    applyDropPaintDom(next);
+        hit != null &&
+        prev.index === hit.index &&
+        prev.edge === hit.edge &&
+        prev.intoBranch === hit.intoBranch);
+    dropEdgeRef.current = hit;
+    if (!same) syncBranchSlotDropDom(hit);
+    // Always repaint: scroll can move the seam under a sticky edge.
+    paintDropIndicator(hit);
   }
+
   const [clipboardTick, setClipboardTick] = useState(0);
   const [multiKeys, setMultiKeys] = useState<Set<string>>(() => new Set());
   const [collapsedControls, setCollapsedControls] = useState<Set<string>>(
@@ -898,7 +774,6 @@ export function ActionList({
   const onReorderRef = useRef(onReorder);
   const onRemoveRef = useRef(onRemove);
   const onPasteAfterRef = useRef(onPasteAfter);
-  const pendingFlipRef = useRef<Map<string, DOMRect> | null>(null);
   const marqueeSessionRef = useRef<{
     pointerId: number;
     startX: number;
@@ -1868,14 +1743,14 @@ export function ActionList({
   function clearDrag() {
     sessionRef.current = null;
     dropEdgeRef.current = null;
-    rectCacheRef.current = null;
+    paintDropIndicator(null);
+    syncBranchSlotDropDom(null);
     ghostElRef.current = null;
     dropLineElRef.current = null;
     dropPillElRef.current = null;
     dropPillTextRef.current = null;
-    dropPaintRef.current = null;
-    syncBranchSlotDropDom(null);
     setDragFrom(null);
+    setDragFromId(null);
     setGhost(null);
     document.body.classList.remove("action-list-is-dragging");
   }
@@ -2016,67 +1891,11 @@ export function ActionList({
     window.addEventListener("pointercancel", onUp);
   }
 
-  // After is-drag-source collapses the origin row, refresh rect cache (else drop line décalé).
   useLayoutEffect(() => {
-    if (dragFrom == null || !listRef.current) return;
-    rectCacheRef.current = rebuildRowRectCache(listRef.current);
-    syncDropPaint(dropEdgeRef.current);
-    if (ghost) {
-      applyDropPaintDom(dropPaintRef.current);
-      placeGhost(ghostPosRef.current.x, ghostPosRef.current.y);
-    }
+    if (dragFrom == null || !ghost) return;
+    placeGhost(ghostPosRef.current.x, ghostPosRef.current.y);
+    paintDropIndicator(dropEdgeRef.current);
   }, [dragFrom, ghost]);
-
-  function appReduceMotion(): boolean {
-    const root = document.querySelector(".caster-root");
-    return root?.getAttribute("data-reduce-motion") === "true";
-  }
-
-  /** FLIP by stable action id (path keys change on reorder). */
-  function captureRowRects(): Map<string, DOMRect> {
-    const map = new Map<string, DOMRect>();
-    const list = listRef.current;
-    if (!list) return map;
-    for (const el of list.querySelectorAll<HTMLElement>(
-      ".action-list-item[data-action-id]",
-    )) {
-      const id = el.getAttribute("data-action-id");
-      if (id) map.set(id, el.getBoundingClientRect());
-    }
-    return map;
-  }
-
-  useLayoutEffect(() => {
-    const before = pendingFlipRef.current;
-    if (!before || appReduceMotion()) {
-      pendingFlipRef.current = null;
-      return;
-    }
-    pendingFlipRef.current = null;
-    const list = listRef.current;
-    if (!list) return;
-    for (const el of list.querySelectorAll<HTMLElement>(
-      ".action-list-item[data-action-id]",
-    )) {
-      const id = el.getAttribute("data-action-id");
-      if (!id) continue;
-      const prev = before.get(id);
-      if (!prev) continue;
-      const next = el.getBoundingClientRect();
-      const dy = prev.top - next.top;
-      if (Math.abs(dy) < 0.5) continue;
-      el.animate(
-        [
-          { transform: `translateY(${dy}px)` },
-          { transform: "translateY(0)" },
-        ],
-        {
-          duration: FLIP_MS,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        },
-      );
-    }
-  }, [actions]);
 
   function onHandlePointerDown(flatIndex: number, e: ReactPointerEvent) {
     if (locked || e.button !== 0) return;
@@ -2121,21 +1940,17 @@ export function ActionList({
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
         session.active = true;
         suppressClickRef.current = true;
+        const row = rowsRef.current[session.from];
         setDragFrom(session.from);
+        setDragFromId(row?.action.id ?? null);
         document.body.classList.add("action-list-is-dragging");
-        if (listRef.current) {
-          rectCacheRef.current = rebuildRowRectCache(listRef.current);
-        }
         const rowEl = listRef.current?.querySelector(
           `.action-list-item[data-list-index="${session.from}"]`,
         ) as HTMLElement | null;
-        const row = rowsRef.current[session.from];
         if (rowEl && row) {
           const siblings = siblingList(actions, row.path);
           const siblingIdx = row.path[row.path.length - 1]!;
           const cols = actionColumnSummaries(row.action, t);
-          // Ancrage au centre du fantôme pour qu’il ne s’aligne pas sur les
-          // colonnes de la ligne (sinon le texte à droite paraît « collé »).
           const ghostOffsetX = 72;
           const ghostOffsetY = 16;
           ghostPosRef.current = {
@@ -2159,30 +1974,18 @@ export function ActionList({
         ev.preventDefault();
         placeGhost(ev.clientX, ev.clientY);
       }
-      if (autoScrollNearEdges(listRef.current, ev.clientY) && listRef.current) {
-        rectCacheRef.current = rebuildRowRectCache(listRef.current);
+      if (listRef.current) {
+        autoScrollNearEdges(listRef.current, ev.clientY);
       }
-      const hit = hitTestListDrop(
+      const hit = resolveDropHit(
         ev.clientX,
         ev.clientY,
         session.from,
         rowsRef.current,
         dropEdgeRef.current,
         listRef.current,
-        rectCacheRef.current,
       );
-      const prev = dropEdgeRef.current;
-      const same =
-        (prev == null && hit == null) ||
-        (prev != null &&
-          hit != null &&
-          prev.index === hit.index &&
-          prev.edge === hit.edge &&
-          prev.intoBranch === hit.intoBranch);
-      dropEdgeRef.current = hit;
-      if (!same) syncBranchSlotDropDom(hit);
-      // Remeasure when slot or scroll changed under a sticky edge.
-      syncDropPaint(hit);
+      commitDropEdge(hit);
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -2198,14 +2001,13 @@ export function ActionList({
       const from = session.from;
       const currentRows = rowsRef.current;
       const hit = wasActive
-        ? hitTestListDrop(
+        ? resolveDropHit(
             ev.clientX,
             ev.clientY,
             from,
             currentRows,
             dropEdgeRef.current,
             listRef.current,
-            rectCacheRef.current,
           )
         : null;
 
@@ -2222,11 +2024,7 @@ export function ActionList({
       setCollapsedControls((prev) =>
         remapCollapsedAfterReorder(prev, paths.fromPath, paths.toPath),
       );
-      // Restore normal row heights before FLIP capture (source was collapsed).
-      flushSync(() => {
-        clearDrag();
-      });
-      if (!appReduceMotion()) pendingFlipRef.current = captureRowRects();
+      clearDrag();
       onReorderRef.current(paths.fromPath, paths.toPath);
     };
 
@@ -2494,7 +2292,9 @@ export function ActionList({
                   row.action.breakpoint ? "has-breakpoint" : "",
                   pulsePathKey === rowKey ? "caster-motion-pulse-once" : "",
                   rowErrors.length > 0 ? "has-error" : "",
-                  dragFrom === flatIndex ? "is-drag-source" : "",
+                  dragFromId != null && dragFromId === row.action.id
+                    ? "is-drag-source"
+                    : "",
                   inDragPath ? "is-drag-gesture" : "",
                 ]
                   .filter(Boolean)
@@ -2698,7 +2498,7 @@ export function ActionList({
                     </button>
                   </div>
                 </div>
-                {dragFrom === flatIndex ? (
+                {dragFromId != null && dragFromId === row.action.id ? (
                   <div className="action-list-drag-origin" aria-hidden>
                     {t("macros.menu.list.dragOriginHint")}
                   </div>
