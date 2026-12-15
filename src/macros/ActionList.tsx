@@ -80,6 +80,8 @@ import {
   parsePathKey,
   remapCollapsedAfterReorder,
 } from "./collapseRemap";
+import { ActionProps } from "./ActionProps";
+import { ControlFlowAdvancedProps } from "./ControlFlowAdvancedProps";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import {
   getActionListScroller,
@@ -637,14 +639,23 @@ export function ActionList({
   }, [actions, rows, filterQuery, t]);
   const locked = disabled || readOnly;
   const reducedMotion = usePrefersReducedMotion();
-  /** Mounted advanced panel (may be closing for exit animation). */
+  /** Mounted detail card (may be closing for exit animation). */
   const [disclosureKey, setDisclosureKey] = useState<string | null>(null);
   const [disclosureOpen, setDisclosureOpen] = useState(false);
+  const [detailCardPos, setDetailCardPos] = useState<{
+    left: number;
+    width: number;
+    maxHeight: number;
+    placeAbove: boolean;
+    anchorTop: number;
+    anchorBottom: number;
+  } | null>(null);
   const disclosureCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const disclosureSnapshotRef = useRef<MacroAction | null>(null);
   const disclosurePathRef = useRef<ActionPath | null>(null);
+  const detailCardRef = useRef<HTMLDivElement | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   /** Prefer id over flatIndex so the origin placeholder stays on the right row. */
   const [dragFromId, setDragFromId] = useState<string | null>(null);
@@ -846,7 +857,7 @@ export function ActionList({
     };
   }, []);
 
-  // Mount closed, then open on next paint so CSS max-height/opacity can animate.
+  // Mount closed, then open on next paint so opacity/transform can animate.
   useLayoutEffect(() => {
     if (!disclosureKey || disclosureOpen || reducedMotion) {
       if (disclosureKey && reducedMotion && !disclosureOpen) {
@@ -858,20 +869,84 @@ export function ActionList({
     return () => window.cancelAnimationFrame(id);
   }, [disclosureKey, disclosureOpen, reducedMotion]);
 
+  const updateDetailCardPosition = () => {
+    if (!disclosureKey) {
+      setDetailCardPos(null);
+      return;
+    }
+    const detail = listRef.current?.querySelector(
+      `.action-list-item[data-list-path="${CSS.escape(disclosureKey)}"] .act-col--detail`,
+    );
+    if (!(detail instanceof HTMLElement)) {
+      setDetailCardPos(null);
+      return;
+    }
+    const r = detail.getBoundingClientRect();
+    const gap = 6;
+    const width = Math.round(
+      Math.min(360, Math.max(280, Math.max(r.width, 280))),
+    );
+    const spaceBelow = window.innerHeight - r.bottom - 8;
+    const spaceAbove = r.top - 8;
+    const placeAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
+    const maxHeight = Math.round(
+      Math.max(120, Math.min(420, placeAbove ? spaceAbove - gap : spaceBelow - gap)),
+    );
+    let left = Math.round(r.left);
+    if (left + width > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - width - 8);
+    }
+    if (left < 8) left = 8;
+    setDetailCardPos({
+      left,
+      width,
+      maxHeight,
+      placeAbove,
+      anchorTop: Math.round(r.top),
+      anchorBottom: Math.round(r.bottom),
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!disclosureKey) {
+      setDetailCardPos(null);
+      return;
+    }
+    updateDetailCardPosition();
+  }, [disclosureKey, disclosureOpen, actions, rows]);
+
+  useEffect(() => {
+    if (!disclosureKey) return;
+    const onReposition = () => updateDetailCardPosition();
+    window.addEventListener("resize", onReposition);
+    const scroller = getActionListScroller(listRef.current);
+    scroller?.addEventListener("scroll", onReposition, { passive: true });
+    return () => {
+      window.removeEventListener("resize", onReposition);
+      scroller?.removeEventListener("scroll", onReposition);
+    };
+  }, [disclosureKey]);
+
   useEffect(() => {
     if (!disclosureKey || !disclosureOpen) return;
-    const id = window.setTimeout(() => {
-      const panel = listRef.current?.querySelector(
-        `.action-list-inline-props[data-props-path="${CSS.escape(disclosureKey)}"]`,
-      );
-      if (!(panel instanceof HTMLElement)) return;
-      panel.scrollIntoView({
-        block: "nearest",
-        behavior: reducedMotion ? "auto" : "smooth",
-      });
-    }, reducedMotion ? 0 : 40);
-    return () => window.clearTimeout(id);
-  }, [disclosureKey, disclosureOpen, reducedMotion]);
+    function onPointerDown(e: MouseEvent) {
+      const t = e.target as HTMLElement | null;
+      if (!t) return;
+      if (t.closest(".action-list-detail-card")) return;
+      if (t.closest(".caster-context-menu")) return;
+      if (
+        disclosureKey &&
+        t.closest(
+          `.action-list-item[data-list-path="${CSS.escape(disclosureKey)}"] .act-col--detail`,
+        )
+      ) {
+        return;
+      }
+      commitDisclosure();
+    }
+    document.addEventListener("mousedown", onPointerDown, true);
+    return () => document.removeEventListener("mousedown", onPointerDown, true);
+  }, [disclosureKey, disclosureOpen]);
 
   function closeDisclosure() {
     if (!disclosureKey) return;
@@ -882,12 +957,14 @@ export function ActionList({
     setDisclosureOpen(false);
     if (reducedMotion) {
       setDisclosureKey(null);
+      setDetailCardPos(null);
       return;
     }
     disclosureCloseTimer.current = setTimeout(() => {
       setDisclosureKey(null);
+      setDetailCardPos(null);
       disclosureCloseTimer.current = null;
-    }, 230);
+    }, 160);
   }
 
   function commitDisclosure() {
@@ -979,12 +1056,8 @@ export function ActionList({
     multiAnchorRef.current = key;
     setMultiKeys(new Set([key]));
     onSelect(path);
-    const action = getAtPath(actions, path);
-    if (action && actionHasDisclosure(action.type)) {
-      forceOpenDisclosure(key, path);
-    } else {
-      disclosureSnapshotRef.current = null;
-      disclosurePathRef.current = null;
+    // Disclosure opens only via Détail click — close if selecting another row.
+    if (disclosureKey && disclosureKey !== key) {
       closeDisclosure();
     }
   };
@@ -1636,6 +1709,11 @@ export function ActionList({
   useEffect(() => {
     if (locked || multiKeys.size < 1) return;
     function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && disclosureKey) {
+        e.preventDefault();
+        cancelDisclosure();
+        return;
+      }
       if (isEditableTarget(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
       const primary =
@@ -1643,12 +1721,6 @@ export function ActionList({
         rows.find((r) => multiKeys.has(pathKey(r.path)))?.path ??
         null;
       if (!primary) return;
-
-      if (e.key === "Escape" && disclosureKey) {
-        e.preventDefault();
-        cancelDisclosure();
-        return;
-      }
 
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -2098,6 +2170,66 @@ export function ActionList({
             document.body,
           )
         : null}
+      {(() => {
+        if (!disclosureKey || !onChangeAction || !detailCardPos) return null;
+        const path = parsePathKey(disclosureKey);
+        if (!path) return null;
+        const action = getAtPath(actions, path);
+        if (!action) return null;
+        const portalParent =
+          listRef.current?.closest(".caster-root") ?? document.body;
+        const gap = 6;
+        return createPortal(
+          <div
+            ref={detailCardRef}
+            className={[
+              "action-list-detail-card",
+              disclosureOpen ? "is-open" : "is-closing",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            data-props-path={disclosureKey}
+            data-place={detailCardPos.placeAbove ? "above" : "below"}
+            role="dialog"
+            aria-label={t("macros.menu.list.headDetail")}
+            style={{
+              position: "fixed",
+              left: detailCardPos.left,
+              width: detailCardPos.width,
+              maxHeight: detailCardPos.maxHeight,
+              zIndex: 12100,
+              ...(detailCardPos.placeAbove
+                ? {
+                    top: "auto",
+                    bottom:
+                      window.innerHeight - detailCardPos.anchorTop + gap,
+                  }
+                : { top: detailCardPos.anchorBottom + gap, bottom: "auto" }),
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="action-list-detail-card-body">
+              {action.type === "control.while" ? (
+                <ControlFlowAdvancedProps
+                  action={action}
+                  disabled={locked || readOnly}
+                  onChange={(next) => onChangeAction(path, next)}
+                />
+              ) : (
+                <ActionProps
+                  action={action}
+                  disabled={locked || readOnly}
+                  onChange={(next) => onChangeAction(path, next)}
+                  onCommit={commitDisclosure}
+                  onCancel={cancelDisclosure}
+                />
+              )}
+            </div>
+          </div>,
+          portalParent,
+        );
+      })()}
       <ul
         ref={listRef}
         role="grid"
@@ -2266,6 +2398,9 @@ export function ActionList({
             row.action.type === "delay" ? "" : detailText;
           const rowIssues = issuesByPath.get(rowKey) ?? issuesForPath(issues, rowKey);
           const rowErrors = rowIssues.filter((i) => i.severity === "error");
+          const canDisclose = actionHasDisclosure(row.action.type);
+          const propsMounted = disclosureKey === rowKey;
+          const propsExpanded = propsMounted && disclosureOpen;
 
           return (
               <li
@@ -2288,6 +2423,7 @@ export function ActionList({
                   row.branchLabel === "else" ? "branch-else" : "",
                   isControlFlow ? "action-list-control-row" : "",
                   controlCollapsed ? "is-collapsed" : "",
+                  propsMounted ? "is-props-open" : "",
                   !actionIsEnabled(row.action) ? "is-step-disabled" : "",
                   row.action.breakpoint ? "has-breakpoint" : "",
                   pulsePathKey === rowKey ? "caster-motion-pulse-once" : "",
@@ -2340,7 +2476,9 @@ export function ActionList({
                 }
                 {...(isControlFlow
                   ? { "aria-expanded": !controlCollapsed }
-                  : {})}
+                  : canDisclose
+                    ? { "aria-expanded": propsExpanded }
+                    : {})}
               >
                 <span
                   className={[
@@ -2393,7 +2531,33 @@ export function ActionList({
                       />
                     ) : null}
                   </span>
-                  <div className="act-col act-col--detail">
+                  <div
+                    className={[
+                      "act-col",
+                      "act-col--detail",
+                      canDisclose && !readOnly && !locked
+                        ? "act-col--detail-editable"
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (suppressClickRef.current || marqueeGuardRef.current) {
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      selectRow(row.path, e);
+                      if (locked || readOnly || !onChangeAction) return;
+                      if (!canDisclose) return;
+                      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                      if (disclosureKey === rowKey) {
+                        closeDisclosure();
+                      } else {
+                        forceOpenDisclosure(rowKey, row.path);
+                      }
+                    }}
+                  >
                     {detailReadonly ? (
                       <span
                         className="act-params-summary"
