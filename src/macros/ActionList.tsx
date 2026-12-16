@@ -20,6 +20,7 @@ import {
   ClipboardPaste,
   Clock,
   Copy,
+  Crosshair,
   Folder,
   GitBranch,
   Globe,
@@ -27,6 +28,7 @@ import {
   Image,
   Keyboard,
   LayoutTemplate,
+  Target,
   ListPlus,
   MessageSquare,
   MoreHorizontal,
@@ -49,6 +51,7 @@ import {
   Variable,
   Workflow,
   X,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { confirmAction } from "../ui";
@@ -65,8 +68,12 @@ import {
 import { useT, type TFunction } from "../i18n";
 import { buildActionAddMenu } from "./actionFactory";
 import {
+  EMPTY_CLICKER_TEMPLATE_IDS,
+  EMPTY_MACRO_TEMPLATE_IDS,
   MACRO_TEMPLATE_IDS,
+  templateHintKey,
   templateLabelKey,
+  type MacroTemplateId,
 } from "./macroTemplates";
 import {
   flattenTree,
@@ -3041,73 +3048,138 @@ export function ActionList({
         })}
         {rows.length === 0 ? (
           <li className="action-list-empty">
-            <div className="caster-empty-state caster-motion-empty action-list-empty-state">
-              <strong>{t("macros.empty.noStepsTitle")}</strong>
-              <p>{t("macros.empty.noStepsLead")}</p>
+            <div className="caster-motion-empty action-list-empty-state">
               {!readOnly ? (
-                <div className="action-list-empty-actions">
-                  {addMenuItems ? (
-                    <ActionPickerMenu
-                      label={t("macros.empty.noStepsCta")}
-                      disabled={locked}
-                      items={addMenuItems}
-                      triggerClassName="caster-btn caster-btn-primary"
-                      triggerContent={
-                        <>
-                          <Plus size={14} aria-hidden />
-                          {t("macros.empty.noStepsCta")}
-                        </>
-                      }
-                    />
-                  ) : onEmptyAdd ? (
-                    <button
-                      type="button"
-                      className="caster-btn caster-btn-primary"
-                      disabled={locked}
-                      onClick={onEmptyAdd}
-                    >
-                      <Plus size={14} aria-hidden />
-                      {t("macros.empty.noStepsCta")}
-                    </button>
-                  ) : null}
-                  {onStartRecord ? (
-                    <button
-                      type="button"
-                      className="caster-btn caster-btn-ghost"
-                      disabled={locked}
-                      onClick={onStartRecord}
-                    >
-                      <CircleDot size={14} aria-hidden />
-                      {t("macros.menu.empty.record")}
-                    </button>
-                  ) : null}
-                  {onApplyPreset ? (
-                    <button
-                      type="button"
-                      className="caster-btn caster-btn-ghost"
-                      disabled={locked}
-                      onClick={() => onApplyPreset("click-delay")}
-                    >
-                      <LayoutTemplate size={14} aria-hidden />
-                      {t("macros.menu.empty.presetClickDelay")}
-                    </button>
-                  ) : null}
+                <div className="action-list-empty-panel">
                   {onApplyTemplate ? (
-                    <div className="action-list-empty-templates">
-                      {MACRO_TEMPLATE_IDS.map((tid) => (
-                        <button
-                          key={tid}
-                          type="button"
-                          className="caster-btn caster-btn-ghost"
-                          disabled={locked}
-                          onClick={() => onApplyTemplate(tid)}
-                        >
-                          <LayoutTemplate size={14} aria-hidden />
-                          {t(templateLabelKey(tid))}
-                        </button>
-                      ))}
+                    <div className="action-list-empty-cols">
+                      <div className="action-list-empty-section">
+                        <p className="action-list-empty-section-label">
+                          {t("macros.empty.clickerCol")}
+                        </p>
+                        <div className="action-list-empty-col-list">
+                          {EMPTY_CLICKER_TEMPLATE_IDS.map((tid) => {
+                            const Icon =
+                              tid === "autoclicker"
+                                ? Zap
+                                : tid === "point-sequence"
+                                  ? Crosshair
+                                  : tid === "fixed-click"
+                                    ? Target
+                                    : tid === "circle-click"
+                                      ? CircleDot
+                                      : Repeat;
+                            return (
+                              <button
+                                key={tid}
+                                type="button"
+                                className="caster-menu-item caster-menu-item--rich action-list-empty-card"
+                                disabled={locked}
+                                onClick={() => onApplyTemplate(tid)}
+                              >
+                                <span
+                                  className="caster-menu-item-icon"
+                                  aria-hidden
+                                >
+                                  <Icon size={14} />
+                                </span>
+                                <span className="caster-menu-item-text">
+                                  <span className="caster-menu-item-label">
+                                    {t(templateLabelKey(tid))}
+                                  </span>
+                                  <span className="caster-menu-item-desc">
+                                    {t(templateHintKey(tid))}
+                                  </span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="action-list-empty-section">
+                        <p className="action-list-empty-section-label">
+                          {t("macros.empty.macroCol")}
+                        </p>
+                        <div className="action-list-empty-col-list">
+                          {EMPTY_MACRO_TEMPLATE_IDS.map(
+                            (tid: MacroTemplateId) => {
+                              const Icon =
+                                tid === "paste-clipboard"
+                                  ? ClipboardPaste
+                                  : tid === "key-repeat"
+                                    ? Keyboard
+                                    : tid === "autofill"
+                                      ? Type
+                                      : tid === "window-focus"
+                                        ? AppWindow
+                                        : GitBranch;
+                              return (
+                                <button
+                                  key={tid}
+                                  type="button"
+                                  className="caster-menu-item caster-menu-item--rich action-list-empty-card"
+                                  disabled={locked}
+                                  onClick={() => onApplyTemplate(tid)}
+                                >
+                                  <span
+                                    className="caster-menu-item-icon"
+                                    aria-hidden
+                                  >
+                                    <Icon size={14} />
+                                  </span>
+                                  <span className="caster-menu-item-text">
+                                    <span className="caster-menu-item-label">
+                                      {t(templateLabelKey(tid))}
+                                    </span>
+                                    <span className="caster-menu-item-desc">
+                                      {t(templateHintKey(tid))}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            },
+                          )}
+                        </div>
+                      </div>
                     </div>
                   ) : null}
+                  <div className="action-list-empty-footer">
+                    {addMenuItems ? (
+                      <ActionPickerMenu
+                        label={t("macros.empty.noStepsCta")}
+                        disabled={locked}
+                        items={addMenuItems}
+                        triggerClassName="caster-btn caster-btn-primary"
+                        triggerContent={
+                          <>
+                            <Plus size={14} aria-hidden />
+                            {t("macros.empty.noStepsCta")}
+                          </>
+                        }
+                      />
+                    ) : onEmptyAdd ? (
+                      <button
+                        type="button"
+                        className="caster-btn caster-btn-primary"
+                        disabled={locked}
+                        onClick={onEmptyAdd}
+                      >
+                        <Plus size={14} aria-hidden />
+                        {t("macros.empty.noStepsCta")}
+                      </button>
+                    ) : null}
+                    {onStartRecord ? (
+                      <button
+                        type="button"
+                        className="caster-btn caster-btn-ghost"
+                        disabled={locked}
+                        onClick={onStartRecord}
+                      >
+                        <CircleDot size={14} aria-hidden />
+                        {t("macros.menu.empty.record")}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>

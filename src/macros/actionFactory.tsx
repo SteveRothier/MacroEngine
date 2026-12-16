@@ -16,6 +16,12 @@ import {
 import type { TFunction } from "../i18n";
 import type { ActionPickerEntry } from "../ui/shell/ActionPickerMenu";
 import { newActionId, type MacroAction } from "./types";
+import {
+  createClickLoopAction,
+  createClickPixelGateAction,
+  createClickPointAction,
+  createClickZoneAction,
+} from "./clickLoop";
 
 export function makeAction(
   kind: MacroAction["type"],
@@ -311,6 +317,33 @@ export function makeAction(
       return { id, type: "macro.run", macroId: "" };
     case "clicker.start":
       return { id, type: "clicker.start", presetId: "" };
+    case "click.loop": {
+      const loop = createClickLoopAction();
+      return { ...loop, id };
+    }
+    case "click.point": {
+      const p = createClickPointAction();
+      return { ...p, id };
+    }
+    case "click.zone": {
+      const z = createClickZoneAction({
+        type: "custom",
+        id: `z${Math.random().toString(36).slice(2, 7)}`,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        action: "stop",
+        kind: "safety",
+        color: "#c45c4a",
+        clickMode: "random",
+      });
+      return { ...z, id };
+    }
+    case "click.pixelGate": {
+      const g = createClickPixelGateAction();
+      return { ...g, id };
+    }
     case "process.run":
       return { id, type: "process.run", command: "cmd", args: ["/C", "echo", "hi"] };
     case "function.call":

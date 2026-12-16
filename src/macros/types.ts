@@ -339,6 +339,10 @@ export type MacroAction = WithMeta<
       destVar?: string;
     }
   | { id: string; type: "clicker.start"; presetId: string }
+  | import("./clickLoop").ClickLoopAction
+  | import("./clickLoop").ClickPointAction
+  | import("./clickLoop").ClickZoneAction
+  | import("./clickLoop").ClickPixelGateAction
   | { id: string; type: "key.tap"; key: string; mods?: KeyMods }
   | { id: string; type: "key.down"; key: string; mods?: KeyMods }
   | { id: string; type: "key.up"; key: string; mods?: KeyMods }
@@ -592,6 +596,9 @@ function controlBranchList(
   if (node.type === "meta.group" && branch === 0) {
     return node.actions ?? [];
   }
+  if (node.type === "click.loop" && branch === 0) {
+    return node.actions ?? [];
+  }
   return null;
 }
 
@@ -609,6 +616,9 @@ function withControlBranch(
     return { ...node, body: list };
   }
   if (node.type === "meta.group" && branch === 0) {
+    return { ...node, actions: list };
+  }
+  if (node.type === "click.loop" && branch === 0) {
     return { ...node, actions: list };
   }
   return null;
@@ -632,12 +642,14 @@ function visitControlChildren(
     visitBranch(action.body ?? [], [...path, 0], depth + 1, "body");
   } else if (action.type === "meta.group") {
     visitBranch(action.actions ?? [], [...path, 0], depth + 1, "body");
+  } else if (action.type === "click.loop") {
+    visitBranch(action.actions ?? [], [...path, 0], depth + 1, "body");
   }
 }
 
 export function emptyMacro(name = "Nouvelle macro"): MacroDocument {
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     name,
     trigger: { type: "manual" },
     repeatCount: 1,
@@ -671,7 +683,7 @@ export function stripScriptRunActions(actions: MacroAction[]): MacroAction[] {
       });
       continue;
     }
-    if (action.type === "meta.group") {
+    if (action.type === "meta.group" || action.type === "click.loop") {
       out.push({
         ...action,
         actions: stripScriptRunActions(action.actions ?? []),
@@ -920,7 +932,7 @@ export function remapActionIds(action: MacroAction): MacroAction {
       body: (action.body ?? []).map(remapActionIds),
     };
   }
-  if (action.type === "meta.group") {
+  if (action.type === "meta.group" || action.type === "click.loop") {
     return {
       ...action,
       id,
@@ -1003,7 +1015,10 @@ export function appendChild(
     };
     return updateAtPath(actions, parentPath, updated);
   }
-  if (parent.type === "meta.group" && branch === "body") {
+  if (
+    (parent.type === "meta.group" || parent.type === "click.loop") &&
+    branch === "body"
+  ) {
     const updated: MacroAction = {
       ...parent,
       actions: [...(parent.actions ?? []), child],

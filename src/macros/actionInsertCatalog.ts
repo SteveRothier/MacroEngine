@@ -96,6 +96,17 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
         ],
       },
       {
+        id: "clickFast",
+        labelKey: "macros.menu.addGroup.clickFast",
+        icon: Zap,
+        items: [
+          { kind: "click.loop", labelKey: "macros.menu.add.clickLoop", icon: Zap },
+          { kind: "click.point", labelKey: "macros.menu.add.clickPoint", icon: CircleDot },
+          { kind: "click.zone", labelKey: "macros.menu.add.clickZone", icon: Maximize2 },
+          { kind: "click.pixelGate", labelKey: "macros.menu.add.clickPixelGate", icon: Eye },
+        ],
+      },
+      {
         id: "keyboard",
         labelKey: "macros.menu.addGroup.keyboard",
         icon: Keyboard,
@@ -222,7 +233,6 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
           { kind: "function.call", labelKey: "macros.action.title.functionCall", icon: Workflow },
           { kind: "event.emit", labelKey: "macros.action.title.eventEmit", icon: Zap },
           { kind: "event.wait", labelKey: "macros.action.title.eventWait", icon: Clock },
-          { kind: "clicker.start", labelKey: "macros.menu.add.clickerStart", icon: Zap },
           { kind: "http.request", labelKey: "macros.menu.add.http", icon: Globe },
           { kind: "json.path", labelKey: "macros.menu.add.jsonPath", icon: Braces },
           { kind: "process.run", labelKey: "macros.menu.add.process", icon: Terminal },

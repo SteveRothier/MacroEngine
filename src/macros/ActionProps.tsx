@@ -26,6 +26,12 @@ import { PointFields } from "./PointFields";
 import { isCatalogAction } from "./actionDisclosure";
 import { CatalogActionProps } from "./CatalogActionProps";
 import {
+  ClickLoopProps,
+  ClickPixelGateProps,
+  ClickPointProps,
+  ClickZoneProps,
+} from "./ClickLoopActionProps";
+import {
   InlineActionForm,
   InlineField,
   InlineZone,
@@ -1332,6 +1338,54 @@ export function ActionProps({
           onChange={(presetId) => onChange({ ...action, presetId })}
         />
       </InlineActionForm>
+    );
+  }
+
+  if (action.type === "click.loop") {
+    return (
+      <ClickLoopProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />
+    );
+  }
+
+  if (action.type === "click.point") {
+    return (
+      <ClickPointProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />
+    );
+  }
+
+  if (action.type === "click.zone") {
+    return (
+      <ClickZoneProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />
+    );
+  }
+
+  if (action.type === "click.pixelGate") {
+    return (
+      <ClickPixelGateProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />
     );
   }
 

@@ -129,7 +129,6 @@ export function libraryEmptyForBrowse({
   onClearSearch,
   onClearKind,
   onCreateMacro,
-  onCreateClicker,
   onImport,
 }: {
   t: Translate;
@@ -139,7 +138,6 @@ export function libraryEmptyForBrowse({
   onClearSearch: () => void;
   onClearKind: () => void;
   onCreateMacro?: () => void;
-  onCreateClicker?: () => void;
   onImport?: () => void;
 }): ReactNode {
   if (query.trim()) {
@@ -160,12 +158,7 @@ export function libraryEmptyForBrowse({
           title: t("automations.empty.noKindMacroTitle"),
           lead: t("automations.empty.noKindMacroLead"),
         }
-      : kindFilter === "clicker"
-        ? {
-            title: t("automations.empty.noKindClickerTitle"),
-            lead: t("automations.empty.noKindClickerLead"),
-          }
-        : null;
+      : null;
   if (kindCopy) {
     return (
       <LibraryEmpty
@@ -187,13 +180,6 @@ export function libraryEmptyForBrowse({
         tone: "primary",
       });
     }
-    if (onCreateClicker) {
-      actions.push({
-        label: t("automations.empty.newClicker"),
-        onClick: onCreateClicker,
-        tone: "primary",
-      });
-    }
     if (onImport) {
       actions.push({
         label: t("automations.empty.importFile"),
@@ -206,7 +192,6 @@ export function libraryEmptyForBrowse({
         lead={[
           t("automations.empty.noAutomationsLead"),
           t("automations.guide.macro"),
-          t("automations.guide.clicker"),
         ].join(" ")}
         actions={actions}
       />

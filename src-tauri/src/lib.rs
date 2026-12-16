@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use caster_engine::{
     assert_not_locked, convert_library_item, create_library_folder, create_macro, delete_library_folder, delete_macro,
     delete_preset, duplicate_macro, duplicate_preset, enrich_macro_summaries,
+    migrate_clickers_to_macros, MigrateClickersReport,
     export_macro_to_path, export_preset_to_path, get_library_index,
     import_macro_from_path, import_preset_from_path, list_library_items,
     list_library_items_from_index, list_macro_summaries, list_macros, list_preset_summaries,
@@ -659,6 +660,13 @@ fn convert_library_item_cmd(
         _ => ConvertMode::Wrap,
     };
     convert_library_item(&dir.0, from, &id, to, mode).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn migrate_clickers_to_macros_cmd(
+    dir: State<'_, SettingsDir>,
+) -> Result<MigrateClickersReport, String> {
+    migrate_clickers_to_macros(&dir.0).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -3387,6 +3395,7 @@ pub fn run() {
             set_library_folder_parent_cmd,
             move_library_item_cmd,
             convert_library_item_cmd,
+            migrate_clickers_to_macros_cmd,
             set_library_item_locked_cmd,
             set_library_item_enabled_cmd,
             set_library_item_icon_cmd,

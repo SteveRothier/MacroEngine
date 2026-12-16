@@ -5961,11 +5961,109 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   align-self: flex-start;
 }
 
-.action-list-empty-actions {
+.action-list-empty-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-md, 5px);
+  background: var(--caster-bg-elevated, #262626);
+  overflow: hidden;
+}
+
+.action-list-empty-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  width: 100%;
+}
+
+.action-list-empty-footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-top: 4px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--caster-border-subtle);
+  background: color-mix(in srgb, var(--caster-bg-base, #1a1a1a) 55%, transparent);
+}
+
+.action-list-empty-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  min-width: 0;
+  padding: 10px 8px 8px;
+}
+
+.action-list-empty-section + .action-list-empty-section {
+  border-left: 1px solid var(--caster-border-subtle);
+}
+
+.action-list-empty-section-label {
+  margin: 0 8px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--caster-text-muted);
+}
+
+.action-list-empty-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.caster-root button.action-list-empty-card.caster-menu-item {
+  width: 100%;
+  min-height: 40px;
+  height: auto;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--caster-radius-sm, 4px);
+  background: transparent;
+  box-shadow: none;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.caster-root button.action-list-empty-card.caster-menu-item:hover:not(:disabled),
+.caster-root button.action-list-empty-card.caster-menu-item:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--caster-accent) 10%, transparent);
+  outline: none;
+}
+
+.caster-root button.action-list-empty-card.caster-menu-item:hover:not(:disabled) .caster-menu-item-icon,
+.caster-root button.action-list-empty-card.caster-menu-item:focus-visible:not(:disabled) .caster-menu-item-icon {
+  color: var(--caster-accent);
+}
+
+.caster-root button.action-list-empty-card.caster-menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.caster-root button.action-list-empty-card .caster-menu-item-label {
+  font-weight: 500;
+  white-space: normal;
+}
+
+.caster-root button.action-list-empty-card .caster-menu-item-desc {
+  white-space: normal;
+}
+
+@media (max-width: 560px) {
+  .action-list-empty-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .action-list-empty-section + .action-list-empty-section {
+    border-left: none;
+    border-top: 1px solid var(--caster-border-subtle);
+  }
 }
 
 .action-list-branch-header {
@@ -6346,22 +6444,42 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   line-height: 1.4;
 }
 
+.caster-root .action-list-shell > .action-list {
+  flex: 1 1 auto;
+  min-height: 100%;
+}
+
 .caster-root .action-list-empty {
   list-style: none;
-  padding: var(--caster-space-6) var(--caster-space-4);
+  flex: 1 1 auto;
   display: flex;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: var(--caster-space-5, 20px) var(--caster-space-4, 16px);
+  box-sizing: border-box;
 }
 
 .caster-root .action-list-empty .action-list-empty-state {
-  align-items: center;
-  text-align: center;
-  max-width: 280px;
-  padding: var(--caster-space-4) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  color: var(--caster-text-muted);
 }
 
-.caster-root .action-list-empty .action-list-empty-state p {
-  margin: 0;
+.caster-root .action-list-empty .action-list-empty-panel {
+  flex: 0 0 auto;
+  width: min(640px, 100%);
+  max-width: 640px;
+  /* Centre le panneau seul dans l’espace restant du tableur */
+  margin: auto;
 }
 
 .caster-root .action-list li.action-list-add-row {
@@ -15038,12 +15156,6 @@ body,
   color: var(--caster-text-muted);
 }
 
-.caster-root .action-list-empty-templates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-width: 420px;
-}
 
 .caster-root .action-props-path-row {
   display: flex;

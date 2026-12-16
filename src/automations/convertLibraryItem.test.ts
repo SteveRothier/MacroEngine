@@ -14,8 +14,9 @@ const t = ((key: string, params?: Record<string, string | number>) => {
 }) as TFunction;
 
 describe("commonConvertTargets", () => {
-  it("intersects targets across kinds", () => {
-    // macro→clicker and clicker→macro have no shared target
+  it("returns empty after clicker→macro fusion", () => {
+    expect(convertTargetsFor("macro")).toEqual([]);
+    expect(convertTargetsFor("clicker")).toEqual([]);
     expect(
       commonConvertTargets([
         { kind: "macro" },
@@ -24,16 +25,7 @@ describe("commonConvertTargets", () => {
     ).toEqual([]);
     expect(
       commonConvertTargets([{ kind: "macro" }, { kind: "macro" }]),
-    ).toEqual(["clicker"]);
-  });
-
-  it("ignores locked rows", () => {
-    expect(
-      commonConvertTargets([
-        { kind: "clicker", locked: true },
-        { kind: "macro" },
-      ]),
-    ).toEqual(convertTargetsFor("macro"));
+    ).toEqual([]);
   });
 
   it("returns empty when no unlocked rows", () => {

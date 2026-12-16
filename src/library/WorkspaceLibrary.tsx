@@ -189,12 +189,6 @@ function buildFolderMenuItems(
       icon: <Link2 size={14} aria-hidden />,
       onSelect: () => void actions.createItem("macro", folder.id),
     },
-    {
-      id: "new-clicker-in",
-      label: t("automations.create.clicker"),
-      icon: <MousePointer2 size={14} aria-hidden />,
-      onSelect: () => void actions.createItem("clicker", folder.id),
-    },
     { id: "sep-f", label: "", separator: true },
     {
       id: "delete-folder",
@@ -979,35 +973,25 @@ export function WorkspaceLibrary({
         startCreateItem("macro", focusedFolder?.id ?? null),
     },
     {
-      id: "clicker",
-      label: t("automations.create.clicker"),
-      icon: <MousePointer2 size={14} aria-hidden />,
-      onSelect: () =>
-        startCreateItem("clicker", focusedFolder?.id ?? null),
-    },
-    {
       id: "from-template",
       label: t("macros.menu.empty.fromTemplate"),
       icon: <LayoutTemplate size={14} aria-hidden />,
-      submenu: MACRO_TEMPLATE_IDS.map((tid) => ({
-        id: `tpl-${tid}`,
-        label: t(templateLabelKey(tid)),
-        icon: <LayoutTemplate size={14} aria-hidden />,
-        onSelect: () =>
-          void createMacroFromTemplate(tid, focusedFolder?.id ?? null),
-      })),
-    },
-    {
-      id: "from-clicker-template",
-      label: t("automations.create.fromClickerTemplate"),
-      icon: <MousePointer2 size={14} aria-hidden />,
-      submenu: CLICKER_TEMPLATE_IDS.map((tid) => ({
-        id: `ctpl-${tid}`,
-        label: clickerTemplateLabel(t, tid),
-        icon: <MousePointer2 size={14} aria-hidden />,
-        onSelect: () =>
-          void createClickerFromTemplate(tid, focusedFolder?.id ?? null),
-      })),
+      submenu: [
+        ...MACRO_TEMPLATE_IDS.map((tid) => ({
+          id: `tpl-${tid}`,
+          label: t(templateLabelKey(tid)),
+          icon: <LayoutTemplate size={14} aria-hidden />,
+          onSelect: () =>
+            void createMacroFromTemplate(tid, focusedFolder?.id ?? null),
+        })),
+        ...CLICKER_TEMPLATE_IDS.map((tid) => ({
+          id: `ctpl-${tid}`,
+          label: clickerTemplateLabel(t, tid),
+          icon: <MousePointer2 size={14} aria-hidden />,
+          onSelect: () =>
+            void createClickerFromTemplate(tid, focusedFolder?.id ?? null),
+        })),
+      ],
     },
     { id: "sep-pack", label: "", separator: true },
     {
@@ -1033,12 +1017,6 @@ export function WorkspaceLibrary({
           label: t("automations.filter.kindMacro"),
           icon: <Link2 size={14} aria-hidden />,
           onSelect: () => selectKind("macro"),
-        },
-        {
-          id: "show-clicker",
-          label: t("automations.filter.kindClicker"),
-          icon: <MousePointer2 size={14} aria-hidden />,
-          onSelect: () => selectKind("clicker"),
         },
         {
           id: "show-favorites",
@@ -1312,7 +1290,6 @@ export function WorkspaceLibrary({
       onClearSearch: () => setQuery(""),
       onClearKind: () => selectKind("all"),
       onCreateMacro: () => startCreateItem("macro", null),
-      onCreateClicker: () => startCreateItem("clicker", null),
       onImport: () => void importLibraryFile(),
     });
 

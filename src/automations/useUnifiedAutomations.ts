@@ -159,52 +159,6 @@ function macroTriggerLabel(m: MacroSummary, t: TFunction): string {
   return key;
 }
 
-function clickerPresetTriggerLabel(
-  c: ClickerSummary | undefined,
-  hotkeys: HotkeyBindings | null,
-  t: TFunction,
-): string {
-  if (c) {
-    const kind = c.triggerType ?? (c.triggerKey ? "hotkey" : "manual");
-    if (kind === "schedule") {
-      return t("automations.trigger.schedule", {
-        hh: pad2(c.scheduleHour ?? 0),
-        mm: pad2(c.scheduleMinute ?? 0),
-      });
-    }
-    if (kind === "foreground_process") {
-      return t("automations.trigger.foreground", {
-        exe: (c.foregroundExe ?? "").trim() || "…",
-      });
-    }
-    if (kind === "window_title") {
-      return t("automations.trigger.windowTitle", {
-        title: (c.windowTitle ?? "").trim() || "…",
-      });
-    }
-    if (kind === "file_watch") return t("automations.trigger.fileWatch");
-    if (kind === "clipboard") return t("automations.trigger.clipboard");
-    if (kind === "idle") return t("automations.trigger.idle");
-    if (kind === "pixel") return t("automations.trigger.pixel");
-    const key = c.triggerKey?.trim();
-    if (key && key !== "0") {
-      const n = Number(key);
-      if (!Number.isNaN(n) && n > 0) {
-        return formatKeyChord(vkLabel(n), c.triggerMods ?? undefined);
-      }
-      return key;
-    }
-    if (kind === "manual") return t("automations.trigger.manual");
-  }
-  if (!hotkeys) return "F6";
-  const parts: string[] = [];
-  if (hotkeys.actionCtrl) parts.push("Ctrl");
-  if (hotkeys.actionAlt) parts.push("Alt");
-  if (hotkeys.actionShift) parts.push("Shift");
-  parts.push(vkLabel(hotkeys.actionVk));
-  return parts.join("+");
-}
-
 /** Survives AutomationsTable remount within the same JS session. */
 type HomeSnapshot = {
   rows: AutomationRow[];
@@ -349,41 +303,10 @@ export function useUnifiedAutomations(options: {
         });
       }
 
-      for (const it of clickerIndex.items ?? []) {
-        const enabled = it.enabled !== false;
-        const c = clickerMap.get(it.id);
-        chords.set(
-          `clicker:${it.id}`,
-          parseTriggerChord(c?.triggerKey, c?.triggerMods),
-        );
-        next.push({
-          id: it.id,
-          name: it.name,
-          kind: "clicker",
-          triggerLabel: clickerPresetTriggerLabel(c, hk, t),
-          folderLabel: folderName(allFolders, it.folderId ?? null, t),
-          folderId: it.folderId ?? null,
-          status: rowEditorStatus(
-            !!it.locked,
-            false,
-            runStatuses.get(rowKey("clicker", it.id)),
-          ),
-          lastRunLabel: runLabels.get(rowKey("clicker", it.id)) ?? empty,
-          lastRunTooltip: runTooltips.get(rowKey("clicker", it.id)),
-          lastRunAt: runAt.get(rowKey("clicker", it.id)),
-          favorite: favClickers.includes(it.id),
-          locked: it.locked,
-          enabled,
-          icon: it.icon ?? null,
-          dirty: false,
-          meta: c
-            ? t("automations.row.metaCps", { cps: c.cps.toFixed(0) })
-            : undefined,
-          previewCps: c?.cps,
-          previewMode: c?.mode,
-          sortOrder: it.sortOrder ?? 0,
-        });
-      }
+      // Fusion: clicker presets migrated to macros — ignore leftover index.
+      void clickerIndex;
+      void clickerMap;
+      void favClickers;
 
       const withConflicts = applyHotkeyConflicts(next, chords, hk);
       setRows(withConflicts);
@@ -404,22 +327,11 @@ export function useUnifiedAutomations(options: {
       folders: [] as LibraryIndexDto["folders"],
       items: [] as LibraryIndexDto["items"],
     };
-    const [
-      macros,
-      clickers,
-      macroSummaries,
-      clickerSummaries,
-      quickAccess,
-      hotkeys,
-    ] = await Promise.all([
+    const [macros, macroSummaries, quickAccess, hotkeys] = await Promise.all([
       invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "macro" }).catch(
         () => emptyIndex,
       ),
-      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "clicker" }).catch(
-        () => emptyIndex,
-      ),
       invoke<MacroSummary[]>("list_macro_library").catch(() => []),
-      invoke<ClickerSummary[]>("list_clicker_library").catch(() => []),
       invoke<QuickAccess>("get_quick_access").catch(() => ({
         favorites: { macros: [], clickerPresets: [] },
         recent: [],
@@ -428,9 +340,9 @@ export function useUnifiedAutomations(options: {
     ]);
     applyHomePayload({
       macros,
-      clickers,
+      clickers: emptyIndex,
       macroSummaries,
-      clickerSummaries,
+      clickerSummaries: [],
       quickAccess,
       hotkeys,
     });

@@ -4,7 +4,8 @@ use thiserror::Error;
 use crate::settings::ProcessFilter;
 
 /// Current document format (macro allowNetwork / allowProcess).
-pub const SCHEMA_VERSION_CURRENT: u32 = 9;
+pub const SCHEMA_VERSION_CURRENT: u32 = 10;
+pub const SCHEMA_VERSION_V10: u32 = 10;
 pub const SCHEMA_VERSION_V9: u32 = 9;
 pub const SCHEMA_VERSION_V8: u32 = 8;
 pub const SCHEMA_VERSION_V6: u32 = 6;
@@ -1620,6 +1621,94 @@ pub enum ActionNode {
         #[serde(default)]
         actions: Vec<ActionNode>,
     },
+    /// High-perf autoclicker block (runs ClickerSession). Children: point/zone/pixelGate.
+    #[serde(rename = "click.loop")]
+    ClickLoop {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        config: crate::clicker::ClickerConfig,
+        #[serde(default, deserialize_with = "deserialize_action_list")]
+        actions: Vec<ActionNode>,
+    },
+    #[serde(rename = "click.point")]
+    ClickPoint {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        x: i32,
+        #[serde(default)]
+        y: i32,
+        #[serde(default = "default_click_point_clicks")]
+        clicks: u32,
+        #[serde(default)]
+        radius: i32,
+        #[serde(default, rename = "pauseAfterMs")]
+        pause_after_ms: u64,
+    },
+    #[serde(rename = "click.zone")]
+    ClickZone {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        zone: crate::stop_zones::StopZone,
+    },
+    #[serde(rename = "click.pixelGate")]
+    ClickPixelGate {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        x: i32,
+        #[serde(default)]
+        y: i32,
+        #[serde(default)]
+        r: u8,
+        #[serde(default)]
+        g: u8,
+        #[serde(default)]
+        b: u8,
+        #[serde(default = "default_pixel_gate_tolerance")]
+        tolerance: u8,
+        #[serde(default = "crate::click_loop::default_pixel_gate_action")]
+        action: crate::clicker::PixelConditionAction,
+        #[serde(default, rename = "gateEnabled", skip_serializing_if = "Option::is_none")]
+        gate_enabled: Option<bool>,
+    },
+}
+
+fn default_click_point_clicks() -> u32 {
+    1
+}
+
+fn default_pixel_gate_tolerance() -> u8 {
+    12
 }
 
 impl ActionNode {
@@ -1705,7 +1794,11 @@ impl ActionNode {
             | Self::MetaGroup { enabled, .. }
             | Self::FunctionCall { enabled, .. }
             | Self::EventEmit { enabled, .. }
-            | Self::EventWait { enabled, .. } => enabled,
+            | Self::EventWait { enabled, .. }
+            | Self::ClickLoop { enabled, .. }
+            | Self::ClickPoint { enabled, .. }
+            | Self::ClickZone { enabled, .. }
+            | Self::ClickPixelGate { enabled, .. } => enabled,
         };
         enabled.unwrap_or(true)
     }
@@ -1793,7 +1886,11 @@ impl ActionNode {
             | Self::MetaGroup { breakpoint, .. }
             | Self::FunctionCall { breakpoint, .. }
             | Self::EventEmit { breakpoint, .. }
-            | Self::EventWait { breakpoint, .. } => breakpoint,
+            | Self::EventWait { breakpoint, .. }
+            | Self::ClickLoop { breakpoint, .. }
+            | Self::ClickPoint { breakpoint, .. }
+            | Self::ClickZone { breakpoint, .. }
+            | Self::ClickPixelGate { breakpoint, .. } => breakpoint,
         };
         breakpoint.unwrap_or(false)
     }
@@ -1881,7 +1978,11 @@ impl ActionNode {
             | Self::MetaGroup { repeat, .. }
             | Self::FunctionCall { repeat, .. }
             | Self::EventEmit { repeat, .. }
-            | Self::EventWait { repeat, .. } => repeat,
+            | Self::EventWait { repeat, .. }
+            | Self::ClickLoop { repeat, .. }
+            | Self::ClickPoint { repeat, .. }
+            | Self::ClickZone { repeat, .. }
+            | Self::ClickPixelGate { repeat, .. } => repeat,
         };
         (*repeat).unwrap_or(1).clamp(1, 9999)
     }
@@ -1984,7 +2085,8 @@ fn actions_need_network(actions: &[ActionNode]) -> bool {
                     return true;
                 }
             }
-            ActionNode::MetaGroup { actions, .. } => {
+            ActionNode::MetaGroup { actions, .. }
+            | ActionNode::ClickLoop { actions, .. } => {
                 if actions_need_network(actions) {
                     return true;
                 }
@@ -2027,7 +2129,8 @@ fn actions_need_process(actions: &[ActionNode]) -> bool {
                     return true;
                 }
             }
-            ActionNode::MetaGroup { actions, .. } => {
+            ActionNode::MetaGroup { actions, .. }
+            | ActionNode::ClickLoop { actions, .. } => {
                 if actions_need_process(actions) {
                     return true;
                 }

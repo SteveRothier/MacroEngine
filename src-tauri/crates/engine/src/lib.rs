@@ -7,10 +7,12 @@ pub mod actions;
 pub mod app_state;
 pub mod cancel;
 pub mod clicker;
+pub mod click_loop;
 pub mod clicker_capture;
 pub mod clicker_presets;
 pub mod condition_probe;
 pub mod convert;
+pub mod migrate_clickers;
 pub mod env;
 pub mod event_bus;
 pub mod event_sync;
@@ -59,6 +61,9 @@ pub use clicker_presets::{
 };
 pub use convert::{
     convert_library_item, ConvertError, ConvertMode, ConvertReport, ConvertResult,
+};
+pub use migrate_clickers::{
+    migrate_clickers_to_macros, MigrateClickersReport, MigrateError,
 };
 pub use library_backup::{export_library_zip, import_library_zip, LibraryBackupError};
 pub use library_revisions::{

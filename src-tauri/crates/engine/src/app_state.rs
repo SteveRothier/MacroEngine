@@ -129,8 +129,8 @@ pub struct AppState {
     macros_config_dir: Arc<Mutex<Option<std::path::PathBuf>>>,
     /// Last loaded / saved clicker preset name (for Accueil récents).
     active_clicker_preset: Arc<Mutex<Option<String>>>,
-    /// Preset id to start after the current macro worker finishes (clicker.start).
-    pending_clicker_after_macro: Arc<Mutex<Option<String>>>,
+    /// Clicker handoff after the current macro worker finishes (clicker.start / click.loop).
+    pending_clicker_after_macro: Arc<Mutex<Option<crate::macro_vm::ClickerHandoff>>>,
     /// Live chord → macro name for per-macro triggers.
     macro_triggers: Arc<Mutex<std::collections::HashMap<TriggerBinding, String>>>,
     /// Live chord → clicker preset name for per-preset triggers.
@@ -711,8 +711,8 @@ impl AppState {
         let pending = Arc::clone(&self.pending_clicker_after_macro);
         let cancel_for_cb = cancel.clone();
         let start_clicker: crate::macro_vm::StartClickerCallback =
-            Arc::new(move |preset_id: &str| {
-                *pending.lock().expect("pending clicker") = Some(preset_id.to_string());
+            Arc::new(move |handoff: crate::macro_vm::ClickerHandoff| {
+                *pending.lock().expect("pending clicker") = Some(handoff);
                 cancel_for_cb.cancel();
                 Ok(())
             });
@@ -774,8 +774,15 @@ impl AppState {
                 started.elapsed().as_millis() as u64,
             );
             let _ = app.finish_run();
-            if let Some(preset_id) = handoff {
-                app.chain_clicker_after_macro(&preset_id);
+            if let Some(h) = handoff {
+                match h {
+                    crate::macro_vm::ClickerHandoff::Preset(preset_id) => {
+                        app.chain_clicker_after_macro(&preset_id);
+                    }
+                    crate::macro_vm::ClickerHandoff::Config(cfg) => {
+                        app.chain_clicker_config_after_macro(cfg);
+                    }
+                }
             }
         });
         *self.worker.lock().expect("worker lock") = Some(handle);
@@ -898,6 +905,23 @@ impl AppState {
             EngineState::Running => self.pause_clicker(),
             EngineState::Paused => self.resume_clicker(),
             _ => Err("clicker not active".into()),
+        }
+    }
+
+    /// After a macro `click.loop`, start an inline clicker config.
+    fn chain_clicker_config_after_macro(&self, cfg: ClickerConfig) {
+        self.bus.publish(EngineEvent::Log {
+            level: LogLevel::Info,
+            message: "Enchaînement macro → click.loop".into(),
+        });
+        let _ = self.worker.lock().expect("worker lock").take();
+        self.set_active_clicker_preset(None);
+        let _lifecycle = self.lifecycle.lock().expect("lifecycle");
+        if let Err(e) = self.start_clicker_inner(cfg) {
+            self.bus.publish(EngineEvent::Log {
+                level: LogLevel::Warn,
+                message: format!("échec démarrage click.loop: {e}"),
+            });
         }
     }
 

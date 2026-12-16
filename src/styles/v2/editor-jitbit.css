@@ -1213,6 +1213,10 @@ body.action-list-is-marquee {
 }
 
 .caster-root .action-list--listview .action-list-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
   padding: 28px 16px;
   color: var(--caster-text-muted);
 }

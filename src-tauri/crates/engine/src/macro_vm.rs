@@ -56,12 +56,13 @@ pub fn actions_from_path(actions: &[ActionNode], path: &[usize]) -> Result<Vec<A
                 depth += 2;
             }
             ActionNode::ControlWhile { body, .. }
-            | ActionNode::MetaGroup { actions: body, .. } => {
+            | ActionNode::MetaGroup { actions: body, .. }
+            | ActionNode::ClickLoop { actions: body, .. } => {
                 let branch = *path
                     .get(depth + 1)
                     .ok_or_else(|| "from_path branche manquante".to_string())?;
                 if branch != 0 {
-                    return Err("from_path: branche invalide pour while/groupe".into());
+                    return Err("from_path: branche invalide pour while/groupe/click.loop".into());
                 }
                 if depth + 2 == path.len() {
                     return Ok(body.clone());
@@ -79,9 +80,16 @@ pub fn actions_from_path(actions: &[ActionNode], path: &[usize]) -> Result<Vec<A
     Ok(list.to_vec())
 }
 
-/// Callback to hand off from a running macro to a clicker preset (AppState).
+/// Handoff from macro VM → dedicated clicker session.
+#[derive(Debug, Clone)]
+pub enum ClickerHandoff {
+    Preset(String),
+    Config(crate::clicker::ClickerConfig),
+}
+
+/// Callback to hand off from a running macro to a clicker session (AppState).
 pub type StartClickerCallback =
-    Arc<dyn Fn(&str) -> Result<(), ActionError> + Send + Sync>;
+    Arc<dyn Fn(ClickerHandoff) -> Result<(), ActionError> + Send + Sync>;
 
 /// Executes parsed macros via ActionRegistry (real injection when configured).
 pub struct MacroVm {
@@ -825,8 +833,29 @@ impl MacroVm {
                             "clicker.start: non disponible dans ce contexte".into(),
                         ));
                     };
-                    cb(&pid)?;
+                    cb(ClickerHandoff::Preset(pid.clone()))?;
                     trace.push(format!("clicker.start:{id}:{pid}"));
+                }
+                ActionNode::ClickLoop {
+                    id,
+                    config,
+                    actions,
+                    ..
+                } => {
+                    let Some(cb) = self.start_clicker.as_ref() else {
+                        return Err(ActionError::Message(
+                            "click.loop: non disponible dans ce contexte".into(),
+                        ));
+                    };
+                    let compiled = crate::click_loop::compile_click_loop(config, actions);
+                    cb(ClickerHandoff::Config(compiled))?;
+                    trace.push(format!("click.loop:{id}"));
+                }
+                ActionNode::ClickPoint { id, .. }
+                | ActionNode::ClickZone { id, .. }
+                | ActionNode::ClickPixelGate { id, .. } => {
+                    // Structural children of click.loop — no-op if reached alone.
+                    trace.push(format!("click.child-skip:{id}"));
                 }
                 ActionNode::KeyTap { id, key, mods, ..} => {
                     let key = env.interpolate(key);
@@ -1381,6 +1410,10 @@ fn action_kind_label(action: &ActionNode) -> String {
         ActionNode::ClickerStart { preset_id, .. } => {
             format!("clicker.start {preset_id}")
         }
+        ActionNode::ClickLoop { .. } => "click.loop".into(),
+        ActionNode::ClickPoint { x, y, .. } => format!("click.point ({x},{y})"),
+        ActionNode::ClickZone { .. } => "click.zone".into(),
+        ActionNode::ClickPixelGate { x, y, .. } => format!("click.pixelGate ({x},{y})"),
         ActionNode::KeyTap { key, .. } => format!("key.tap {key}"),
         ActionNode::KeyDown { key, .. } => format!("key.down {key}"),
         ActionNode::KeyUp { key, .. } => format!("key.up {key}"),

@@ -34,12 +34,10 @@ export type ConvertBatchOutcome = {
 export function convertTargetsFor(
   kind: AutomationKind,
 ): AutomationKind[] {
-  switch (kind) {
-    case "macro":
-      return ["clicker"];
-    case "clicker":
-      return ["macro"];
-  }
+  // Fusion: clicker is absorbed into macro — no lossy convert UI.
+  // Leftover presets can still be migrated via migrate_clickers_to_macros.
+  void kind;
+  return [];
 }
 
 /** Intersection of convert targets for unlocked rows (empty if none). */

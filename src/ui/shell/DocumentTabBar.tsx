@@ -131,11 +131,6 @@ function buildHomeContextItems(t: TFunction): ContextMenuItem[] {
       label: t("shell.newMacro"),
       icon: <Workflow size={MENU_ICON} aria-hidden />,
     },
-    {
-      id: "createClicker",
-      label: t("shell.newClickerPreset"),
-      icon: <MousePointer2 size={MENU_ICON} aria-hidden />,
-    },
   ];
 }
 
@@ -271,10 +266,7 @@ function buildOpenExistingSubmenu(
     ];
   }
 
-  const items = [
-    ...collectOpenable("macro", indexes.macros),
-    ...collectOpenable("clicker", indexes.clickers),
-  ];
+  const items = [...collectOpenable("macro", indexes.macros)];
 
   const out: ContextMenuItem[] = [
     {
@@ -302,16 +294,13 @@ function buildOpenExistingSubmenu(
   );
 
   const folderMap = new Map<string, string>();
-  for (const f of [
-    ...indexes.macros.folders,
-    ...indexes.clickers.folders,
-  ]) {
+  for (const f of indexes.macros.folders) {
     if (!folderMap.has(f.id)) folderMap.set(f.id, f.name);
   }
   const knownFolders = new Set(folderMap.keys());
 
   const recentLeaves = recent
-    .filter((r) => r.kind === "macro" || r.kind === "clicker")
+    .filter((r) => r.kind === "macro")
     .map((r) => byKey.get(`${r.kind}:${r.id}`))
     .filter((it): it is OpenableItem => !!it)
     .filter((it) => matchesFilter(it.name, filterQuery))
@@ -397,11 +386,6 @@ function buildCreateMenuItems(
       id: "macro",
       label: t("shell.blankMacro"),
       icon: <Workflow size={MENU_ICON} aria-hidden />,
-    },
-    {
-      id: "clicker",
-      label: t("shell.clickerPreset"),
-      icon: <MousePointer2 size={MENU_ICON} aria-hidden />,
     },
     {
       id: "openExistingMacro",
@@ -580,7 +564,6 @@ export function DocumentTabBar({
       return;
     }
     onPrefetchEditor?.("macro");
-    onPrefetchEditor?.("clicker");
     const rect = addBtnRef.current?.getBoundingClientRect();
     if (!rect) return;
     setCreateMenu({ x: rect.left, y: rect.bottom + 4 });
@@ -590,19 +573,14 @@ export function DocumentTabBar({
     const empty: LibraryIndexDto = { folders: [], items: [] };
     void Promise.all([
       invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "macro" }),
-      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "clicker" }),
       invoke<QuickAccess>("get_quick_access").catch(() => ({
         favorites: { clickerPresets: [], macros: [] },
         recent: [] as RecentEntry[],
       })),
     ])
-      .then(([macros, clickers, qa]) => {
-        setLibraryIndexes({ macros, clickers });
-        setOpenRecent(
-          (qa.recent ?? []).filter(
-            (r) => r.kind === "macro" || r.kind === "clicker",
-          ),
-        );
+      .then(([macros, qa]) => {
+        setLibraryIndexes({ macros, clickers: empty });
+        setOpenRecent((qa.recent ?? []).filter((r) => r.kind === "macro"));
       })
       .catch(() => {
         setLibraryIndexes({
@@ -679,21 +657,22 @@ export function DocumentTabBar({
   };
 
   const onCreateMenuSelect = (id: string) => {
-    if (id === "macro") onCreateMacro?.();
-    if (id === "clicker") onCreateClicker?.();
+    if (id === "macro" || id === "clicker") onCreateMacro?.();
     const openMatch = /^open:(macro|clicker):(.+)$/.exec(id);
     if (openMatch) {
       const kind = openMatch[1] as OpenableKind;
       const resourceId = openMatch[2];
       if (!resourceId) return;
       const pool = libraryIndexes
-        ? [
-            ...collectOpenable("macro", libraryIndexes.macros),
-            ...collectOpenable("clicker", libraryIndexes.clickers),
-          ]
+        ? collectOpenable("macro", libraryIndexes.macros)
         : [];
       const hit = pool.find((it) => it.kind === kind && it.id === resourceId);
-      onOpenExisting?.(kind, resourceId, hit?.name ?? resourceId);
+      // Fusion: open clicker ids as macros after migrate.
+      onOpenExisting?.(
+        kind === "clicker" ? "macro" : kind,
+        resourceId,
+        hit?.name ?? resourceId,
+      );
     }
   };
 

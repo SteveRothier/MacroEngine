@@ -63,7 +63,7 @@ export type DisplayOptions = {
 export type AutomationFilter = "all" | "favorites" | "recent";
 
 /** Accueil secondary filter: restrict by library kind. */
-export type AutomationKindFilter = "all" | "macro" | "clicker" | "script";
+export type AutomationKindFilter = "all" | "macro" | "script";
 
 /** Shared folder option for Accueil / bulk move (macros + clickers). */
 export type AutomationFolderOption = {

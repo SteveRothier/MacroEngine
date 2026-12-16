@@ -4,6 +4,7 @@ import {
   conditionFamily,
   formatCond,
 } from "./conditionOps";
+import { summarizeClickLoop } from "./clickLoop";
 import { formatKeyChord, type MacroAction } from "./types";
 
 const TITLE_KEYS: Record<MacroAction["type"], string> = {
@@ -21,6 +22,10 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "event.emit": "macros.action.title.eventEmit",
   "event.wait": "macros.action.title.eventWait",
   "clicker.start": "macros.action.title.clickerStart",
+  "click.loop": "macros.action.title.clickLoop",
+  "click.point": "macros.action.title.clickPoint",
+  "click.zone": "macros.action.title.clickZone",
+  "click.pixelGate": "macros.action.title.clickPixelGate",
   "key.tap": "macros.action.title.keyTap",
   "key.down": "macros.action.title.keyDown",
   "key.up": "macros.action.title.keyUp",
@@ -111,6 +116,10 @@ const LIST_CODES: Record<MacroAction["type"], string> = {
   "event.emit": "EMIT",
   "event.wait": "EWAIT",
   "clicker.start": "CLKR",
+  "click.loop": "LOOP",
+  "click.point": "PT",
+  "click.zone": "ZONE",
+  "click.pixelGate": "PIX",
   "key.tap": "KEY",
   "key.down": "KDOWN",
   "key.up": "KUP",
@@ -472,6 +481,14 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
       return action.presetId.trim()
         ? action.presetId
         : t("macros.action.detail.empty");
+    case "click.loop":
+      return summarizeClickLoop(action);
+    case "click.point":
+      return `(${action.x}, ${action.y}) ×${action.clicks ?? 1}`;
+    case "click.zone":
+      return action.zone.type;
+    case "click.pixelGate":
+      return `(${action.x}, ${action.y}) rgb(${action.r},${action.g},${action.b})`;
     case "http.request":
       return action.url.trim()
         ? `${(action.method ?? "GET").toUpperCase()} ${action.url}`
@@ -690,6 +707,10 @@ export function actionTone(type: MacroAction["type"]): string {
     case "event.emit":
     case "event.wait":
     case "clicker.start":
+    case "click.loop":
+    case "click.point":
+    case "click.zone":
+    case "click.pixelGate":
     case "http.request":
     case "json.path":
     case "process.run":

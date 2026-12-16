@@ -26,7 +26,7 @@ export function normalizeSettingsSection(section: unknown): SettingsSection {
   return LEGACY_SETTINGS_SECTIONS[section] ?? "application";
 }
 
-export type DocTabKind = "macro" | "clicker";
+export type DocTabKind = "macro" | "clicker"; // clicker kept for persisted workspace remap
 
 export type DocTab = {
   id: string;
@@ -115,8 +115,16 @@ export function loadWorkspace(): WorkspaceState {
     if (!raw) return initialWorkspace();
     const data = JSON.parse(raw) as Persisted;
     let tabs = Array.isArray(data.tabs) ? data.tabs.filter(isValidTab) : [];
+    // Fusion: remapper les onglets clicker → macro (même resourceId après migrate).
+    tabs = tabs.map((t) => {
+      if (t.kind !== "clicker") return t;
+      const id = docTabId("macro", t.resourceId);
+      return { ...t, kind: "macro" as const, id };
+    });
     const preferId =
-      typeof data.activeTabId === "string" ? data.activeTabId : null;
+      typeof data.activeTabId === "string"
+        ? data.activeTabId.replace(/^clicker:/, "macro:")
+        : null;
     tabs = singleOpenTab(tabs, preferId);
     if (data.shellView === "settings") {
       const returnTabId =

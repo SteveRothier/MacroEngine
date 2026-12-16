@@ -46,7 +46,6 @@ import { loadLastStudio, pushRecent, saveLastStudio } from "./recent";
 import type { SettingsSection } from "./types";
 import type { AppSettings } from "../clicker/clickerTypes";
 import {
-  loadClickerStudio,
   loadMacroEditor,
   loadSettingsView,
   prefetchEditor,
@@ -72,10 +71,6 @@ import {
 const MacroEditorView = lazy(async () => {
   const m = await loadMacroEditor();
   return { default: m.MacroEditorView };
-});
-const ClickerStudio = lazy(async () => {
-  const m = await loadClickerStudio();
-  return { default: m.ClickerStudio };
 });
 const SettingsView = lazy(async () => {
   const m = await loadSettingsView();
@@ -275,6 +270,12 @@ function MainAppInner({
   }, [workspace]);
 
   useEffect(() => {
+    void invoke("migrate_clickers_to_macros_cmd").then(() => bumpRefresh()).catch(() => {
+      /* best-effort one-shot */
+    });
+  }, [bumpRefresh]);
+
+  useEffect(() => {
     void refresh();
     let un: (() => void) | undefined;
     void listen("engine://status", () => void refresh()).then((fn) => {
@@ -425,8 +426,10 @@ function MainAppInner({
 
   const openDoc = useCallback(
     async (kind: DocTabKind, resourceId: string, label?: string) => {
-      prefetchEditor(kind);
-      const nextId = docTabId(kind, resourceId);
+      // Fusion: clicker presets open as macros (migrated / click.loop).
+      const resolvedKind: DocTabKind = kind === "clicker" ? "macro" : kind;
+      prefetchEditor(resolvedKind);
+      const nextId = docTabId(resolvedKind, resourceId);
       const active = activeDocTab(workspaceRef.current);
       if (
         active &&
@@ -443,11 +446,20 @@ function MainAppInner({
         if (!ok) return;
       }
       setWorkspace((ws) => {
-        const next = openDocTab(ws, kind, resourceId, label ?? resourceId);
-        if (kind === "macro" || kind === "clicker") {
-          pushRecent({ id: resourceId, kind, label: label ?? resourceId });
-          saveLastStudio({ id: resourceId, kind });
-          void rememberLastRun(kind, resourceId);
+        const next = openDocTab(
+          ws,
+          resolvedKind,
+          resourceId,
+          label ?? resourceId,
+        );
+        if (resolvedKind === "macro") {
+          pushRecent({
+            id: resourceId,
+            kind: "macro",
+            label: label ?? resourceId,
+          });
+          saveLastStudio({ id: resourceId, kind: "macro" });
+          void rememberLastRun("macro", resourceId);
         }
         return next;
       });
@@ -530,25 +542,19 @@ function MainAppInner({
     requestLibraryCreate("macro");
   }, [requestLibraryCreate]);
 
-  const onCreateClicker = useCallback(() => {
-    requestLibraryCreate("clicker");
-  }, [requestLibraryCreate]);
-
   const onBarContextAction = useCallback(
     async (action: BarContextAction) => {
       switch (action) {
         case "createMacro":
-          await onCreateMacro();
-          return;
         case "createClicker":
-          await onCreateClicker();
+          await onCreateMacro();
           return;
         case "closeAll":
           await applyBatchTabClose(closeAllDocTabs);
           return;
       }
     },
-    [applyBatchTabClose, onCreateClicker, onCreateMacro],
+    [applyBatchTabClose, onCreateMacro],
   );
 
   useEffect(() => {
@@ -637,13 +643,6 @@ function MainAppInner({
           >
             {t("shell.newMacro")}
           </button>
-          <button
-            type="button"
-            className="caster-btn"
-            onClick={() => void onCreateClicker()}
-          >
-            {t("shell.newClicker")}
-          </button>
         </div>
       </div>
     ) : null;
@@ -652,61 +651,34 @@ function MainAppInner({
       const isVisible =
         workspace.shellView.type === "doc" &&
         workspace.shellView.tabId === tab.id;
-      const editor = (() => {
-        if (tab.kind === "macro") {
-          return (
-            <MacroEditorView
-              key={tab.id}
-              active={isVisible}
-              macroId={tab.resourceId}
-              onDirtyChange={onActiveDocDirtyChange}
-              automationPrefs={automationPrefs}
-              confirmationsPrefs={confirmationsPrefs}
-              onRenamed={(_from, to) => {
-                setWorkspace((ws) => renameDocTab(ws, tab.id, to, to));
-                bumpRefresh();
-              }}
-              onOpenMacro={(id, label) => void openDoc("macro", id, label ?? id)}
-              engineState={status.state}
-              onStatus={setStatus}
-              onOpenProcessSettings={() => goSettings("security")}
-              journalLines={journalLines}
-              onClearJournal={clearJournal}
-              statusState={statusBarState}
-              statusLabel={status.sessionName ?? status.message ?? null}
-              hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
-              timerLabel={
-                running || sessionElapsedMs > 0
-                  ? formatSessionTimer(sessionElapsedMs)
-                  : "00:00:00"
-              }
-            />
-          );
-        }
-        return (
-          <ClickerStudio
-            key={tab.id}
-            active={isVisible}
-            presetId={tab.resourceId}
-            status={status}
-            onStatus={setStatus}
-            refresh={refresh}
-            theme={theme}
-            onThemeChange={onThemeChange}
-            onDirtyChange={onActiveDocDirtyChange}
-            onRenamed={(_from, to) => {
-              setWorkspace((ws) => renameDocTab(ws, tab.id, to, to));
-              bumpRefresh();
-            }}
-            hotkeys={hotkeys}
-            onOpenProcessSettings={() => goSettings("security")}
-            onSavedAsNew={(id) => {
-              bumpRefresh();
-              void openDoc("clicker", id);
-            }}
-          />
-        );
-      })();
+      const editor = (
+        <MacroEditorView
+          key={tab.id}
+          active={isVisible}
+          macroId={tab.resourceId}
+          onDirtyChange={onActiveDocDirtyChange}
+          automationPrefs={automationPrefs}
+          confirmationsPrefs={confirmationsPrefs}
+          onRenamed={(_from, to) => {
+            setWorkspace((ws) => renameDocTab(ws, tab.id, to, to));
+            bumpRefresh();
+          }}
+          onOpenMacro={(id, label) => void openDoc("macro", id, label ?? id)}
+          engineState={status.state}
+          onStatus={setStatus}
+          onOpenProcessSettings={() => goSettings("security")}
+          journalLines={journalLines}
+          onClearJournal={clearJournal}
+          statusState={statusBarState}
+          statusLabel={status.sessionName ?? status.message ?? null}
+          hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
+          timerLabel={
+            running || sessionElapsedMs > 0
+              ? formatSessionTimer(sessionElapsedMs)
+              : "00:00:00"
+          }
+        />
+      );
 
       return (
         <div
@@ -804,10 +776,7 @@ function MainAppInner({
               workspace.tabs.find((t) => t.kind === "macro" && t.dirty)
                 ?.resourceId ?? null
             }
-            dirtyClickerId={
-              workspace.tabs.find((t) => t.kind === "clicker" && t.dirty)
-                ?.resourceId ?? null
-            }
+            dirtyClickerId={null}
             recentListMax={shellPrefs.recentListMax}
             confirmTrash={accueilPrefs.confirmTrash}
             confirmDeleteFolder={accueilPrefs.confirmDeleteFolder}

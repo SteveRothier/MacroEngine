@@ -64,7 +64,6 @@ export function ProfilesPanel() {
   const { profiles, activeId, refresh } = useProfiles();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [macros, setMacros] = useState<LibraryPick[]>([]);
-  const [clickers, setClickers] = useState<LibraryPick[]>([]);
   const [draft, setDraft] = useState<AppProfile | null>(null);
   const [appsText, setAppsText] = useState("");
   const [varsText, setVarsText] = useState("");
@@ -73,10 +72,7 @@ export function ProfilesPanel() {
     () => new Set(macros.map((m) => m.id)),
     [macros],
   );
-  const knownClickerIds = useMemo(
-    () => new Set(clickers.map((c) => c.id)),
-    [clickers],
-  );
+  const knownClickerIds = useMemo(() => new Set<string>(), []);
   const existingProfileIds = useMemo(
     () => new Set(profiles.map((p) => p.id)),
     [profiles],
@@ -88,27 +84,18 @@ export function ProfilesPanel() {
   );
 
   useEffect(() => {
-    void Promise.all([
-      invoke<{ items: LibraryPick[] }>("get_library_index_cmd", {
-        kind: "macro",
-      }).catch(() => ({ items: [] as LibraryPick[] })),
-      invoke<{ items: LibraryPick[] }>("get_library_index_cmd", {
-        kind: "clicker",
-      }).catch(() => ({ items: [] as LibraryPick[] })),
-    ]).then(([m, c]) => {
-      setMacros(
-        (m.items ?? []).map((x) => ({
-          id: x.id,
-          name: x.name || x.id,
-        })),
-      );
-      setClickers(
-        (c.items ?? []).map((x) => ({
-          id: x.id,
-          name: x.name || x.id,
-        })),
-      );
-    });
+    void invoke<{ items: LibraryPick[] }>("get_library_index_cmd", {
+      kind: "macro",
+    })
+      .catch(() => ({ items: [] as LibraryPick[] }))
+      .then((m) => {
+        setMacros(
+          (m.items ?? []).map((x) => ({
+            id: x.id,
+            name: x.name || x.id,
+          })),
+        );
+      });
   }, []);
 
   useEffect(() => {
@@ -521,37 +508,6 @@ export function ProfilesPanel() {
                           }
                         />
                         <span>{m.name}</span>
-                      </label>
-                    ))
-                  )}
-                </div>
-              </fieldset>
-
-              <fieldset className="caster-profiles-assoc">
-                <legend>{t("profiles.clickers")}</legend>
-                <div className="caster-profiles-checks">
-                  {clickers.length === 0 ? (
-                    <p className="caster-profiles-empty">
-                      {t("profiles.noClickers")}
-                    </p>
-                  ) : (
-                    clickers.map((c) => (
-                      <label key={c.id} className="caster-profiles-check">
-                        <input
-                          type="checkbox"
-                          checked={draft.clickerPresetIds.includes(c.id)}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              clickerPresetIds: toggleId(
-                                draft.clickerPresetIds,
-                                c.id,
-                                e.target.checked,
-                              ),
-                            })
-                          }
-                        />
-                        <span>{c.name}</span>
                       </label>
                     ))
                   )}

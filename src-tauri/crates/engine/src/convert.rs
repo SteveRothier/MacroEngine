@@ -43,6 +43,7 @@ pub struct ConvertResult {
     pub report: ConvertReport,
 }
 
+#[allow(dead_code)]
 fn unique_macro_name(config_dir: &Path, base: &str) -> Result<String, ConvertError> {
     let existing = list_macros(config_dir).map_err(|e| ConvertError::Message(e.to_string()))?;
     if !existing.iter().any(|n| n == base) {
@@ -96,6 +97,7 @@ fn assign_folder(
         .map_err(|e| ConvertError::Message(e.to_string()))
 }
 
+#[allow(dead_code)]
 fn clicker_complexity_drops(cfg: &ClickerConfig) -> Vec<String> {
     let mut reasons = Vec::new();
     if !cfg.stop_zones.is_empty() {
@@ -134,6 +136,7 @@ fn clicker_complexity_drops(cfg: &ClickerConfig) -> Vec<String> {
     reasons
 }
 
+#[allow(dead_code)]
 fn clicker_to_macro_actions(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertReport) {
     let mut dropped = clicker_complexity_drops(cfg);
     if cfg.points_enabled && !cfg.points.is_empty() {
@@ -201,6 +204,7 @@ fn clicker_to_macro_actions(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertRep
 }
 
 /// Burst conversion for non-points clicker.
+#[allow(dead_code)]
 fn clicker_to_macro_actions_burst(cfg: &ClickerConfig) -> (Vec<ActionNode>, ConvertReport) {
     let mut report = ConvertReport {
         kept: vec!["mouse.click".into(), "delay".into()],
@@ -269,34 +273,17 @@ pub fn convert_library_item(
 
     match (from_kind, to_kind) {
         (LibraryKind::Clicker, LibraryKind::Macro) => clicker_to_macro(config_dir, id),
-        (LibraryKind::Macro, LibraryKind::Clicker) => macro_to_clicker(config_dir, id),
+        // Fusion: clicker is absorbed into macro — no lossy reverse convert.
+        (LibraryKind::Macro, LibraryKind::Clicker) => Err(ConvertError::Message(
+            "macro→clicker retiré : utilisez un bloc click.loop dans la macro".into(),
+        )),
         _ => Err(ConvertError::Message("unsupported conversion".into())),
     }
 }
 
 fn clicker_to_macro(config_dir: &Path, id: &str) -> Result<ConvertResult, ConvertError> {
-    let preset = load_preset(config_dir, id).map_err(|e| ConvertError::Message(e.to_string()))?;
-    let folder = source_folder_id(config_dir, LibraryKind::Clicker, id)?;
-    let name = unique_macro_name(config_dir, &format!("{} (macro)", preset.name))?;
-    let (actions, report) = clicker_to_macro_actions(&preset.config);
-    if actions.is_empty() {
-        return Err(ConvertError::Message(
-            "clicker→macro: no convertible clicks".into(),
-        ));
-    }
-    let mut macro_doc = create_macro(config_dir, Some(&name))
-        .map_err(|e| ConvertError::Message(e.to_string()))?;
-    macro_doc.name = name.clone();
-    macro_doc.actions = actions;
-    macro_doc.trigger = preset.trigger.clone();
-    save_macro(config_dir, &name, &macro_doc).map_err(|e| ConvertError::Message(e.to_string()))?;
-    assign_folder(config_dir, LibraryKind::Macro, &name, folder)?;
-    Ok(ConvertResult {
-        new_id: name.clone(),
-        new_name: name,
-        to_kind: "macro".into(),
-        report,
-    })
+    // Lossless: click.loop nest (same as migrate_clickers_to_macros).
+    crate::migrate_clickers::convert_clicker_to_macro_lossless(config_dir, id)
 }
 
 fn action_drop_label(action: &ActionNode) -> &'static str {
@@ -330,6 +317,7 @@ fn action_drop_label(action: &ActionNode) -> &'static str {
     }
 }
 
+#[allow(dead_code)]
 fn macro_to_clicker_config(
     actions: &[ActionNode],
 ) -> Result<(ClickerConfig, ConvertReport), ConvertError> {
@@ -530,6 +518,7 @@ fn macro_to_clicker_config(
     Ok((cfg, report))
 }
 
+#[allow(dead_code)]
 fn macro_to_clicker(config_dir: &Path, id: &str) -> Result<ConvertResult, ConvertError> {
     let doc = load_macro(config_dir, id).map_err(|e| ConvertError::Message(e.to_string()))?;
     let (cfg, report) = macro_to_clicker_config(&doc.actions)?;
@@ -570,94 +559,24 @@ mod tests {
     }
 
     #[test]
-    fn macro_trivial_to_clicker() {
+    fn macro_to_clicker_refused_after_fusion() {
         let dir = temp_dir();
         let mut m = create_macro(&dir, Some("Burst")).unwrap();
         let id = m.name.clone();
-        m.actions = vec![
-            ActionNode::MouseClick {
-                id: "c0".into(),
-                button: "left".into(),
-                x: Some(100),
-                y: Some(200), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
-            ActionNode::Delay {
-                id: "d0".into(),
-                ms: 50},
-            ActionNode::MouseClick {
-                id: "c1".into(),
-                button: "left".into(),
-                x: Some(100),
-                y: Some(200), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
-        ];
-        save_macro(&dir, &id, &m).unwrap();
-        let r = convert_library_item(
-            &dir,
-            LibraryKind::Macro,
-            &id,
-            LibraryKind::Clicker,
-            ConvertMode::Wrap,
-        )
-        .unwrap();
-        assert_eq!(r.to_kind, "clicker");
-        let preset = load_preset(&dir, &r.new_id).unwrap();
-        assert!(preset.config.limits_enabled);
-        assert_eq!(preset.config.max_clicks, Some(2));
-        assert!(matches!(
-            preset.config.target,
-            ClickTarget::Fixed { x: 100, y: 200 }
-        ));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn macro_complex_to_clicker_skips_non_clicks() {
-        let dir = temp_dir();
-        let mut m = create_macro(&dir, Some("Mixed")).unwrap();
-        let id = m.name.clone();
-        m.actions = vec![
-            ActionNode::KeyTap {
-                id: "k1".into(),
-                key: "A".into(),
-                mods: crate::schema::KeyMods::default()},
-            ActionNode::MouseClick {
-                id: "c1".into(),
-                button: "left".into(),
-                x: Some(10),
-                y: Some(20), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
-            ActionNode::Delay {
-                id: "d1".into(),
-                ms: 50},
-            ActionNode::MouseClick {
-                id: "c2".into(),
-                button: "left".into(),
-                x: Some(10),
-                y: Some(20), count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None, enabled: None, repeat: None, note: None, breakpoint: None},
-        ];
-        save_macro(&dir, &id, &m).unwrap();
-        let r = convert_library_item(
-            &dir,
-            LibraryKind::Macro,
-            &id,
-            LibraryKind::Clicker,
-            ConvertMode::Wrap,
-        )
-        .unwrap();
-        assert_eq!(r.to_kind, "clicker");
-        assert!(r.report.dropped.iter().any(|d| d.contains("keyboard")));
-        let preset = load_preset(&dir, &r.new_id).unwrap();
-        assert_eq!(preset.config.max_clicks, Some(2));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn macro_only_non_clicks_still_refused() {
-        let dir = temp_dir();
-        let mut m = create_macro(&dir, Some("Complex")).unwrap();
-        let id = m.name.clone();
-        m.actions = vec![ActionNode::KeyTap {
-            id: "k1".into(),
-            key: "A".into(),
-            mods: crate::schema::KeyMods::default()}];
+        m.actions = vec![ActionNode::MouseClick {
+            id: "c0".into(),
+            button: "left".into(),
+            x: Some(100),
+            y: Some(200),
+            count: 1,
+            post_delay_ms: None,
+            jitter_px: None,
+            return_to_position: None,
+            enabled: None,
+            repeat: None,
+            note: None,
+            breakpoint: None,
+        }];
         save_macro(&dir, &id, &m).unwrap();
         let err = convert_library_item(
             &dir,
@@ -668,61 +587,6 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("macro→clicker"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn macro_cursor_clicks_to_clicker() {
-        let dir = temp_dir();
-        let mut m = create_macro(&dir, Some("CursorBurst")).unwrap();
-        let id = m.name.clone();
-        m.actions = vec![
-            ActionNode::MouseClick {
-                id: "c0".into(),
-                enabled: None,
-                repeat: None,
-                note: None,
-                breakpoint: None,
-                button: "left".into(),
-                x: None,
-                y: None,
-                count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None,
-            },
-            ActionNode::Delay {
-                id: "d0".into(),
-                enabled: None,
-                repeat: None,
-                note: None,
-                breakpoint: None,
-                ms: 100,
-            },
-            ActionNode::MouseClick {
-                id: "c1".into(),
-                enabled: None,
-                repeat: None,
-                note: None,
-                breakpoint: None,
-                button: "left".into(),
-                x: None,
-                y: None,
-                count: 1, post_delay_ms: None, jitter_px: None, return_to_position: None,
-            },
-        ];
-        save_macro(&dir, &id, &m).unwrap();
-        let r = convert_library_item(
-            &dir,
-            LibraryKind::Macro,
-            &id,
-            LibraryKind::Clicker,
-            ConvertMode::Wrap,
-        )
-        .unwrap();
-        let preset = load_preset(&dir, &r.new_id).unwrap();
-        assert_eq!(preset.config.max_clicks, Some(2));
-        assert!(matches!(
-            preset.config.target,
-            ClickTarget::CurrentCursor
-        ));
         let _ = fs::remove_dir_all(&dir);
     }
 }

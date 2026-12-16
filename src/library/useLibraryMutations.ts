@@ -9,12 +9,12 @@ import {
 } from "../ui";
 import type { useT } from "../i18n";
 import type { useToast } from "../ui/shell";
-import { DEFAULT_CLICKER } from "../clicker/clickerTypes";
 import {
   clickerTemplateDefaultName,
   getClickerTemplate,
   type ClickerTemplateId,
 } from "../clicker/clickerTemplates";
+import { clickerConfigToLoop } from "../macros/clickLoop";
 import {
   buildTemplateActions,
   templateDefaultName,
@@ -140,7 +140,7 @@ export function useLibraryMutations({
     }
   }
 
-  /** Create clicker from built-in template, seed config, open studio. */
+  /** Create a macro with click.loop from a legacy clicker template. */
   async function createClickerFromTemplate(
     templateId: ClickerTemplateId,
     folderId: string | null,
@@ -149,21 +149,29 @@ export function useLibraryMutations({
     if (!tpl) return null;
     const baseName = clickerTemplateDefaultName(templateId);
     try {
-      const config = tpl.build();
-      await invoke("save_clicker_preset", {
+      const loop = clickerConfigToLoop(tpl.build());
+      const created = await invoke<MacroDocument>("create_saved_macro", {
         name: baseName,
-        config,
       });
+      const id = created.name;
+      const loaded = sanitizeMacroDocument(
+        await invoke<MacroDocument>("load_saved_macro", { name: id }),
+      );
+      const next: MacroDocument = {
+        ...loaded,
+        actions: [loop],
+      };
+      await invoke("save_saved_macro", { id, doc: next });
       if (folderId) {
         await invoke("move_library_item_cmd", {
-          kind: "clicker",
-          id: baseName,
+          kind: "macro",
+          id,
           folderId,
           beforeId: null,
         });
       }
       bump();
-      toast.success(t("shell.clickerCreated"));
+      toast.success(t("shell.macroCreated"));
       const folder =
         folderId == null
           ? null
@@ -173,11 +181,11 @@ export function useLibraryMutations({
               sortOrder: 0,
               parentId: null,
             } satisfies AutomationFolderOption);
-      const row = stubRow("clicker", baseName, baseName, folder);
+      const row = stubRow("macro", id, id, folder);
       onOpen(row);
       return rowDomKey(row);
     } catch (e) {
-      toast.error(errMessage(e, t("shell.createClickerFailed")));
+      toast.error(errMessage(e, t("shell.createMacroFailed")));
       return null;
     }
   }
@@ -219,21 +227,31 @@ export function useLibraryMutations({
         return rowDomKey(row);
       }
       if (kind === "clicker") {
-        await invoke("save_clicker_preset", {
+        // Fusion: new "clicker" creates a macro with click.loop.
+        const created = await invoke<MacroDocument>("create_saved_macro", {
           name: trimmed,
-          config: DEFAULT_CLICKER,
         });
+        const id = created.name;
+        const loaded = sanitizeMacroDocument(
+          await invoke<MacroDocument>("load_saved_macro", { name: id }),
+        );
+        const { createClickLoopAction } = await import("../macros/clickLoop");
+        const next: MacroDocument = {
+          ...loaded,
+          actions: [createClickLoopAction()],
+        };
+        await invoke("save_saved_macro", { id, doc: next });
         if (folderId) {
           await invoke("move_library_item_cmd", {
-            kind: "clicker",
-            id: trimmed,
+            kind: "macro",
+            id,
             folderId,
             beforeId: null,
           });
         }
         bump();
-        toast.success(t("shell.clickerCreated"));
-        const row = stubRow("clicker", trimmed, trimmed, folder);
+        toast.success(t("shell.macroCreated"));
+        const row = stubRow("macro", id, id, folder);
         onOpen(row);
         return rowDomKey(row);
       }
