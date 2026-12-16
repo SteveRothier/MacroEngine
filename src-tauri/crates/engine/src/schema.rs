@@ -2151,6 +2151,14 @@ pub fn migrate_macro_permissions(doc: &mut MacroDocument) {
     doc.schema_version = SCHEMA_VERSION_CURRENT;
 }
 
+/// Accept known schema versions and bump to current (v10 = click.loop nest).
+pub fn migrate_macro_document(doc: &mut MacroDocument) {
+    migrate_macro_permissions(doc);
+    if doc.schema_version < SCHEMA_VERSION_CURRENT {
+        doc.schema_version = SCHEMA_VERSION_CURRENT;
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum SchemaError {
     #[error("unsupported schemaVersion: {0}")]
@@ -2170,8 +2178,9 @@ pub fn parse_macro_json(json: &str) -> Result<MacroDocument, SchemaError> {
         | SCHEMA_VERSION_V6
         | SCHEMA_VERSION_V7
         | SCHEMA_VERSION_V8
+        | SCHEMA_VERSION_V9
         | SCHEMA_VERSION_CURRENT => {
-            migrate_macro_permissions(&mut doc);
+            migrate_macro_document(&mut doc);
             Ok(doc)
         }
         other => Err(SchemaError::UnsupportedVersion(other)),
@@ -2283,6 +2292,7 @@ mod tests {
             }"#,
         )
         .unwrap();
+        assert_eq!(doc.schema_version, SCHEMA_VERSION_CURRENT);
         assert!(matches!(
             &doc.actions[0],
             ActionNode::MacroRun { macro_id, .. } if macro_id == "Other"

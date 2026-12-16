@@ -111,7 +111,7 @@ import {
   withLocalEnabled,
 } from "../../process";
 
-const AUTOSAVE_MS = 400;
+const AUTOSAVE_MS = 200;
 const HISTORY_MAX = 50;
 
 type HistoryEntry = {
@@ -460,7 +460,14 @@ export function MacroEditorView({
     }
     autosaveTimer.current = window.setTimeout(() => {
       autosaveTimer.current = null;
-      if (!hydratedRef.current || loadFailedRef.current) return;
+      if (
+        !hydratedRef.current ||
+        loadFailedRef.current ||
+        lockedRef.current ||
+        !dirtyRef.current
+      ) {
+        return;
+      }
       void persistNow(docRef.current, macroIdRef.current);
     }, AUTOSAVE_MS);
     return () => {
@@ -470,6 +477,30 @@ export function MacroEditorView({
       }
     };
   }, [dirty, locked, loading, recording, doc, persistNow]);
+
+  // Flush to disk when the window loses focus — named hotkeys reload from file.
+  useEffect(() => {
+    const flush = () => {
+      if (
+        !hydratedRef.current ||
+        loadFailedRef.current ||
+        lockedRef.current ||
+        !dirtyRef.current
+      ) {
+        return;
+      }
+      void flushAutosave();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("blur", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [flushAutosave]);
 
   useEffect(() => {
     return () => {
@@ -659,7 +690,13 @@ export function MacroEditorView({
         syncHistoryFlags();
       }
       setDoc(next);
-      setDirty(JSON.stringify(next) !== baselineRef.current);
+      const isDirty = JSON.stringify(next) !== baselineRef.current;
+      setDirty(isDirty);
+      // Keep engine memory in sync so named hotkeys run the open draft
+      // even before the debounced disk autosave lands.
+      if (isDirty && !lockedRef.current) {
+        void invoke("set_macro", { doc: next }).catch(() => {});
+      }
     },
     [syncHistoryFlags],
   );

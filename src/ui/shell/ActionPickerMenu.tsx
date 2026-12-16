@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { Search } from "lucide-react";
 import { useT } from "../../i18n";
 
 export type ActionPickerItem = {
@@ -78,28 +79,17 @@ function placeMenu(
   return { top, left, origin };
 }
 
-function flattenVisible(
-  entries: ActionPickerEntry[],
-  query: string,
-): { groupLabel: string | null; item: ActionPickerItem }[] {
-  const q = query.trim().toLowerCase();
-  const out: { groupLabel: string | null; item: ActionPickerItem }[] = [];
+function normalizeGroups(entries: ActionPickerEntry[]): ActionPickerGroup[] {
+  const groups: ActionPickerGroup[] = [];
+  const loose: ActionPickerItem[] = [];
   for (const entry of entries) {
-    if (isGroup(entry)) {
-      for (const item of entry.items) {
-        const hay = `${entry.label} ${item.label} ${item.hint ?? ""}`.toLowerCase();
-        if (!q || hay.includes(q)) {
-          out.push({ groupLabel: entry.label, item });
-        }
-      }
-    } else {
-      const hay = `${entry.label} ${entry.hint ?? ""}`.toLowerCase();
-      if (!q || hay.includes(q)) {
-        out.push({ groupLabel: null, item: entry });
-      }
-    }
+    if (isGroup(entry)) groups.push(entry);
+    else loose.push(entry);
   }
-  return out;
+  if (loose.length > 0) {
+    groups.push({ id: "__loose", label: "", items: loose });
+  }
+  return groups;
 }
 
 export function ActionPickerMenu({
@@ -123,26 +113,60 @@ export function ActionPickerMenu({
     onOpenChange?.(value);
   };
   const [query, setQuery] = useState("");
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
   const [coords, setCoords] = useState<CSSProperties | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuId = useId();
 
-  const flat = useMemo(() => flattenVisible(items, query), [items, query]);
+  const groups = useMemo(() => normalizeGroups(items), [items]);
+  const isFiltering = query.trim().length > 0;
+
+  const visibleItems = useMemo(() => {
+    if (isFiltering) {
+      const q = query.trim().toLowerCase();
+      return groups.flatMap((g) =>
+        g.items.filter((item) => {
+          const hay = `${g.label} ${item.label} ${item.hint ?? ""}`.toLowerCase();
+          return hay.includes(q);
+        }),
+      );
+    }
+    const gid = activeGroupId ?? groups[0]?.id ?? null;
+    const group = groups.find((g) => g.id === gid) ?? groups[0];
+    return group?.items ?? [];
+  }, [groups, activeGroupId, isFiltering, query]);
 
   useEffect(() => {
     if (!open) {
       setQuery("");
       setActiveIdx(0);
+      setActiveGroupId(null);
     }
   }, [open]);
 
   useEffect(() => {
+    if (!open || groups.length === 0) return;
+    if (activeGroupId == null || !groups.some((g) => g.id === activeGroupId)) {
+      setActiveGroupId(groups[0]!.id);
+    }
+  }, [open, groups, activeGroupId]);
+
+  useEffect(() => {
     setActiveIdx(0);
-  }, [query]);
+  }, [query, activeGroupId]);
+
+  useEffect(() => {
+    if (!open || visibleItems.length === 0) return;
+    const el = gridRef.current?.querySelector<HTMLElement>(
+      `[data-picker-idx="${activeIdx}"]`,
+    );
+    el?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx, open, visibleItems.length]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -154,9 +178,9 @@ export function ActionPickerMenu({
     if (!trigger || !panel) return;
 
     const update = () => {
-      const t = trigger.getBoundingClientRect();
+      const tr = trigger.getBoundingClientRect();
       const m = panel.getBoundingClientRect();
-      const { top, left, origin } = placeMenu(t, m);
+      const { top, left, origin } = placeMenu(tr, m);
       setCoords({
         position: "fixed",
         top,
@@ -174,12 +198,12 @@ export function ActionPickerMenu({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [open, flat.length, query]);
+  }, [open, visibleItems.length, query, activeGroupId, isFiltering]);
 
   useEffect(() => {
     if (!open) return;
-    const t = window.setTimeout(() => inputRef.current?.focus(), 0);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
   }, [open]);
 
   useEffect(() => {
@@ -210,32 +234,39 @@ export function ActionPickerMenu({
     item.onSelect();
   }
 
-  function onListKeyDown(e: ReactKeyboardEvent) {
+  function onPanelKeyDown(e: ReactKeyboardEvent) {
+    const max = Math.max(0, visibleItems.length - 1);
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIdx((i) => Math.min(i + 1, Math.max(0, flat.length - 1)));
+      setActiveIdx((i) => Math.min(i + 1, max));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActiveIdx((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const hit = flat[activeIdx];
-      if (hit) pick(hit.item);
+      const hit = visibleItems[activeIdx];
+      if (hit) pick(hit);
     }
   }
 
-  let lastGroup: string | null = null;
+  const currentGroupId = activeGroupId ?? groups[0]?.id ?? null;
+
   const panel = open
     ? createPortal(
         <div
-          className="caster-menu-popover caster-action-picker"
+          className="caster-menu-popover caster-action-picker caster-action-picker--split"
           id={menuId}
           role="menu"
           ref={panelRef}
           style={coords ?? { position: "fixed", visibility: "hidden" }}
-          onKeyDown={onListKeyDown}
+          onKeyDown={onPanelKeyDown}
         >
           <div className="caster-action-picker-search">
+            <Search
+              size={14}
+              className="caster-action-picker-search-icon"
+              aria-hidden
+            />
             <input
               ref={inputRef}
               type="search"
@@ -244,55 +275,93 @@ export function ActionPickerMenu({
               value={query}
               aria-label={t("shell.filterActionsAria")}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={onListKeyDown}
+              onKeyDown={onPanelKeyDown}
             />
           </div>
-          <div className="caster-action-picker-list">
-            {flat.length === 0 ? (
-              <p className="caster-action-picker-empty">{t("shell.noActions")}</p>
-            ) : (
-              flat.map((row, idx) => {
-                const showGroup =
-                  row.groupLabel != null && row.groupLabel !== lastGroup;
-                const showSep =
-                  showGroup && lastGroup != null && row.groupLabel != null;
-                if (row.groupLabel) lastGroup = row.groupLabel;
-                return (
-                  <div key={`${row.item.id}-${idx}`}>
-                    {showSep ? (
-                      <div className="caster-menu-separator" role="separator" />
-                    ) : null}
-                    {showGroup && row.groupLabel ? (
-                      <div className="caster-action-picker-group-label">
-                        {row.groupLabel}
-                      </div>
-                    ) : null}
+
+          <div
+            className={[
+              "caster-action-picker-body",
+              isFiltering ? "is-filtering" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {!isFiltering && groups.length > 1 ? (
+              <nav
+                className="caster-action-picker-rail"
+                aria-label={t("shell.filterActionsAria")}
+              >
+                {groups.map((group) => {
+                  const IconNode = group.items[0]?.icon;
+                  const selected = group.id === currentGroupId;
+                  return (
                     <button
+                      key={group.id}
+                      type="button"
+                      title={group.label || group.id}
+                      className={[
+                        "caster-action-picker-rail-btn",
+                        selected ? "is-selected" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      aria-current={selected ? "true" : undefined}
+                      onClick={() => setActiveGroupId(group.id)}
+                    >
+                      <span className="caster-action-picker-rail-icon" aria-hidden>
+                        {IconNode ?? null}
+                      </span>
+                      <span className="caster-action-picker-rail-label">
+                        {group.label || group.id}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            ) : null}
+
+            <div className="caster-action-picker-pane" ref={gridRef}>
+              {visibleItems.length === 0 ? (
+                <p className="caster-action-picker-empty">
+                  {t("shell.noActions")}
+                </p>
+              ) : (
+                <div className="caster-action-picker-grid">
+                  {visibleItems.map((item, idx) => (
+                    <button
+                      key={`${item.id}-${idx}`}
                       type="button"
                       role="menuitem"
+                      data-picker-idx={idx}
+                      title={item.hint ? `${item.label} · ${item.hint}` : item.label}
                       className={[
-                        "caster-menu-item",
-                        "caster-action-picker-item",
+                        "caster-action-picker-tile",
                         idx === activeIdx ? "is-active" : "",
                       ]
                         .filter(Boolean)
                         .join(" ")}
                       onMouseEnter={() => setActiveIdx(idx)}
-                      onClick={() => pick(row.item)}
+                      onClick={() => pick(item)}
                     >
-                      <span className="caster-menu-item-icon" aria-hidden>
-                        {row.item.icon ?? null}
+                      <span className="caster-action-picker-tile-icon" aria-hidden>
+                        {item.icon ?? null}
                       </span>
-                      <span className="caster-action-picker-item-text">
-                        <span className="caster-menu-item-label">
-                          {row.item.label}
+                      <span className="caster-action-picker-tile-text">
+                        <span className="caster-action-picker-tile-label">
+                          {item.label}
                         </span>
+                        {item.hint ? (
+                          <span className="caster-action-picker-tile-hint">
+                            {item.hint}
+                          </span>
+                        ) : null}
                       </span>
                     </button>
-                  </div>
-                );
-              })
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>,
         document.body,

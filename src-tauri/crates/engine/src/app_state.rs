@@ -1995,7 +1995,12 @@ impl AppState {
                     self.stop_engine_begin_locked()
                 };
                 self.detach_or_join_worker(handle, true);
-                let doc = load_macro(config_dir, name).map_err(|e| e.to_string())?;
+                // Prefer in-memory doc when it is already the named macro (open
+                // editor draft / pre-autosave), otherwise reload from disk.
+                let doc = match self.loaded_macro() {
+                    Some(d) if d.name == name => d,
+                    _ => load_macro(config_dir, name).map_err(|e| e.to_string())?,
+                };
                 let _lifecycle = self.lifecycle.lock().expect("lifecycle");
                 self.set_macro(doc);
                 self.start_macro_inner(&via, None, dry_run)
@@ -2003,7 +2008,10 @@ impl AppState {
             (ActiveKind::Clicker, _) => Err("clicker is active".into()),
             (ActiveKind::Record, _) => Ok(self.state()),
             _ => {
-                let doc = load_macro(config_dir, name).map_err(|e| e.to_string())?;
+                let doc = match self.loaded_macro() {
+                    Some(d) if d.name == name => d,
+                    _ => load_macro(config_dir, name).map_err(|e| e.to_string())?,
+                };
                 let _lifecycle = self.lifecycle.lock().expect("lifecycle");
                 self.set_macro(doc);
                 self.start_macro_inner(&via, None, dry_run)
@@ -2046,7 +2054,10 @@ impl AppState {
             };
             self.detach_or_join_worker(handle, true);
         }
-        let doc = load_macro(config_dir, name).map_err(|e| e.to_string())?;
+        let doc = match self.loaded_macro() {
+            Some(d) if d.name == name => d,
+            _ => load_macro(config_dir, name).map_err(|e| e.to_string())?,
+        };
         let via = format!("Tester depuis étape {}", from_path
             .iter()
             .map(|i| (i + 1).to_string())
