@@ -8,6 +8,7 @@ Bibliothèque unifiée (macros / presets clicker / scripts JS·TS) en **sidebar*
 
 **Phase 27** (shell bibliothèque + éditeur). Voir [`docs/RELEASE.md`](docs/RELEASE.md).
 
+- Cahier des charges : [`docs/cdc/README.md`](docs/cdc/README.md)
 - Guide utilisateur : [`docs/user-guide.md`](docs/user-guide.md)
 - Checklist smoke : [`docs/smoke-checklist.md`](docs/smoke-checklist.md)
 - Notes de version : [`docs/RELEASE.md`](docs/RELEASE.md)
@@ -48,7 +49,7 @@ Hotkeys (défaut) : **F6** clicker (combo possible), **F9** macro, **F8** urgenc
 - `src-tauri/` — shell Tauri (tray, IPC, dialog)
 - `src-tauri/crates/engine/` — moteur (clicker + MacroVm + record)
 - `packages/schema/` — JSON Schema macros
-- `docs/` — guide, smoke, notes M*
+- `docs/` — CDC, guide, smoke, notes M*
 
 ## Licence
 

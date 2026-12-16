@@ -63,6 +63,8 @@ export function makeAction(
       return { id, type: "text.type", text: "" };
     case "meta.comment":
       return { id, type: "meta.comment", text: "" };
+    case "meta.group":
+      return { id, type: "meta.group", name: "Groupe", actions: [] };
     case "clipboard.set":
       return { id, type: "clipboard.set", text: "" };
     case "clipboard.get":
@@ -283,6 +285,46 @@ export function makeAction(
       return { id, type: "uia.click", windowTitle: "" };
     case "uia.setValue":
       return { id, type: "uia.setValue", windowTitle: "", value: "" };
+    case "screen.ocr":
+      return {
+        id,
+        type: "screen.ocr",
+        x: 0,
+        y: 0,
+        x2: 200,
+        y2: 80,
+        destVar: "ocrText",
+      };
+    case "wait.ocr":
+      return {
+        id,
+        type: "wait.ocr",
+        x: 0,
+        y: 0,
+        x2: 200,
+        y2: 80,
+        contains: "",
+        timeoutMs: 30000,
+        destVar: "ocrText",
+      };
+    case "macro.run":
+      return { id, type: "macro.run", macroId: "" };
+    case "clicker.start":
+      return { id, type: "clicker.start", presetId: "" };
+    case "process.run":
+      return { id, type: "process.run", command: "cmd", args: ["/C", "echo", "hi"] };
+    case "function.call":
+      return { id, type: "function.call", functionId: "" };
+    case "event.emit":
+      return { id, type: "event.emit", name: "signal" };
+    case "event.wait":
+      return {
+        id,
+        type: "event.wait",
+        name: "signal",
+        timeoutMs: 30000,
+        destVar: "eventPayload",
+      };
     default:
       return { id, type: "process.run", command: "cmd", args: ["/C", "echo", "hi"] };
   }

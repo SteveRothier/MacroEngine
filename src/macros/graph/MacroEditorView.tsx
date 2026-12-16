@@ -33,9 +33,21 @@ import {
 } from "../MacroEditorTabs";
 import { MacroMetaBar } from "../MacroMetaBar";
 import { MacroJournalPreview } from "../MacroJournalPreview";
+import { MacroEditorBottomPanel } from "../MacroEditorBottomPanel";
+import { MacroLabPanel } from "../lab/MacroLabPanel";
+import {
+  AhkImportPreviewDialog,
+  type AhkImportPreview,
+} from "../AhkImportPreviewDialog";
 import { MacroSettingsPanel } from "../MacroSettingsPanel";
 import { MacroValidationBanner } from "../MacroValidationBanner";
 import { RuntimeVarsPanel } from "../RuntimeVarsPanel";
+import {
+  finishRunRecord,
+  noteStepEnd,
+  noteStepStart,
+  startRunRecord,
+} from "../runHistory";
 import { EditorPane } from "../../ui/shell";
 import { X } from "lucide-react";
 import { setLibraryItemTags } from "../../library/libraryItemTags";
@@ -123,8 +135,8 @@ type Props = {
   onStatus: (s: EngineStatus) => void;
   /** Open global process filter settings (Sécurité). */
   onOpenProcessSettings?: () => void;
-  /** Open the shared run journal dock. */
-  onOpenJournal?: () => void;
+  journalLines?: import("../../runs/useEngineLog").JournalLine[];
+  onClearJournal?: () => void;
   /** When false (keep-mounted but hidden), ignore global shortcuts / titlebar. */
   active?: boolean;
   automationPrefs?: AutomationPrefs;
@@ -160,6 +172,10 @@ function errMessage(e: unknown, fallback: string): string {
   return fallback;
 }
 
+function isOcrUnavailableMessage(msg: string): boolean {
+  return /ocr:\s*engine unavailable|ocr:\s*unsupported platform/i.test(msg);
+}
+
 export function MacroEditorView({
   macroId,
   onBack: _onBack,
@@ -169,7 +185,8 @@ export function MacroEditorView({
   onStatus,
   engineState,
   onOpenProcessSettings,
-  onOpenJournal,
+  journalLines = [],
+  onClearJournal,
   active = true,
   automationPrefs: automationPrefsProp,
   confirmationsPrefs: confirmationsPrefsProp,
@@ -195,10 +212,19 @@ export function MacroEditorView({
   const [stepMode, setStepMode] = useState(false);
   const stepModeRef = useRef(false);
   stepModeRef.current = stepMode;
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
+  activeRunIdRef.current = activeRunId;
+  const [historyTick, setHistoryTick] = useState(0);
+  const bumpHistory = useCallback(() => setHistoryTick((n) => n + 1), []);
+  const [journalFocusToken, setJournalFocusToken] = useState(0);
+  const focusJournalPanel = useCallback(() => {
+    setJournalFocusToken((n) => n + 1);
+  }, []);
   const [clipboardTick, setClipboardTick] = useState(0);
 
   useEffect(() => subscribeActionClipboard(() => setClipboardTick((n) => n + 1)), []);
-  const [recordCount, setRecordCount] = useState(0);
+  const [, setRecordCount] = useState(0);
   const [recordPrefs, setRecordPrefs] = useState<RecordCapturePrefs>(() =>
     loadRecordCapturePrefs(),
   );
@@ -212,6 +238,11 @@ export function MacroEditorView({
   const [processFilterPresets, setProcessFilterPresets] = useState<
     ProcessFilterPreset[]
   >([]);
+  const [ahkPreview, setAhkPreview] = useState<AhkImportPreview | null>(null);
+  const [ahkPendingDoc, setAhkPendingDoc] = useState<MacroDocument | null>(
+    null,
+  );
+  const [ahkBusy, setAhkBusy] = useState(false);
   const baselineRef = useRef("");
   const hydratedRef = useRef(false);
   const loadFailedRef = useRef(false);
@@ -518,6 +549,7 @@ export function MacroEditorView({
   useEffect(() => {
     let cancelled = false;
     let unAction: (() => void) | undefined;
+    let unFinished: (() => void) | undefined;
     let unRecord: (() => void) | undefined;
 
     void (async () => {
@@ -528,10 +560,10 @@ export function MacroEditorView({
       }>("engine://action", (e) => {
         const path = e.payload.path ?? [e.payload.index];
         setActivePath(path);
-        const action = getAtPath(docRef.current.actions, path);
-        const hitBreakpoint = !!action?.breakpoint;
-        if (stepModeRef.current || hitBreakpoint) {
-          void invoke("pause_macro").catch(() => {});
+        const runId = activeRunIdRef.current;
+        if (runId) {
+          noteStepStart(runId, path);
+          bumpHistory();
         }
       });
       if (cancelled) {
@@ -539,6 +571,34 @@ export function MacroEditorView({
         return;
       }
       unAction = actionUn;
+
+      const finishedUn = await listen<{
+        index: number;
+        path?: number[];
+        ok?: boolean;
+        durationMs?: number;
+      }>("engine://action-finished", (e) => {
+        const path = e.payload.path ?? [e.payload.index];
+        setActivePath(path);
+        const runId = activeRunIdRef.current;
+        if (runId) {
+          noteStepEnd(
+            runId,
+            path,
+            e.payload.ok !== false,
+            e.payload.durationMs,
+          );
+          bumpHistory();
+        }
+        if (stepModeRef.current) {
+          void invoke("pause_macro").catch(() => {});
+        }
+      });
+      if (cancelled) {
+        finishedUn();
+        return;
+      }
+      unFinished = finishedUn;
 
       const recordUn = await listen<{ count: number }>("engine://record", (e) => {
         setRecordCount(e.payload.count);
@@ -556,15 +616,21 @@ export function MacroEditorView({
     return () => {
       cancelled = true;
       unAction?.();
+      unFinished?.();
       unRecord?.();
     };
-  }, [applyLiveRecordPreview]);
+  }, [applyLiveRecordPreview, bumpHistory]);
 
   useEffect(() => {
     if (engineState !== "running" && engineState !== "paused") {
       setActivePath(null);
+      if (activeRunIdRef.current) {
+        finishRunRecord(activeRunIdRef.current);
+        bumpHistory();
+        setActiveRunId(null);
+      }
     }
-  }, [engineState]);
+  }, [engineState, bumpHistory]);
 
   const updateDoc = useCallback(
     (next: MacroDocument, opts?: { skipHistory?: boolean }) => {
@@ -719,21 +785,31 @@ export function MacroEditorView({
         dryRun,
       });
       onStatus(st);
+      const run = startRunRecord(macroIdRef.current, dryRun);
+      setActiveRunId(run.id);
+      bumpHistory();
       toast.success(
         dryRun
           ? t("macros.toast.dryRunStarted")
           : t("macros.toast.testStarted"),
       );
-      if (dryRun) onOpenJournal?.();
+      if (dryRun) {
+        setLabOpen(true);
+        focusJournalPanel();
+      }
     } catch (e) {
-      toast.error(errMessage(e, t("macros.toast.testFailed")));
+      const msg = errMessage(e, t("macros.toast.testFailed"));
+      toast.error(
+        isOcrUnavailableMessage(msg) ? t("macros.toast.ocrUnavailable") : msg,
+      );
     }
   }, [
     automationPrefs.autoSaveBeforeRun,
+    bumpHistory,
     dryRun,
     flushAutosave,
     focusValidationBanner,
-    onOpenJournal,
+    focusJournalPanel,
     onStatus,
     recording,
     screenGeom,
@@ -798,24 +874,33 @@ export function MacroEditorView({
           dryRun,
         });
         onStatus(st);
+        const run = startRunRecord(macroIdRef.current, dryRun);
+        setActiveRunId(run.id);
+        bumpHistory();
         toast.success(
           dryRun
             ? t("macros.toast.dryRunStarted")
             : t("macros.toast.testFromStepStarted"),
         );
-        if (dryRun) onOpenJournal?.();
+        if (dryRun) {
+          setLabOpen(true);
+          focusJournalPanel();
+        }
       } catch (e) {
         const msg = errMessage(e, t("macros.toast.testFromStepFailed"));
         if (/from_path|hors limites|branche manquante/i.test(msg)) {
           toast.error(t("macros.toast.invalidStepPath"));
+        } else if (isOcrUnavailableMessage(msg)) {
+          toast.error(t("macros.toast.ocrUnavailable"));
         } else {
           toast.error(msg);
         }
       }
     },
     [
+      bumpHistory,
       dryRun,
-      onOpenJournal,
+      focusJournalPanel,
       automationPrefs.autoSaveBeforeRun,
       automationPrefs.runFromRequiresSelection,
       flushAutosave,
@@ -987,6 +1072,8 @@ export function MacroEditorView({
             : (parent.then?.length ?? 0);
       } else if (parent?.type === "control.while" && branch === "body") {
         childIndex = parent.body?.length ?? 0;
+      } else if (parent?.type === "meta.group" && branch === "body") {
+        childIndex = parent.actions?.length ?? 0;
       }
       const branchIdx = branch === "else" ? 1 : 0;
       updateDoc({
@@ -1223,6 +1310,20 @@ export function MacroEditorView({
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [labOpen, setLabOpen] = useState(() => {
+    try {
+      return localStorage.getItem("caster.macro.labOpen") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("caster.macro.labOpen", labOpen ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [labOpen]);
   const [settingsTab, setSettingsTab] =
     useState<MacroSettingsTabId>("activation");
   const [listFilter, setListFilter] = useState("");
@@ -1377,10 +1478,31 @@ export function MacroEditorView({
       const path = await open({
         multiple: false,
         filters: [
-          { name: t("macros.library.dialogFilter"), extensions: ["json"] },
+          {
+            name: t("macros.library.dialogFilter"),
+            extensions: ["json", "ahk"],
+          },
+          { name: "AutoHotkey", extensions: ["ahk"] },
         ],
       });
       if (!path || Array.isArray(path)) return;
+      const lower = path.toLowerCase();
+      if (lower.endsWith(".ahk")) {
+        type AhkResult = {
+          document: MacroDocument;
+          warnings: AhkImportPreview["warnings"];
+          actionCount: number;
+        };
+        const result = await invoke<AhkResult>("import_ahk_path", { path });
+        const doc = sanitizeMacroDocument(result.document);
+        setAhkPendingDoc(doc);
+        setAhkPreview({
+          actionCount: result.actionCount,
+          warnings: result.warnings ?? [],
+          name: doc.name || "AHK",
+        });
+        return;
+      }
       const imported = sanitizeMacroDocument(
         await invoke<MacroDocument>("import_macro_path", {
           path,
@@ -1397,6 +1519,26 @@ export function MacroEditorView({
       toast.error(errMessage(e, t("macros.toast.importFailed")));
     }
   }, [flushAutosave, onOpenMacro, recording, restoreEngineMacro, t, toast]);
+
+  const confirmAhkImport = useCallback(async () => {
+    if (!ahkPendingDoc) return;
+    setAhkBusy(true);
+    try {
+      const base = (ahkPendingDoc.name || "macro").trim() || "macro";
+      const id = await uniqueMacroId(base);
+      const toSave: MacroDocument = { ...ahkPendingDoc, name: id };
+      await invoke("save_saved_macro", { id, doc: toSave });
+      await restoreEngineMacro();
+      setAhkPreview(null);
+      setAhkPendingDoc(null);
+      toast.success(t("macros.toast.imported", { name: id }));
+      onOpenMacro?.(id, id);
+    } catch (e) {
+      toast.error(errMessage(e, t("macros.toast.importFailed")));
+    } finally {
+      setAhkBusy(false);
+    }
+  }, [ahkPendingDoc, onOpenMacro, restoreEngineMacro, t, toast]);
 
   const titleBarPortal = useTitleBarSlot(
     doc.name || macroId,
@@ -1552,68 +1694,111 @@ export function MacroEditorView({
                     onFixIssue={onFixIssue}
                     onFixAll={onFixAllIssues}
                   />
-                  <ActionList
+                  <div className="action-list-workspace-split">
+                    <div className="action-list-workspace-list">
+                      <ActionList
+                        actions={doc.actions}
+                        filterQuery={listFilter}
+                        selectedPath={selectedPath}
+                        activePath={activePath}
+                        followTail={recording}
+                        readOnly={editorLocked}
+                        confirmDeleteAction={confirmationsPrefs.deleteAction}
+                        issues={validationIssues}
+                        onFixIssue={onFixIssue}
+                        pulsePathKey={pulsePathKey}
+                        onSelect={(path) => setSelectedPath(path)}
+                        onReorder={(from, to) => {
+                          const next = reorderAtPath(doc.actions, from, to);
+                          if (next) updateDoc({ ...doc, actions: next });
+                        }}
+                        onRemove={onRemove}
+                        onRemoveMany={onRemoveMany}
+                        onDuplicate={onDuplicate}
+                        onDuplicateMany={onDuplicateMany}
+                        onMove={onMove}
+                        onMoveMany={onMoveMany}
+                        onRunFrom={
+                          recording ? undefined : (path) => void onRunFrom(path)
+                        }
+                        onInsertBefore={onInsertBefore}
+                        onInsertAfter={onInsertAfter}
+                        onPasteAfter={onPasteAfter}
+                        onAddKind={addAction}
+                        onOpenAddMenu={() => setAddMenuOpen(true)}
+                        onEmptyAdd={() => addAction("mouse.click")}
+                        addMenuItems={buildActionAddMenu(addAction, t)}
+                        addMenuOpen={addMenuOpen}
+                        onAddMenuOpenChange={setAddMenuOpen}
+                        onStartRecord={
+                          recording ? undefined : () => void onStartRecord()
+                        }
+                        onApplyPreset={(name) => void onApplyPreset(name)}
+                        onApplyTemplate={(id) => {
+                          if (editorLocked || recording) return;
+                          const built = buildTemplateActions(
+                            id as MacroTemplateId,
+                          );
+                          if (!built.length) return;
+                          updateDoc({
+                            ...docRef.current,
+                            actions: [...docRef.current.actions, ...built],
+                          });
+                          toast.success(t("macros.announce.inserted"));
+                        }}
+                        onClearSelection={() => setSelectedPath(null)}
+                        onUndo={editorLocked ? undefined : undo}
+                        onRedo={editorLocked ? undefined : redo}
+                        canUndo={canUndo}
+                        canRedo={canRedo}
+                        onChangeAction={(path, a) =>
+                          updateDoc({
+                            ...doc,
+                            actions: updateAtPath(doc.actions, path, a),
+                          })
+                        }
+                        onAddToBranch={addToBranchAt}
+                      />
+                    </div>
+                    <MacroLabPanel
+                      actions={doc.actions}
+                      geom={screenGeom}
+                      macroId={macroId}
+                      activePath={activePath}
+                      selectedPath={selectedPath}
+                      running={
+                        engineState === "running" || engineState === "paused"
+                      }
+                      dryRun={dryRun}
+                      open={labOpen}
+                      onOpenChange={setLabOpen}
+                      onSelectPath={(path) => setSelectedPath(path)}
+                      onChangeAction={
+                        editorLocked
+                          ? undefined
+                          : (path, a) =>
+                              updateDoc({
+                                ...doc,
+                                actions: updateAtPath(doc.actions, path, a),
+                              })
+                      }
+                    />
+                  </div>
+                  <MacroEditorBottomPanel
                     actions={doc.actions}
-                    filterQuery={listFilter}
-                    selectedPath={selectedPath}
-                    activePath={activePath}
-                    followTail={recording}
-                    readOnly={editorLocked}
-                    confirmDeleteAction={confirmationsPrefs.deleteAction}
                     issues={validationIssues}
-                    onFixIssue={onFixIssue}
-                    pulsePathKey={pulsePathKey}
-                    onSelect={(path) => setSelectedPath(path)}
-                    onReorder={(from, to) => {
-                      const next = reorderAtPath(doc.actions, from, to);
-                      if (next) updateDoc({ ...doc, actions: next });
-                    }}
-                    onRemove={onRemove}
-                    onRemoveMany={onRemoveMany}
-                    onDuplicate={onDuplicate}
-                    onDuplicateMany={onDuplicateMany}
-                    onMove={onMove}
-                    onMoveMany={onMoveMany}
-                    onRunFrom={
-                      recording ? undefined : (path) => void onRunFrom(path)
+                    running={
+                      engineState === "running" || engineState === "paused"
                     }
-                    onInsertBefore={onInsertBefore}
-                    onInsertAfter={onInsertAfter}
-                    onPasteAfter={onPasteAfter}
-                    onAddKind={addAction}
-                    onOpenAddMenu={() => setAddMenuOpen(true)}
-                    onEmptyAdd={() => addAction("mouse.click")}
-                    addMenuItems={buildActionAddMenu(addAction, t)}
-                    addMenuOpen={addMenuOpen}
-                    onAddMenuOpenChange={setAddMenuOpen}
-                    onStartRecord={
-                      recording ? undefined : () => void onStartRecord()
-                    }
-                    onApplyPreset={(name) => void onApplyPreset(name)}
-                    onApplyTemplate={(id) => {
-                      if (editorLocked || recording) return;
-                      const built = buildTemplateActions(
-                        id as MacroTemplateId,
-                      );
-                      if (!built.length) return;
-                      updateDoc({
-                        ...docRef.current,
-                        actions: [...docRef.current.actions, ...built],
-                      });
-                      toast.success(t("macros.announce.inserted"));
-                    }}
-                    onClearSelection={() => setSelectedPath(null)}
-                    onUndo={editorLocked ? undefined : undo}
-                    onRedo={editorLocked ? undefined : redo}
-                    canUndo={canUndo}
-                    canRedo={canRedo}
-                    onChangeAction={(path, a) =>
-                      updateDoc({
-                        ...doc,
-                        actions: updateAtPath(doc.actions, path, a),
-                      })
-                    }
-                    onAddToBranch={addToBranchAt}
+                    macroId={macroId}
+                    historyTick={historyTick}
+                    activeRunId={activeRunId}
+                    journalLines={journalLines}
+                    onClearJournal={onClearJournal}
+                    journalHighlight={doc.name || macroId}
+                    journalFocusToken={journalFocusToken}
+                    onSelectIssue={focusIssueRow}
+                    onSelectPath={(path) => setSelectedPath(path)}
                   />
                 </div>
               </div>
@@ -1815,7 +2000,11 @@ export function MacroEditorView({
                 </MacroEditorTabPanel>
                 <MacroEditorTabPanel id="journal" active={editorTab}>
                   <EditorPane narrow>
-                    <MacroJournalPreview onOpenJournal={onOpenJournal} />
+                    <MacroJournalPreview
+                      lines={journalLines}
+                      onClear={onClearJournal ?? (() => undefined)}
+                      highlightNeedle={doc.name || macroId}
+                    />
                     <RuntimeVarsPanel actions={doc.actions} live />
                   </EditorPane>
                 </MacroEditorTabPanel>
@@ -1836,6 +2025,16 @@ export function MacroEditorView({
                 else addAction(action.type);
               }
         }
+      />
+      <AhkImportPreviewDialog
+        open={ahkPreview != null}
+        preview={ahkPreview}
+        busy={ahkBusy}
+        onCancel={() => {
+          setAhkPreview(null);
+          setAhkPendingDoc(null);
+        }}
+        onConfirm={() => void confirmAhkImport()}
       />
     </div>
   );

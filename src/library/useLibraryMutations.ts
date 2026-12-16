@@ -10,6 +10,18 @@ import {
 import type { useT } from "../i18n";
 import type { useToast } from "../ui/shell";
 import { DEFAULT_CLICKER } from "../clicker/clickerTypes";
+import {
+  clickerTemplateDefaultName,
+  getClickerTemplate,
+  type ClickerTemplateId,
+} from "../clicker/clickerTemplates";
+import {
+  buildTemplateActions,
+  templateDefaultName,
+  type MacroTemplateId,
+} from "../macros/macroTemplates";
+import type { MacroDocument } from "../macros/types";
+import { sanitizeMacroDocument } from "../macros/types";
 import { computeFolderReorderIds } from "./libFolderOrder";
 import {
   patchFoldersAfterFolderMove,
@@ -75,6 +87,97 @@ export function useLibraryMutations({
       return folderNavKey(folder.id);
     } catch (e) {
       toast.error(errMessage(e, t("automations.toast.moveFail")));
+      return null;
+    }
+  }
+
+  /** Create macro from built-in template, seed actions, open editor. */
+  async function createMacroFromTemplate(
+    templateId: MacroTemplateId,
+    folderId: string | null,
+  ): Promise<string | null> {
+    const actions = buildTemplateActions(templateId);
+    if (!actions.length) return null;
+    const baseName = templateDefaultName(templateId);
+    try {
+      const created = await invoke<MacroDocument>("create_saved_macro", {
+        name: baseName,
+      });
+      const id = created.name;
+      const loaded = sanitizeMacroDocument(
+        await invoke<MacroDocument>("load_saved_macro", { name: id }),
+      );
+      const next: MacroDocument = {
+        ...loaded,
+        actions,
+      };
+      await invoke("save_saved_macro", { id, doc: next });
+      if (folderId) {
+        await invoke("move_library_item_cmd", {
+          kind: "macro",
+          id,
+          folderId,
+          beforeId: null,
+        });
+      }
+      bump();
+      toast.success(t("shell.macroCreated"));
+      const folder =
+        folderId == null
+          ? null
+          : ({
+              id: folderId,
+              name: "",
+              sortOrder: 0,
+              parentId: null,
+            } satisfies AutomationFolderOption);
+      const row = stubRow("macro", id, id, folder);
+      onOpen(row);
+      return rowDomKey(row);
+    } catch (e) {
+      toast.error(errMessage(e, t("shell.createMacroFailed")));
+      return null;
+    }
+  }
+
+  /** Create clicker from built-in template, seed config, open studio. */
+  async function createClickerFromTemplate(
+    templateId: ClickerTemplateId,
+    folderId: string | null,
+  ): Promise<string | null> {
+    const tpl = getClickerTemplate(templateId);
+    if (!tpl) return null;
+    const baseName = clickerTemplateDefaultName(templateId);
+    try {
+      const config = tpl.build();
+      await invoke("save_clicker_preset", {
+        name: baseName,
+        config,
+      });
+      if (folderId) {
+        await invoke("move_library_item_cmd", {
+          kind: "clicker",
+          id: baseName,
+          folderId,
+          beforeId: null,
+        });
+      }
+      bump();
+      toast.success(t("shell.clickerCreated"));
+      const folder =
+        folderId == null
+          ? null
+          : ({
+              id: folderId,
+              name: "",
+              sortOrder: 0,
+              parentId: null,
+            } satisfies AutomationFolderOption);
+      const row = stubRow("clicker", baseName, baseName, folder);
+      onOpen(row);
+      return rowDomKey(row);
+    } catch (e) {
+      toast.error(errMessage(e, t("shell.createClickerFailed")));
       return null;
     }
   }
@@ -527,6 +630,8 @@ export function useLibraryMutations({
   return {
     commitCreateFolder,
     commitCreateItem,
+    createMacroFromTemplate,
+    createClickerFromTemplate,
     startFolderRename,
     applyFolderRename,
     renameFolder,

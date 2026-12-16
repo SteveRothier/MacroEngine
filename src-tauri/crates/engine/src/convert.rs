@@ -325,6 +325,7 @@ fn action_drop_label(action: &ActionNode) -> &'static str {
         ActionNode::ScreenImage { .. } => "screen.image",
         ActionNode::TextType { .. } => "text.type",
         ActionNode::MetaComment { .. } => "meta.comment",
+        ActionNode::MetaGroup { .. } => "meta.group",
         _ => "other",
     }
 }

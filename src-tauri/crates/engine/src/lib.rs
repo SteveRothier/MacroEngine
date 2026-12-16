@@ -13,10 +13,14 @@ pub mod condition_probe;
 pub mod convert;
 pub mod env;
 pub mod event_bus;
+pub mod event_sync;
 pub mod hotkeys;
 pub mod input;
 pub mod json_path;
 pub mod library_backup;
+pub mod library_revisions;
+pub mod pack_backup;
+pub mod profile_backup;
 pub mod library_index;
 pub mod macro_catalog;
 pub mod macro_library;
@@ -29,6 +33,8 @@ pub mod record;
 pub mod scheduler;
 pub mod schema;
 pub mod screen_match;
+pub mod ocr_ops;
+pub mod ahk_import;
 pub mod uia_ops;
 pub mod window_ops;
 pub mod settings;
@@ -55,6 +61,18 @@ pub use convert::{
     convert_library_item, ConvertError, ConvertMode, ConvertReport, ConvertResult,
 };
 pub use library_backup::{export_library_zip, import_library_zip, LibraryBackupError};
+pub use library_revisions::{
+    list_revisions, read_current, read_revision, restore_revision, snapshot_before_save,
+    RevisionError, RevisionMeta,
+};
+pub use pack_backup::{
+    export_pack_zip, import_pack_zip, peek_pack_zip, PackBackupError, PackManifest,
+    PackZipImportResult, PackZipPeek,
+};
+pub use profile_backup::{
+    export_profile_zip, import_profile_zip, peek_profile_zip, ProfileBackupError,
+    ProfileZipImportResult, ProfileZipManifest, ProfileZipPeek,
+};
 pub use library_index::{
     assert_not_locked, create_library_folder, delete_library_folder, enrich_macro_summaries,
     get_library_index, is_locked, list_library_items, list_library_items_from_index, load_index,
@@ -91,6 +109,15 @@ pub use quick_access::{
     Favorites, QuickAccess, QuickAccessError, QuickKind, RecentEntry, RecentRunStatus, MAX_RECENT,
 };
 pub use record::{postprocess_actions, RecordOptions, RecordPostProcess, RecordSession};
+pub use screen_match::{capture_template_png_at, ScreenMatchError};
+pub use ocr_ops::{ocr_screen_region, OcrError};
+pub use ahk_import::{
+    import_ahk_from_path, import_ahk_source, AhkImportError, AhkImportResult, AhkImportWarning,
+};
+pub use uia_ops::{
+    invoke_control, list_window_controls, set_control_value, uia_element_from_point,
+    UiaElementInfo, WindowControlInfo,
+};
 pub use schema::{
     macro_to_json, parse_macro_json, ActionNode, CompareOp, Condition, HttpHeader, KeyMods,
     MacroDocument, MacroProcessFilterMode, MacroValue, Operand, SchemaError, Trigger,

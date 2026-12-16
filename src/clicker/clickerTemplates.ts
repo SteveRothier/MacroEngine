@@ -14,10 +14,33 @@ export type ClickerTemplateId =
   | "corner-safety"
   | "fixed-target-limited";
 
+/** Ordered catalog for biblio / menus. */
+export const CLICKER_TEMPLATE_IDS: ClickerTemplateId[] = [
+  "cps-cursor",
+  "grid-3-points",
+  "edge-zones",
+  "high-cps-pulse",
+  "corner-safety",
+  "fixed-target-limited",
+];
+
 export type ClickerTemplate = {
   id: ClickerTemplateId;
   build: () => ClickerConfigPayload;
 };
+
+/** Default document name when creating from biblio. */
+export function clickerTemplateDefaultName(id: ClickerTemplateId): string {
+  const map: Record<ClickerTemplateId, string> = {
+    "cps-cursor": "Clicker curseur",
+    "grid-3-points": "Grille 3 points",
+    "edge-zones": "Zones bords",
+    "high-cps-pulse": "Pulse CPS élevé",
+    "corner-safety": "Coins sécurisés",
+    "fixed-target-limited": "Cible fixe limitée",
+  };
+  return map[id];
+}
 
 function gridPoints(): ClickPoint[] {
   return [
@@ -140,6 +163,12 @@ export const CLICKER_TEMPLATES: readonly ClickerTemplate[] = [
     }),
   },
 ] as const;
+
+export function getClickerTemplate(
+  id: ClickerTemplateId,
+): ClickerTemplate | undefined {
+  return CLICKER_TEMPLATES.find((t) => t.id === id);
+}
 
 export function clickerTemplateLabel(
   t: TFunction,

@@ -65,6 +65,18 @@ pub enum EngineEvent {
         path: Vec<usize>,
         repeat: u32,
     },
+    ActionFinished {
+        index: usize,
+        path: Vec<usize>,
+        repeat: u32,
+        ok: bool,
+        duration_ms: u64,
+    },
+    /// Native breakpoint: VM already paused the gate; shell should transition to Paused.
+    BreakpointHit {
+        index: usize,
+        path: Vec<usize>,
+    },
     /// Runtime variable snapshot (name → display string) during macro playback.
     EnvSnapshot {
         vars: Vec<(String, String)>,

@@ -274,6 +274,56 @@ function validateAction(
         "",
       );
       break;
+    case "screen.ocr":
+      emptyRequired(issues, path, pathKey, "destVar", action.destVar);
+      pushOffscreenPair(
+        issues,
+        path,
+        pathKey,
+        action.x,
+        action.y,
+        bounds,
+        (a, nx, ny) =>
+          a.type === "screen.ocr" ? { ...a, x: nx, y: ny } : a,
+        "",
+      );
+      pushOffscreenPair(
+        issues,
+        path,
+        pathKey,
+        action.x2,
+        action.y2,
+        bounds,
+        (a, nx, ny) =>
+          a.type === "screen.ocr" ? { ...a, x2: nx, y2: ny } : a,
+        ":end",
+      );
+      break;
+    case "wait.ocr":
+      emptyRequired(issues, path, pathKey, "contains", action.contains);
+      pushOffscreenPair(
+        issues,
+        path,
+        pathKey,
+        action.x,
+        action.y,
+        bounds,
+        (a, nx, ny) =>
+          a.type === "wait.ocr" ? { ...a, x: nx, y: ny } : a,
+        "",
+      );
+      pushOffscreenPair(
+        issues,
+        path,
+        pathKey,
+        action.x2,
+        action.y2,
+        bounds,
+        (a, nx, ny) =>
+          a.type === "wait.ocr" ? { ...a, x2: nx, y2: ny } : a,
+        ":end",
+      );
+      break;
     case "http.request":
       emptyRequired(issues, path, pathKey, "url", action.url);
       break;

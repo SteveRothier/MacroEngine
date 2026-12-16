@@ -10,14 +10,19 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  CalendarClock,
   Clock,
   ExternalLink,
   Folder,
   FolderInput,
   FolderPlus,
   LayoutGrid,
+  LayoutTemplate,
+  Layers,
   Link2,
   MousePointer2,
+  Package,
+  PackagePlus,
   PenLine,
   Plus,
   Search,
@@ -26,8 +31,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import type { SettingsSection } from "../app/types";
+import { profileOwnsItem } from "../profiles/profileStore";
+import { useProfiles } from "../profiles/useProfiles";
 import { useUnifiedAutomations } from "../automations/useUnifiedAutomations";
 import { buildAutomationRowMenuItems } from "../automations/automationRowMenuItems";
 import { automationRowMenuIcons } from "../automations/automationRowMenuIcons";
@@ -77,10 +84,29 @@ import { useLibPointerDnd } from "./useLibPointerDnd";
 import { useLibraryMutations } from "./useLibraryMutations";
 import { libraryEmptyForBrowse, libraryEmptyForScope } from "./libraryEmpty";
 import { pickAndImportLibraryFile } from "../automations/libraryFileIo";
+import {
+  commitPackZipImport,
+  exportPackZip,
+  pickAndPeekPackZip,
+} from "../packs/packIo";
+import {
+  formatRevisionLabel,
+  listItemRevisions,
+  restoreItemRevision,
+} from "./revisionIo";
+import { RevisionCompareDialog } from "./RevisionCompareDialog";
 import { confirmAction } from "../ui";
 import { LIB_ICON_ACCENTS } from "./libIconAccent";
 import { libraryItemMatchesTag } from "./libraryItemTags";
 import { MacroClickerGuide } from "../automations/MacroClickerGuide";
+import {
+  MACRO_TEMPLATE_IDS,
+  templateLabelKey,
+} from "../macros/macroTemplates";
+import {
+  CLICKER_TEMPLATE_IDS,
+  clickerTemplateLabel,
+} from "../clicker/clickerTemplates";
 
 export type LibraryCreateRequest = {
   kind: AutomationRow["kind"] | "folder";
@@ -199,7 +225,9 @@ export function WorkspaceLibrary({
   onOpenSettings,
 }: WorkspaceLibraryProps) {
   const t = useT();
+  const { locale } = useLocale();
   const toast = useToast();
+  const { activeProfile } = useProfiles();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -264,6 +292,10 @@ export function WorkspaceLibrary({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [clearSelection, selectedKeys.size]);
   const [ctxItems, setCtxItems] = useState<MenuItemDef[]>([]);
+  const [compareTarget, setCompareTarget] = useState<{
+    row: AutomationRow;
+    revisionId?: string;
+  } | null>(null);
   const ctxMenu = useContextMenuState();
   const foldersRef = useRef<AutomationFolderOption[]>([]);
   const rowsRef = useRef<AutomationRow[]>([]);
@@ -445,18 +477,38 @@ export function WorkspaceLibrary({
     () => sortRowsByRecentOrder(activeBrowse, recentOrder).filter(matchQuery),
     [activeBrowse, matchQuery, recentOrder],
   );
+  const profileVisible = useMemo(
+    () =>
+      activeBrowse
+        .filter((r) => profileOwnsItem(activeProfile, r.kind, r.id))
+        .filter(matchQuery),
+    [activeBrowse, activeProfile, matchQuery],
+  );
   const navEntries = useMemo(
     () =>
       buildNavigationEntries({
         scope,
         favVisible,
         recentVisible,
+        profileVisible,
         folderTree,
         unfiledRows,
         isNodeOpen,
       }),
-    [favVisible, folderTree, isNodeOpen, recentVisible, scope, unfiledRows],
+    [
+      favVisible,
+      folderTree,
+      isNodeOpen,
+      profileVisible,
+      recentVisible,
+      scope,
+      unfiledRows,
+    ],
   );
+
+  useEffect(() => {
+    if (scope === "profile" && !activeProfile) setScope("all");
+  }, [activeProfile, scope]);
 
   /** Expand ancestors + scroll the active document into the tree. */
   const syncedActiveKeyRef = useRef<string | null>(null);
@@ -501,6 +553,8 @@ export function WorkspaceLibrary({
   const {
     commitCreateFolder,
     commitCreateItem,
+    createMacroFromTemplate,
+    createClickerFromTemplate,
     startFolderRename,
     applyFolderRename,
     renameFolder,
@@ -671,6 +725,98 @@ export function WorkspaceLibrary({
     }
   }, [bump, onOpen, onRefresh, t, toast]);
 
+  const exportSelectionAsPack = useCallback(async () => {
+    const macros = selectedRows
+      .filter((r) => r.kind === "macro")
+      .map((r) => r.id);
+    const clickers = selectedRows
+      .filter((r) => r.kind === "clicker")
+      .map((r) => r.id);
+    if (macros.length === 0 && clickers.length === 0) return;
+    try {
+      const name =
+        selectedRows.length === 1
+          ? selectedRows[0]!.name
+          : `Pack (${selectedRows.length})`;
+      const result = await exportPackZip({
+        name,
+        macroIds: macros,
+        clickerIds: clickers,
+      });
+      if (!result.ok) return;
+      toast.success(t("automations.io.packExportOk"));
+    } catch {
+      toast.error(t("automations.io.packExportFail"));
+    }
+  }, [selectedRows, t, toast]);
+
+  const importPackFile = useCallback(async () => {
+    try {
+      const knownMacroIds = new Set(
+        allRows.filter((r) => r.kind === "macro").map((r) => r.id),
+      );
+      const knownClickerIds = new Set(
+        allRows.filter((r) => r.kind === "clicker").map((r) => r.id),
+      );
+      const picked = await pickAndPeekPackZip({
+        knownMacroIds,
+        knownClickerIds,
+      });
+      if (picked.status === "cancel") return;
+      if (picked.status === "invalid") {
+        toast.error(t("automations.io.packImportFail"));
+        return;
+      }
+      const { preview, path } = picked;
+      const missingParts = [
+        ...preview.missingMacros,
+        ...preview.missingClickers,
+      ];
+      const remapParts = [
+        ...Object.entries(preview.remappedMacros).map(
+          ([from, to]) => `${from}→${to}`,
+        ),
+        ...Object.entries(preview.remappedClickers).map(
+          ([from, to]) => `${from}→${to}`,
+        ),
+      ];
+      const missing =
+        missingParts.length > 0
+          ? t("automations.io.packImportMissing", {
+              list: missingParts.slice(0, 6).join(", "),
+            })
+          : "";
+      const remap =
+        remapParts.length > 0
+          ? t("automations.io.packImportRemap", {
+              list: remapParts.slice(0, 6).join(", "),
+            })
+          : "";
+      const ok = await confirmAction({
+        title: t("automations.io.packImportTitle"),
+        message: t("automations.io.packImportMessage", {
+          name: preview.name,
+          macros: preview.macroIds.length,
+          clickers: preview.clickerIds.length,
+          missing,
+          remap,
+        }),
+        confirmLabel: t("automations.io.packImportConfirm"),
+      });
+      if (!ok) return;
+      const committed = await commitPackZipImport(path, false);
+      if (!committed) {
+        toast.error(t("automations.io.packImportFail"));
+        return;
+      }
+      bump();
+      onRefresh?.();
+      toast.success(t("automations.io.packImportOk"));
+    } catch {
+      toast.error(t("automations.io.packImportFail"));
+    }
+  }, [allRows, bump, onRefresh, t, toast]);
+
   const openSelected = useCallback(() => {
     const MAX_OPEN = 12;
     for (const row of selectedRows.slice(0, MAX_OPEN)) onOpen(row);
@@ -839,6 +985,37 @@ export function WorkspaceLibrary({
       onSelect: () =>
         startCreateItem("clicker", focusedFolder?.id ?? null),
     },
+    {
+      id: "from-template",
+      label: t("macros.menu.empty.fromTemplate"),
+      icon: <LayoutTemplate size={14} aria-hidden />,
+      submenu: MACRO_TEMPLATE_IDS.map((tid) => ({
+        id: `tpl-${tid}`,
+        label: t(templateLabelKey(tid)),
+        icon: <LayoutTemplate size={14} aria-hidden />,
+        onSelect: () =>
+          void createMacroFromTemplate(tid, focusedFolder?.id ?? null),
+      })),
+    },
+    {
+      id: "from-clicker-template",
+      label: t("automations.create.fromClickerTemplate"),
+      icon: <MousePointer2 size={14} aria-hidden />,
+      submenu: CLICKER_TEMPLATE_IDS.map((tid) => ({
+        id: `ctpl-${tid}`,
+        label: clickerTemplateLabel(t, tid),
+        icon: <MousePointer2 size={14} aria-hidden />,
+        onSelect: () =>
+          void createClickerFromTemplate(tid, focusedFolder?.id ?? null),
+      })),
+    },
+    { id: "sep-pack", label: "", separator: true },
+    {
+      id: "import-pack",
+      label: t("automations.io.packImport"),
+      icon: <PackagePlus size={14} aria-hidden />,
+      onSelect: () => void importPackFile(),
+    },
     { id: "sep-show", label: "", separator: true },
     {
       id: "show",
@@ -875,6 +1052,16 @@ export function WorkspaceLibrary({
           icon: <Clock size={14} aria-hidden />,
           onSelect: () => selectScope("recent"),
         },
+        ...(activeProfile
+          ? [
+              {
+                id: "show-profile",
+                label: t("profiles.libFilter"),
+                icon: <Layers size={14} aria-hidden />,
+                onSelect: () => selectScope("profile"),
+              },
+            ]
+          : []),
       ],
     },
   ];
@@ -895,25 +1082,62 @@ export function WorkspaceLibrary({
   function openItemMenu(e: MouseEvent, row: AutomationRow) {
     e.preventDefault();
     e.stopPropagation();
-    const items = buildAutomationRowMenuItems(row, t, {
-      onOpen: () => onOpen(row),
-      onLaunch: () => void launchRow(row),
-      onRename: () => void renameRow(row),
-      onDuplicate: () => void duplicateRow(row),
-      onToggleFavorite: () => void toggleFavorite(row),
-      onSetIconAccent: (accent) => void setItemIcon(row, accent),
-      iconAccentOptions,
-      onLock: () => void setLocked(row, true),
-      onUnlock: () => void setLocked(row, false),
-      onReveal: () => void revealRow(row),
-      moveFolders: folders,
-      onMoveToFolder: (folder) => void moveRow(row, folder),
-      onConvertTo: (toKind) => void convertRow(row, toKind),
-      onDelete: () => void deleteRow(row),
-      icons: automationRowMenuIcons(),
-    });
-    setCtxItems(items);
-    ctxMenu.openFromEvent(e);
+    const x = e.clientX;
+    const y = e.clientY;
+    void (async () => {
+      let historyItems: { id: string; label: string }[] = [];
+      try {
+        const revs = await listItemRevisions(row.kind, row.id);
+        historyItems = revs.map((r) => ({
+          id: r.id,
+          label: formatRevisionLabel(r.savedAt, locale),
+        }));
+      } catch {
+        historyItems = [];
+      }
+      const items = buildAutomationRowMenuItems(row, t, {
+        onOpen: () => onOpen(row),
+        onLaunch: () => void launchRow(row),
+        onRename: () => void renameRow(row),
+        onDuplicate: () => void duplicateRow(row),
+        onToggleFavorite: () => void toggleFavorite(row),
+        onSetIconAccent: (accent) => void setItemIcon(row, accent),
+        iconAccentOptions,
+        onLock: () => void setLocked(row, true),
+        onUnlock: () => void setLocked(row, false),
+        onReveal: () => void revealRow(row),
+        historyItems,
+        onCompareRevisions: (revisionId) => {
+          setCompareTarget({ row, revisionId });
+        },
+        onRestoreRevision: (revisionId) => {
+          void (async () => {
+            const ok = await confirmAction({
+              title: t("automations.menu.row.history"),
+              message: t("automations.menu.row.historyRestore"),
+              confirmLabel: t("automations.menu.row.historyRestoreConfirm"),
+            });
+            if (!ok) return;
+            try {
+              await restoreItemRevision(row.kind, row.id, revisionId);
+              bump();
+              onRefresh?.();
+              onOpen(row);
+              toast.success(t("automations.menu.row.historyRestoreOk"));
+            } catch {
+              toast.error(t("automations.menu.row.historyRestoreFail"));
+            }
+          })();
+        },
+        moveFolders: folders,
+        onMoveToFolder: (folder) => void moveRow(row, folder),
+        onConvertTo: (toKind) => void convertRow(row, toKind),
+        onDelete: () => void deleteRow(row),
+        icons: automationRowMenuIcons(),
+      });
+      setCtxItems(items);
+      ctxMenu.openAt(x, y);
+    })();
   }
 
   function openFolderMenu(e: MouseEvent, folder: AutomationFolderOption) {
@@ -946,6 +1170,14 @@ export function WorkspaceLibrary({
     })),
   ];
 
+  const profileBadgeFor = useCallback(
+    (row: AutomationRow) =>
+      profileOwnsItem(activeProfile, row.kind, row.id)
+        ? t("profiles.libBadge")
+        : null,
+    [activeProfile, t],
+  );
+
   const treeHandlers: LibTreeFolderHandlers = {
     onToggle: toggleExpanded,
     onFolderContextMenu: openFolderMenu,
@@ -962,6 +1194,7 @@ export function WorkspaceLibrary({
     onStartItemRename: startRowRename,
     onCommitItemRename: applyRowRename,
     onFocusItem: (r) => setFocusKey(rowDomKey(r)),
+    profileBadgeFor,
   };
 
   function openEmptyMenu(e: MouseEvent) {
@@ -1098,6 +1331,7 @@ export function WorkspaceLibrary({
         draggingKey={draggingKey}
         dropIndicator={dropIndicator}
         editingKey={editingKey}
+        profileBadge={profileBadgeFor(row)}
         selectedKeys={selectedKeys}
         openOnSingleClick={openOnSingleClick}
         onOpen={openRow}
@@ -1253,6 +1487,8 @@ export function WorkspaceLibrary({
             renderItemList(favVisible)
           ) : scope === "recent" ? (
             renderItemList(recentVisible)
+          ) : scope === "profile" ? (
+            renderItemList(profileVisible)
           ) : folderTree.length === 0 &&
             unfiledRows.length === 0 &&
             !draftFolder &&
@@ -1278,6 +1514,7 @@ export function WorkspaceLibrary({
                       focusKey={focusKey}
                       draggingKey={draggingKey}
                       dropIndicator={dropIndicator}
+                      profileBadge={profileBadgeFor(row)}
                       editingKey={editingKey}
                       selectedKeys={selectedKeys}
                       openOnSingleClick={openOnSingleClick}
@@ -1382,6 +1619,7 @@ export function WorkspaceLibrary({
                         focusKey={focusKey}
                         draggingKey={draggingKey}
                         dropIndicator={dropIndicator}
+                        profileBadge={profileBadgeFor(row)}
                         editingKey={editingKey}
                         selectedKeys={selectedKeys}
                         openOnSingleClick={openOnSingleClick}
@@ -1426,6 +1664,24 @@ export function WorkspaceLibrary({
         }}
         ariaLabel={t("shell.library.aria")}
       />
+
+      {compareTarget ? (
+        <RevisionCompareDialog
+          open
+          kind={compareTarget.row.kind}
+          itemId={compareTarget.row.id}
+          itemName={compareTarget.row.name}
+          initialLeftId={compareTarget.revisionId}
+          onClose={() => setCompareTarget(null)}
+          onRestored={() => {
+            bump();
+            onRefresh?.();
+            onOpen(compareTarget.row);
+            toast.success(t("automations.menu.row.historyRestoreOk"));
+          }}
+          onError={(msg) => toast.error(msg)}
+        />
+      ) : null}
 
       {dragGhost
         ? createPortal(
@@ -1498,6 +1754,16 @@ export function WorkspaceLibrary({
                 </DropdownMenu>
               </span>
             </Tooltip>
+            <Tooltip content={t("automations.io.packExport")} side="top">
+              <button
+                type="button"
+                className="caster-lib-chip caster-lib-selection-btn"
+                aria-label={t("automations.io.packExport")}
+                onClick={() => void exportSelectionAsPack()}
+              >
+                <Package size={13} aria-hidden />
+              </button>
+            </Tooltip>
             <Tooltip
               content={t("automations.confirm.deleteTitle")}
               side="top"
@@ -1539,17 +1805,41 @@ export function WorkspaceLibrary({
             </span>
           </span>
           {onOpenSettings ? (
-            <Tooltip content={t("shell.navSettings")} side="top">
-              <button
-                type="button"
-                className="caster-lib-footer-settings"
-                aria-label={t("shell.navSettings")}
-                onClick={() => onOpenSettings("application")}
-                onContextMenu={(e) => e.stopPropagation()}
-              >
-                <Settings size={15} aria-hidden strokeWidth={1.75} />
-              </button>
-            </Tooltip>
+            <>
+              <Tooltip content={t("shell.navProfiles")} side="top">
+                <button
+                  type="button"
+                  className="caster-lib-footer-settings"
+                  aria-label={t("shell.navProfiles")}
+                  onClick={() => onOpenSettings("profiles")}
+                  onContextMenu={(e) => e.stopPropagation()}
+                >
+                  <Layers size={15} aria-hidden strokeWidth={1.75} />
+                </button>
+              </Tooltip>
+              <Tooltip content={t("shell.navScheduler")} side="top">
+                <button
+                  type="button"
+                  className="caster-lib-footer-settings"
+                  aria-label={t("shell.navScheduler")}
+                  onClick={() => onOpenSettings("scheduler")}
+                  onContextMenu={(e) => e.stopPropagation()}
+                >
+                  <CalendarClock size={15} aria-hidden strokeWidth={1.75} />
+                </button>
+              </Tooltip>
+              <Tooltip content={t("shell.navSettings")} side="top">
+                <button
+                  type="button"
+                  className="caster-lib-footer-settings"
+                  aria-label={t("shell.navSettings")}
+                  onClick={() => onOpenSettings("application")}
+                  onContextMenu={(e) => e.stopPropagation()}
+                >
+                  <Settings size={15} aria-hidden strokeWidth={1.75} />
+                </button>
+              </Tooltip>
+            </>
           ) : null}
         </div>
       </footer>

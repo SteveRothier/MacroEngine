@@ -5,6 +5,8 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   "hotkeys",
   "security",
   "data",
+  "profiles",
+  "scheduler",
 ];
 
 const LEGACY_SETTINGS_SECTIONS: Record<string, SettingsSection> = {

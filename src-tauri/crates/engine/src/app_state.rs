@@ -2725,6 +2725,8 @@ mod tests {
             delay_scale: 1.0,
             on_error: Default::default(),
             tags: Vec::new(),
+            kind: None,
+            params: Vec::new(),
             actions: vec![
                 ActionNode::Delay {
                     id: "d0".into(),
@@ -2765,6 +2767,8 @@ mod tests {
             delay_scale: 1.0,
             on_error: Default::default(),
             tags: Vec::new(),
+            kind: None,
+            params: Vec::new(),
             actions: vec![
                 ActionNode::Delay {
                     id: "d0".into(),
@@ -2815,6 +2819,8 @@ mod tests {
             delay_scale: 1.0,
             on_error: Default::default(),
             tags: Vec::new(),
+            kind: None,
+            params: Vec::new(),
             actions: vec![ActionNode::Delay {
                 id: "d0".into(),
                 ms: 500, enabled: None, repeat: None, note: None, breakpoint: None}],

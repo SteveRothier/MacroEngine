@@ -134,43 +134,43 @@ html[data-window="zones"] #root {
 }
 
 [data-theme="dark"] {
-  /* Prefer Caster shell tokens when present (Graphite & Copper). */
-  --bg: var(--caster-bg-app, #0e0e10);
-  --bg-elev: var(--caster-bg-secondary, #121214);
-  --bg-card: var(--caster-bg-elevated, #1b1b1e);
-  --bg-sidebar: var(--caster-bg-secondary, #121214);
-  --bg-input: var(--caster-bg-input, #1b1b1e);
-  --surface: var(--caster-bg-elevated, #1b1b1e);
-  --surface-alt: var(--caster-bg-active, #242428);
-  --surface-raised: var(--caster-bg-elevated, #1b1b1e);
-  --surface-hover: var(--caster-bg-hover, #222226);
-  --surface-active: var(--caster-accent-selection, color-mix(in srgb, var(--accent) 12%, #1b1b1e));
+  /* Prefer Caster shell tokens when present (Graphite & Copper CDC). */
+  --bg: var(--caster-bg-app, #171717);
+  --bg-elev: var(--caster-bg-secondary, #202020);
+  --bg-card: var(--caster-bg-elevated, #262626);
+  --bg-sidebar: var(--caster-bg-secondary, #202020);
+  --bg-input: var(--caster-bg-input, #262626);
+  --surface: var(--caster-bg-elevated, #262626);
+  --surface-alt: var(--caster-bg-active, #303030);
+  --surface-raised: var(--caster-bg-elevated, #262626);
+  --surface-hover: var(--caster-bg-hover, #2a2a2a);
+  --surface-active: var(--caster-accent-selection, color-mix(in srgb, var(--accent) 12%, #262626));
 
-  --border: var(--caster-border-strong, #36363c);
-  --border-soft: var(--caster-border-subtle, #2a2a2e);
-  --border-strong: var(--caster-border-strong, #36363c);
-  --text: var(--caster-text-primary, #e8e8ea);
-  --muted: var(--caster-text-secondary, #a3a3a8);
-  --label: var(--caster-text-muted, #6e6e74);
+  --border: var(--caster-border-strong, #3A3A3A);
+  --border-soft: var(--caster-border-subtle, #3A3A3A);
+  --border-strong: var(--caster-border-strong, #3A3A3A);
+  --text: var(--caster-text-primary, #E5E5E5);
+  --muted: var(--caster-text-secondary, #929292);
+  --label: var(--caster-text-muted, #929292);
   --text-muted: var(--muted);
-  --text-faint: var(--caster-text-disabled, #525258);
+  --text-faint: var(--caster-text-disabled, #6e6e6e);
 
-  --accent: var(--caster-accent, #b8734a);
-  --accent-hover: var(--caster-accent-hover, #c9865c);
-  --accent-soft: var(--caster-accent-soft, color-mix(in srgb, #b8734a 12%, transparent));
-  --accent-text: var(--caster-accent, #b8734a);
-  --accent-on: var(--caster-accent-contrast, #0e0e10);
+  --accent: var(--caster-accent, #C47B4A);
+  --accent-hover: var(--caster-accent-hover, #DF9A66);
+  --accent-soft: var(--caster-accent-soft, color-mix(in srgb, #C47B4A 12%, transparent));
+  --accent-text: var(--caster-accent, #C47B4A);
+  --accent-on: var(--caster-accent-contrast, #171717);
   --accent-border: color-mix(in srgb, var(--accent) 45%, transparent);
-  --accent-tint-strong: var(--caster-accent-selection, color-mix(in srgb, #b8734a 18%, transparent));
-  --accent-live: #6fa88a;
-  --accent-live-hover: #7fba9a;
-  --accent-live-soft: color-mix(in srgb, #6fa88a 14%, transparent);
+  --accent-tint-strong: var(--caster-accent-selection, color-mix(in srgb, #C47B4A 18%, transparent));
+  --accent-live: #55A878;
+  --accent-live-hover: #6bb88a;
+  --accent-live-soft: color-mix(in srgb, #55A878 14%, transparent);
   --glow-live: none;
   --panel-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
-  --ok: #6fa88a;
-  --ok-soft: color-mix(in srgb, #6fa88a 14%, transparent);
-  --ok-text: #8fc4a6;
+  --ok: #55A878;
+  --ok-soft: color-mix(in srgb, #55A878 14%, transparent);
+  --ok-text: #7fc49a;
 
   --danger: #c87880;
   --danger-bg: color-mix(in srgb, #c87880 14%, transparent);

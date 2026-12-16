@@ -16,37 +16,37 @@
   --caster-text-lg: 16px;
   --caster-text-xl: 18px;
 
-  /* Surfaces — matte graphite
+  /* Surfaces — Graphite & Cuivre CDC
      Scale: app < secondary < library < elevated < active */
-  --caster-bg-app: #0e0e10;
-  --caster-bg-wash: #0e0e10;
-  --caster-bg-secondary: #121214;
-  --caster-bg-library: #141416;
-  --caster-bg-elevated: #1b1b1e;
-  --caster-bg-canvas: #0e0e10;
-  --caster-bg-input: #1b1b1e;
-  --caster-bg-interactive: #1b1b1e;
-  --caster-bg-active: #242428;
-  --caster-bg-hover: color-mix(in srgb, #ffffff 7%, #141416);
+  --caster-bg-app: #171717;
+  --caster-bg-wash: #171717;
+  --caster-bg-secondary: #202020;
+  --caster-bg-library: #202020;
+  --caster-bg-elevated: #262626;
+  --caster-bg-canvas: #171717;
+  --caster-bg-input: #262626;
+  --caster-bg-interactive: #262626;
+  --caster-bg-active: #303030;
+  --caster-bg-hover: color-mix(in srgb, #ffffff 7%, #202020);
   /* Aliases used by shell fallbacks */
   --caster-surface: var(--caster-bg-elevated);
   --caster-surface-2: var(--caster-bg-active);
 
-  --caster-border-subtle: #2a2a2e;
-  --caster-border-strong: #36363c;
+  --caster-border-subtle: #3A3A3A;
+  --caster-border-strong: #3A3A3A;
 
-  --caster-text-primary: #e8e8ea;
-  --caster-text-secondary: #a3a3a8;
-  --caster-text-muted: #6e6e74;
-  --caster-text-disabled: #525258;
+  --caster-text-primary: #E5E5E5;
+  --caster-text-secondary: #929292;
+  --caster-text-muted: #929292;
+  --caster-text-disabled: #6e6e6e;
 
-  /* Default accent = Copper */
-  --caster-accent: #b8734a;
-  --caster-accent-hover: #c9865c;
-  --caster-accent-pressed: #9a5f3a;
-  --caster-accent-soft: color-mix(in srgb, #b8734a 12%, transparent);
-  --caster-accent-selection: color-mix(in srgb, #b8734a 14%, #141416);
-  --caster-accent-contrast: #0e0e10;
+  /* Default accent = Copper CDC */
+  --caster-accent: #C47B4A;
+  --caster-accent-hover: #DF9A66;
+  --caster-accent-pressed: #a8663a;
+  --caster-accent-soft: color-mix(in srgb, #C47B4A 12%, transparent);
+  --caster-accent-selection: color-mix(in srgb, #C47B4A 14%, #202020);
+  --caster-accent-contrast: #171717;
   --caster-focus-ring: 0 0 0 2px color-mix(in srgb, var(--caster-accent) 45%, transparent);
 
   --caster-dur-fast: 120ms;
@@ -56,32 +56,32 @@
   --caster-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Functional (soft) */
-  --caster-status-healthy: #6fa88a;
-  --caster-status-healthy-bg: color-mix(in srgb, #6fa88a 14%, transparent);
+  --caster-status-healthy: #55A878;
+  --caster-status-healthy-bg: color-mix(in srgb, #55A878 14%, transparent);
   --caster-status-attention: #c4a46a;
   --caster-status-attention-bg: color-mix(in srgb, #c4a46a 14%, transparent);
   --caster-status-failed: #c87880;
   --caster-status-failed-bg: color-mix(in srgb, #c87880 14%, transparent);
-  --caster-status-paused: #6e6e74;
-  --caster-status-paused-bg: color-mix(in srgb, #6e6e74 15%, transparent);
-  --caster-status-running: #b8734a;
-  --caster-status-running-bg: color-mix(in srgb, #b8734a 15%, transparent);
+  --caster-status-paused: #929292;
+  --caster-status-paused-bg: color-mix(in srgb, #929292 15%, transparent);
+  --caster-status-running: #C47B4A;
+  --caster-status-running-bg: color-mix(in srgb, #C47B4A 15%, transparent);
   --caster-status-info: #7a8fa3;
   --caster-status-info-bg: color-mix(in srgb, #7a8fa3 14%, transparent);
 
   /* Node / type tones — desaturated graphite family */
   --caster-node-trigger: #a89878;
   --caster-node-logic: #a89878;
-  --caster-node-action: #b8734a;
+  --caster-node-action: #C47B4A;
   --caster-node-delay: #4f8fd8;
-  --caster-node-system: #6e6e74;
+  --caster-node-system: #929292;
 
   --caster-type-macro: #b0b0b6;
   --caster-type-macro-bg: color-mix(in srgb, #b0b0b6 12%, transparent);
   --caster-type-script: #7a8fa3;
   --caster-type-script-bg: color-mix(in srgb, #7a8fa3 12%, transparent);
-  --caster-type-clicker: #6fa88a;
-  --caster-type-clicker-bg: color-mix(in srgb, #6fa88a 14%, transparent);
+  --caster-type-clicker: #55A878;
+  --caster-type-clicker-bg: color-mix(in srgb, #55A878 14%, transparent);
 
   --caster-radius-sm: 4px;
   --caster-radius-md: 5px;
@@ -116,9 +116,9 @@
   --caster-space-6: 28px;
 
   --caster-scrollbar-size: 6px;
-  --caster-scrollbar-track: #0e0e10;
-  --caster-scrollbar-thumb: #36363c;
-  --caster-scrollbar-thumb-hover: #525258;
+  --caster-scrollbar-track: #171717;
+  --caster-scrollbar-thumb: #3A3A3A;
+  --caster-scrollbar-thumb-hover: #525252;
 }
 
 [data-theme="light"] .caster-root,

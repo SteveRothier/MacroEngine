@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Segmented, Switch } from "../ui";
 import { Select } from "../ui/shell";
 import { WheelNumberInput } from "../ui/WheelNumberInput";
 import { useT } from "../i18n";
+import { pickScreenPointDetailed } from "../pick";
 import { isCatalogAction } from "./actionDisclosure";
 import { ConditionEditor } from "./ConditionEditor";
 import {
@@ -12,6 +14,17 @@ import {
 } from "./InlineActionForm";
 import { PointFields } from "./PointFields";
 import type { MacroAction } from "./types";
+import { UiaInspectorDialog } from "./UiaInspectorDialog";
+
+type WindowControlInfo = {
+  name: string;
+  automationId?: string | null;
+  controlType?: string | null;
+  x: number;
+  y: number;
+  w?: number | null;
+  h?: number | null;
+};
 
 export { isCatalogAction };
 
@@ -789,54 +802,7 @@ export function CatalogActionProps({ action, disabled, onChange }: Props) {
 
   if (action.type === "wait.image") {
     return (
-      <Section>
-        <Field label={t("macros.params.imagePath")} full>
-          <input
-            type="text"
-            disabled={disabled}
-            value={action.path}
-            onChange={(e) => onChange({ ...action, path: e.target.value })}
-          />
-        </Field>
-        <Field label={t("macros.params.position")} full>
-          <PointFields
-            x={action.x}
-            y={action.y}
-            disabled={disabled}
-            onChangeXY={(x, y) =>
-              onChange({
-                ...action,
-                x: Math.floor(x ?? 0),
-                y: Math.floor(y ?? 0),
-              })
-            }
-          />
-        </Field>
-        <Field label={t("macros.params.imageThreshold")}>
-          <WheelNumberInput
-            disabled={disabled}
-            min={1}
-            max={100}
-            value={action.threshold ?? 85}
-            onValueChange={(n) =>
-              onChange({
-                ...action,
-                threshold: Math.max(1, Math.min(100, Math.floor(n))),
-              })
-            }
-          />
-        </Field>
-        <Field label={t("macros.params.timeoutMs")}>
-          <WheelNumberInput
-            disabled={disabled}
-            min={0}
-            value={action.timeoutMs ?? 30000}
-            onValueChange={(n) =>
-              onChange({ ...action, timeoutMs: Math.max(0, Math.floor(n)) })
-            }
-          />
-        </Field>
-      </Section>
+      <WaitImageProps action={action} disabled={disabled} onChange={onChange} />
     );
   }
 
@@ -1052,8 +1018,291 @@ export function CatalogActionProps({ action, disabled, onChange }: Props) {
 
   if (action.type === "uia.click" || action.type === "uia.setValue") {
     return (
-      <Section hint={t("macros.params.uiaHint")}>
-        <Field label={t("macros.params.windowTitle")} full>
+      <UiaActionProps action={action} disabled={disabled} onChange={onChange} />
+    );
+  }
+
+  if (action.type === "screen.ocr" || action.type === "wait.ocr") {
+    return (
+      <OcrRegionProps action={action} disabled={disabled} onChange={onChange} />
+    );
+  }
+
+  return null;
+}
+
+function OcrRegionProps({
+  action,
+  disabled,
+  onChange,
+}: {
+  action: Extract<MacroAction, { type: "screen.ocr" | "wait.ocr" }>;
+  disabled?: boolean;
+  onChange: (action: MacroAction) => void;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState<"a" | "b" | null>(null);
+
+  const pickCorner = useCallback(
+    async (which: "a" | "b") => {
+      if (disabled || busy) return;
+      setBusy(which);
+      try {
+        const picked = await pickScreenPointDetailed();
+        if (!picked.ok) return;
+        if (which === "a") {
+          onChange({ ...action, x: picked.point.x, y: picked.point.y });
+        } else {
+          onChange({ ...action, x2: picked.point.x, y2: picked.point.y });
+        }
+      } catch {
+        /* ignore */
+      } finally {
+        setBusy(null);
+      }
+    },
+    [action, busy, disabled, onChange],
+  );
+
+  return (
+    <Section hint={t("macros.params.ocrHint")}>
+      <Field label={t("macros.params.imageRegionStart")} full>
+        <div className="action-props-path-row">
+          <PointFields
+            x={action.x}
+            y={action.y}
+            disabled={disabled}
+            onChangeXY={(x, y) =>
+              onChange({
+                ...action,
+                x: Math.floor(x ?? 0),
+                y: Math.floor(y ?? 0),
+              })
+            }
+          />
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled || busy != null}
+            onClick={() => void pickCorner("a")}
+          >
+            {t("macros.params.ocrPick")}
+          </button>
+        </div>
+      </Field>
+      <Field label={t("macros.params.imageRegionEnd")} full>
+        <div className="action-props-path-row">
+          <PointFields
+            x={action.x2}
+            y={action.y2}
+            disabled={disabled}
+            onChangeXY={(x, y) =>
+              onChange({
+                ...action,
+                x2: Math.floor(x ?? 0),
+                y2: Math.floor(y ?? 0),
+              })
+            }
+          />
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled || busy != null}
+            onClick={() => void pickCorner("b")}
+          >
+            {t("macros.params.ocrPick")}
+          </button>
+        </div>
+      </Field>
+      {action.type === "screen.ocr" ? (
+        <Field label={t("macros.params.destVar")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.destVar}
+            onChange={(e) =>
+              onChange({ ...action, destVar: e.target.value })
+            }
+          />
+        </Field>
+      ) : (
+        <>
+          <Field label={t("macros.params.ocrContains")} full>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.contains}
+              onChange={(e) =>
+                onChange({ ...action, contains: e.target.value })
+              }
+            />
+          </Field>
+          <Field label={t("macros.params.timeoutMs")}>
+            <WheelNumberInput
+              disabled={disabled}
+              min={0}
+              value={action.timeoutMs ?? 30000}
+              onValueChange={(n) =>
+                onChange({
+                  ...action,
+                  timeoutMs: Math.max(0, Math.floor(n)),
+                })
+              }
+            />
+          </Field>
+          <Field label={t("macros.params.destVar")} full>
+            <input
+              type="text"
+              disabled={disabled}
+              value={action.destVar ?? ""}
+              onChange={(e) =>
+                onChange({
+                  ...action,
+                  destVar: e.target.value || null,
+                })
+              }
+            />
+          </Field>
+        </>
+      )}
+    </Section>
+  );
+}
+
+function WaitImageProps({
+  action,
+  disabled,
+  onChange,
+}: {
+  action: Extract<MacroAction, { type: "wait.image" }>;
+  disabled?: boolean;
+  onChange: (action: MacroAction) => void;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+
+  const captureTemplate = useCallback(async () => {
+    if (disabled || busy) return;
+    setBusy(true);
+    try {
+      const picked = await pickScreenPointDetailed();
+      if (!picked.ok) return;
+      const path = await invoke<string>("capture_template_png_at", {
+        x: picked.point.x,
+        y: picked.point.y,
+        size: 64,
+      });
+      onChange({
+        ...action,
+        path,
+        x: picked.point.x - 32,
+        y: picked.point.y - 32,
+      });
+    } catch {
+      /* ignore */
+    } finally {
+      setBusy(false);
+    }
+  }, [action, busy, disabled, onChange]);
+
+  return (
+    <Section hint={t("macros.params.imageCaptureHint")}>
+      <Field label={t("macros.params.imagePath")} full hint={t("macros.params.imagePathHint")}>
+        <div className="action-props-path-row">
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.path}
+            onChange={(e) => onChange({ ...action, path: e.target.value })}
+          />
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled || busy}
+            onClick={() => void captureTemplate()}
+          >
+            {t("macros.params.imageCapture")}
+          </button>
+        </div>
+      </Field>
+      <Field label={t("macros.params.position")} full>
+        <PointFields
+          x={action.x}
+          y={action.y}
+          disabled={disabled}
+          onChangeXY={(x, y) =>
+            onChange({
+              ...action,
+              x: Math.floor(x ?? 0),
+              y: Math.floor(y ?? 0),
+            })
+          }
+        />
+      </Field>
+      <Field label={t("macros.params.imageThreshold")}>
+        <WheelNumberInput
+          disabled={disabled}
+          min={1}
+          max={100}
+          value={action.threshold ?? 85}
+          onValueChange={(n) =>
+            onChange({
+              ...action,
+              threshold: Math.max(1, Math.min(100, Math.floor(n))),
+            })
+          }
+        />
+      </Field>
+      <Field label={t("macros.params.timeoutMs")}>
+        <WheelNumberInput
+          disabled={disabled}
+          min={0}
+          value={action.timeoutMs ?? 30000}
+          onValueChange={(n) =>
+            onChange({ ...action, timeoutMs: Math.max(0, Math.floor(n)) })
+          }
+        />
+      </Field>
+    </Section>
+  );
+}
+
+function UiaActionProps({
+  action,
+  disabled,
+  onChange,
+}: {
+  action: Extract<MacroAction, { type: "uia.click" | "uia.setValue" }>;
+  disabled?: boolean;
+  onChange: (action: MacroAction) => void;
+}) {
+  const t = useT();
+  const [controls, setControls] = useState<WindowControlInfo[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [inspectOpen, setInspectOpen] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (disabled || !action.windowTitle.trim()) {
+      setControls([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const list = await invoke<WindowControlInfo[]>("list_window_controls", {
+        windowTitle: action.windowTitle,
+      });
+      setControls(list ?? []);
+    } catch {
+      setControls([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [action.windowTitle, disabled]);
+
+  return (
+    <Section hint={t("macros.params.uiaHint")}>
+      <Field label={t("macros.params.windowTitle")} full>
+        <div className="action-props-path-row">
           <input
             type="text"
             disabled={disabled}
@@ -1062,40 +1311,120 @@ export function CatalogActionProps({ action, disabled, onChange }: Props) {
               onChange({ ...action, windowTitle: e.target.value })
             }
           />
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled || loading || !action.windowTitle.trim()}
+            onClick={() => void refresh()}
+          >
+            {t("macros.params.uiaRefresh")}
+          </button>
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled || loading}
+            onClick={() => {
+              void (async () => {
+                if (action.windowTitle.trim() && controls.length === 0) {
+                  await refresh();
+                }
+                setInspectOpen(true);
+              })();
+            }}
+          >
+            {t("macros.params.uiaInspect")}
+          </button>
+        </div>
+      </Field>
+      <UiaInspectorDialog
+        open={inspectOpen}
+        windowTitle={action.windowTitle}
+        controls={controls}
+        onClose={() => setInspectOpen(false)}
+        onApply={(r) => {
+          onChange({
+            ...action,
+            windowTitle: r.windowTitle?.trim()
+              ? r.windowTitle
+              : action.windowTitle,
+            name: r.name,
+            automationId: r.automationId,
+          });
+        }}
+      />
+      {controls.length > 0 ? (
+        <Field label={t("macros.params.uiaPickControl")} full>
+          <Select
+            value={
+              action.automationId
+                ? `aid:${action.automationId}`
+                : action.name
+                  ? `name:${action.name}`
+                  : ""
+            }
+            disabled={disabled}
+            ariaLabel={t("macros.params.uiaPickControl")}
+            onChange={(v) => {
+              if (!v) {
+                onChange({ ...action, name: null, automationId: null });
+                return;
+              }
+              const c = controls.find(
+                (x) =>
+                  (x.automationId && `aid:${x.automationId}` === v) ||
+                  `name:${x.name}` === v,
+              );
+              if (!c) return;
+              onChange({
+                ...action,
+                name: c.name || null,
+                automationId: c.automationId || null,
+              });
+            }}
+            options={[
+              { value: "", label: t("macros.params.uiaPickPlaceholder") },
+              ...controls.map((c) => ({
+                value: c.automationId
+                  ? `aid:${c.automationId}`
+                  : `name:${c.name}`,
+                label: c.automationId
+                  ? `${c.name} · ${c.automationId} (${c.x}, ${c.y})`
+                  : `${c.name} (${c.x}, ${c.y})`,
+              })),
+            ]}
+          />
         </Field>
-        <Field label={t("macros.params.uiaName")} full>
+      ) : null}
+      <Field label={t("macros.params.uiaName")} full>
+        <input
+          type="text"
+          disabled={disabled}
+          value={action.name ?? ""}
+          onChange={(e) =>
+            onChange({ ...action, name: e.target.value || null })
+          }
+        />
+      </Field>
+      <Field label={t("macros.params.uiaAutomationId")} full>
+        <input
+          type="text"
+          disabled={disabled}
+          value={action.automationId ?? ""}
+          onChange={(e) =>
+            onChange({ ...action, automationId: e.target.value || null })
+          }
+        />
+      </Field>
+      {action.type === "uia.setValue" ? (
+        <Field label={t("macros.params.varValue")} full>
           <input
             type="text"
             disabled={disabled}
-            value={action.name ?? ""}
-            onChange={(e) =>
-              onChange({ ...action, name: e.target.value || null })
-            }
+            value={action.value}
+            onChange={(e) => onChange({ ...action, value: e.target.value })}
           />
         </Field>
-        <Field label={t("macros.params.uiaAutomationId")} full>
-          <input
-            type="text"
-            disabled={disabled}
-            value={action.automationId ?? ""}
-            onChange={(e) =>
-              onChange({ ...action, automationId: e.target.value || null })
-            }
-          />
-        </Field>
-        {action.type === "uia.setValue" ? (
-          <Field label={t("macros.params.varValue")} full>
-            <input
-              type="text"
-              disabled={disabled}
-              value={action.value}
-              onChange={(e) => onChange({ ...action, value: e.target.value })}
-            />
-          </Field>
-        ) : null}
-      </Section>
-    );
-  }
-
-  return null;
+      ) : null}
+    </Section>
+  );
 }

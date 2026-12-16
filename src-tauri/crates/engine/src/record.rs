@@ -248,7 +248,18 @@ fn mouse_rec_to_action(id: String, rec: MouseRec) -> ActionNode {
             button,
             x: Some(x),
             y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None},
-        MouseRec::Move { x, y } => ActionNode::MouseMove {id, x, y, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
+        MouseRec::Move { x, y } => ActionNode::MouseMove {
+            id,
+            x,
+            y,
+            enabled: None,
+            repeat: None,
+            note: None,
+            breakpoint: None,
+            relative: false,
+            duration_ms: None,
+            curve: None,
+        },
         MouseRec::Up { button, x, y } => ActionNode::MouseUp {
             id,
             button,
@@ -673,7 +684,15 @@ fn simplify_moves(actions: Vec<ActionNode>, min_px: i32) -> Vec<ActionNode> {
             out.push(ActionNode::MouseMove {
                 id: last_id,
                 x: last_x,
-                y: last_y, enabled: None, repeat: None, note: None, breakpoint: None, relative: false });
+                y: last_y,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+                relative: false,
+                duration_ms: None,
+                curve: None,
+            });
             i = j;
         } else {
             out.push(action.clone());
@@ -966,15 +985,39 @@ mod tests {
             ActionNode::MouseMove {
                 id: "m1".into(),
                 x: 0,
-                y: 0, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
+                y: 0,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+                relative: false,
+                duration_ms: None,
+                curve: None,
+            },
             ActionNode::MouseMove {
                 id: "m2".into(),
                 x: 2,
-                y: 1, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
+                y: 1,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+                relative: false,
+                duration_ms: None,
+                curve: None,
+            },
             ActionNode::MouseMove {
                 id: "m3".into(),
                 x: 40,
-                y: 0, enabled: None, repeat: None, note: None, breakpoint: None, relative: false},
+                y: 0,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+                relative: false,
+                duration_ms: None,
+                curve: None,
+            },
         ];
         let out = simplify_moves(actions, 8);
         assert_eq!(out.len(), 1);

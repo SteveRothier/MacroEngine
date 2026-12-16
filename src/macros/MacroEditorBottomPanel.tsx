@@ -1,0 +1,481 @@
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useT } from "../i18n";
+import type { ActionIssue } from "./validateMacroActions";
+import { MacroJournalPreview } from "./MacroJournalPreview";
+import { RuntimeVarsPanel } from "./RuntimeVarsPanel";
+import type { MacroAction } from "./types";
+import {
+  getRunById,
+  listRunHistory,
+  type MacroRunSummary,
+} from "./runHistory";
+import { diffRuns } from "./runCompare";
+import type { ActionPath } from "./types";
+import type { JournalLine } from "../runs/useEngineLog";
+
+type TabId =
+  | "journal"
+  | "variables"
+  | "timeline"
+  | "compare"
+  | "errors"
+  | "perf";
+
+const STORAGE_KEY = "caster.macro.bottomPanel";
+
+type Stored = { open: boolean; height: number; tab: TabId };
+
+function loadStored(): Stored {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { open: false, height: 180, tab: "journal" };
+    const parsed = JSON.parse(raw) as Partial<Stored>;
+    let tab = (parsed.tab as string) || "journal";
+    if (tab === "tests") tab = "compare";
+    return {
+      open: Boolean(parsed.open),
+      height: Math.max(120, Math.min(420, Number(parsed.height) || 180)),
+      tab: tab as TabId,
+    };
+  } catch {
+    return { open: false, height: 180, tab: "journal" };
+  }
+}
+
+function formatTime(ts: number): string {
+  try {
+    return new Date(ts).toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return String(ts);
+  }
+}
+
+type Props = {
+  actions: MacroAction[];
+  issues: ActionIssue[];
+  running?: boolean;
+  macroId?: string;
+  /** Bump when a run starts/ends to refresh history lists. */
+  historyTick?: number;
+  activeRunId?: string | null;
+  journalLines?: JournalLine[];
+  onClearJournal?: () => void;
+  journalHighlight?: string | null;
+  /** Open panel on journal tab (from shell shortcuts). */
+  journalFocusToken?: number;
+  onSelectIssue?: (issue: ActionIssue) => void;
+  onSelectPath?: (path: ActionPath) => void;
+};
+
+export function MacroEditorBottomPanel({
+  actions,
+  issues,
+  running = false,
+  macroId,
+  historyTick = 0,
+  activeRunId = null,
+  journalLines = [],
+  onClearJournal,
+  journalHighlight = null,
+  journalFocusToken = 0,
+  onSelectIssue,
+  onSelectPath,
+}: Props) {
+  const t = useT();
+  const [stored, setStored] = useState<Stored>(() => loadStored());
+  const { open, height, tab } = stored;
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [compareA, setCompareA] = useState<string | null>(null);
+  const [compareB, setCompareB] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!journalFocusToken) return;
+    setStored((s) => ({ ...s, open: true, tab: "journal" }));
+  }, [journalFocusToken]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+  }, [stored]);
+
+  const history = useMemo(
+    () => listRunHistory(macroId),
+    [macroId, historyTick],
+  );
+
+  useEffect(() => {
+    if (activeRunId) setSelectedRunId(activeRunId);
+    else if (!selectedRunId && history[0]) setSelectedRunId(history[0].id);
+  }, [activeRunId, history, selectedRunId]);
+
+  const selectedRun: MacroRunSummary | null = useMemo(() => {
+    const id = selectedRunId ?? activeRunId;
+    if (!id) return history[0] ?? null;
+    return getRunById(id) ?? history.find((r) => r.id === id) ?? null;
+  }, [selectedRunId, activeRunId, history, historyTick]);
+
+  useEffect(() => {
+    if (history.length < 2) return;
+    if (!compareA && history[0]) setCompareA(history[0].id);
+    if (!compareB && history[1]) setCompareB(history[1].id);
+  }, [history, compareA, compareB]);
+
+  const compareDiff = useMemo(() => {
+    const a =
+      (compareA && (getRunById(compareA) ?? history.find((r) => r.id === compareA))) ||
+      null;
+    const b =
+      (compareB && (getRunById(compareB) ?? history.find((r) => r.id === compareB))) ||
+      null;
+    if (!a || !b) return null;
+    return diffRuns(a, b);
+  }, [compareA, compareB, history, historyTick]);
+
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "journal", label: t("macros.bottomPanel.journal") },
+    { id: "variables", label: t("macros.bottomPanel.variables") },
+    { id: "timeline", label: t("macros.bottomPanel.timeline") },
+    { id: "compare", label: t("macros.bottomPanel.compare") },
+    { id: "errors", label: t("macros.bottomPanel.errors") },
+    { id: "perf", label: t("macros.bottomPanel.perf") },
+  ];
+
+  const errorIssues = issues.filter((i) => i.severity === "error");
+
+  const runSelect = (
+    <label className="macro-editor-bottom-run-select">
+      <span>{t("macros.bottomPanel.runSelect")}</span>
+      <select
+        value={selectedRun?.id ?? ""}
+        onChange={(e) => setSelectedRunId(e.target.value || null)}
+        disabled={history.length === 0}
+      >
+        {history.length === 0 ? (
+          <option value="">{t("macros.bottomPanel.runEmpty")}</option>
+        ) : (
+          history.map((r) => (
+            <option key={r.id} value={r.id}>
+              {formatTime(r.startedAt)}
+              {r.dryRun ? ` · ${t("macros.toolbar.dryRun")}` : ""}
+              {r.durationMs != null ? ` · ${r.durationMs} ms` : ""}
+            </option>
+          ))
+        )}
+      </select>
+    </label>
+  );
+
+  return (
+    <div
+      className={[
+        "macro-editor-bottom-panel",
+        open ? "is-open" : "is-collapsed",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={open ? { height } : undefined}
+    >
+      <div className="macro-editor-bottom-panel-bar">
+        <div className="macro-editor-bottom-panel-tabs" role="tablist">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={open && tab === item.id}
+              className={[
+                "macro-editor-bottom-tab",
+                open && tab === item.id ? "is-active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={() =>
+                setStored((s) => ({
+                  ...s,
+                  open: true,
+                  tab: item.id,
+                }))
+              }
+            >
+              {item.label}
+              {item.id === "errors" && errorIssues.length > 0 ? (
+                <span className="macro-editor-bottom-tab-badge">
+                  {errorIssues.length}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="caster-btn caster-btn-ghost macro-editor-bottom-toggle"
+          aria-label={
+            open ? t("macros.bottomPanel.hide") : t("macros.bottomPanel.show")
+          }
+          title={
+            open ? t("macros.bottomPanel.hide") : t("macros.bottomPanel.show")
+          }
+          onClick={() => setStored((s) => ({ ...s, open: !s.open }))}
+        >
+          {open ? (
+            <ChevronDown size={14} aria-hidden />
+          ) : (
+            <ChevronUp size={14} aria-hidden />
+          )}
+        </button>
+      </div>
+
+      {open ? (
+        <>
+          <div
+            className="macro-editor-bottom-resize"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const startY = e.clientY;
+              const startH = height;
+              const onMove = (ev: PointerEvent) => {
+                const next = Math.max(
+                  120,
+                  Math.min(420, startH + (startY - ev.clientY)),
+                );
+                setStored((s) => ({ ...s, height: next }));
+              };
+              const onUp = () => {
+                window.removeEventListener("pointermove", onMove);
+                window.removeEventListener("pointerup", onUp);
+              };
+              window.addEventListener("pointermove", onMove);
+              window.addEventListener("pointerup", onUp);
+            }}
+          />
+          <div className="macro-editor-bottom-panel-body" role="tabpanel">
+            {tab === "journal" ? (
+              <MacroJournalPreview
+                lines={journalLines}
+                onClear={onClearJournal ?? (() => undefined)}
+                highlightNeedle={journalHighlight}
+              />
+            ) : null}
+            {tab === "variables" ? (
+              <RuntimeVarsPanel actions={actions} live={running} />
+            ) : null}
+            {tab === "timeline" ? (
+              <div className="macro-editor-bottom-timeline">
+                {runSelect}
+                {!selectedRun || selectedRun.steps.length === 0 ? (
+                  <p className="macro-editor-bottom-stub">
+                    {t("macros.bottomPanel.timelineEmpty")}
+                  </p>
+                ) : (
+                  <ul className="macro-editor-bottom-timeline-list">
+                    {selectedRun.steps.map((step, i) => (
+                      <li
+                        key={`${step.pathLabel}-${i}`}
+                        className={
+                          step.ok === false
+                            ? "is-fail"
+                            : step.ok
+                              ? "is-ok"
+                              : ""
+                        }
+                      >
+                        <strong>{step.pathLabel}</strong>
+                        <span>
+                          {step.durationMs != null
+                            ? `${step.durationMs} ms`
+                            : "…"}
+                        </span>
+                        <span>
+                          {step.ok === false
+                            ? t("macros.bottomPanel.stepFail")
+                            : step.ok
+                              ? t("macros.bottomPanel.stepOk")
+                              : "—"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+            {tab === "compare" ? (
+              <div className="macro-editor-bottom-compare">
+                {history.length < 2 ? (
+                  <p className="macro-editor-bottom-stub">
+                    {t("macros.bottomPanel.compareNeedTwo")}
+                  </p>
+                ) : (
+                  <>
+                    <div className="macro-editor-bottom-compare-picks">
+                      <label>
+                        <span>A</span>
+                        <select
+                          value={compareA ?? ""}
+                          onChange={(e) => setCompareA(e.target.value || null)}
+                        >
+                          {history.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {formatTime(r.startedAt)}
+                              {r.durationMs != null
+                                ? ` · ${r.durationMs} ms`
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        <span>B</span>
+                        <select
+                          value={compareB ?? ""}
+                          onChange={(e) => setCompareB(e.target.value || null)}
+                        >
+                          {history.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {formatTime(r.startedAt)}
+                              {r.durationMs != null
+                                ? ` · ${r.durationMs} ms`
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {compareDiff ? (
+                      <>
+                        <dl className="macro-editor-bottom-perf-grid">
+                          <div>
+                            <dt>{t("macros.bottomPanel.compareDelta")}</dt>
+                            <dd>
+                              {compareDiff.summary.deltaDurationMs != null
+                                ? `${compareDiff.summary.deltaDurationMs >= 0 ? "+" : ""}${compareDiff.summary.deltaDurationMs} ms`
+                                : "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{t("macros.bottomPanel.compareDivergent")}</dt>
+                            <dd>{compareDiff.summary.divergentCount}</dd>
+                          </div>
+                          <div>
+                            <dt>{t("macros.bottomPanel.perfFail")} A / B</dt>
+                            <dd>
+                              {compareDiff.summary.failsA} /{" "}
+                              {compareDiff.summary.failsB}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{t("macros.bottomPanel.perfSteps")} A / B</dt>
+                            <dd>
+                              {compareDiff.summary.stepsA} /{" "}
+                              {compareDiff.summary.stepsB}
+                            </dd>
+                          </div>
+                        </dl>
+                        <ul className="macro-editor-bottom-compare-list">
+                          {compareDiff.rows.map((row) => (
+                            <li
+                              key={row.pathLabel}
+                              className={
+                                row.divergent ? "is-divergent" : ""
+                              }
+                            >
+                              <button
+                                type="button"
+                                className="macro-editor-bottom-compare-row"
+                                onClick={() =>
+                                  row.path.length > 0 &&
+                                  onSelectPath?.(row.path)
+                                }
+                              >
+                                <strong>{row.pathLabel}</strong>
+                                <span>
+                                  {row.durationA ?? "—"} → {row.durationB ?? "—"}
+                                  {row.deltaMs != null
+                                    ? ` (${row.deltaMs >= 0 ? "+" : ""}${row.deltaMs})`
+                                    : ""}
+                                </span>
+                                <span>
+                                  {row.onlyIn
+                                    ? t("macros.bottomPanel.compareOnly", {
+                                        side: row.onlyIn.toUpperCase(),
+                                      })
+                                    : `${row.okA === false ? "✗" : row.okA ? "✓" : "—"} / ${row.okB === false ? "✗" : row.okB ? "✓" : "—"}`}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : null}
+            {tab === "perf" ? (
+              <div className="macro-editor-bottom-perf">
+                {runSelect}
+                {!selectedRun ? (
+                  <p className="macro-editor-bottom-stub">
+                    {t("macros.bottomPanel.perfEmpty")}
+                  </p>
+                ) : (
+                  <dl className="macro-editor-bottom-perf-grid">
+                    <div>
+                      <dt>{t("macros.bottomPanel.perfDuration")}</dt>
+                      <dd>
+                        {selectedRun.durationMs != null
+                          ? `${selectedRun.durationMs} ms`
+                          : running
+                            ? "…"
+                            : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("macros.bottomPanel.perfSteps")}</dt>
+                      <dd>{selectedRun.stepsTotal}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("macros.bottomPanel.perfOk")}</dt>
+                      <dd>{selectedRun.stepsOk}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("macros.bottomPanel.perfFail")}</dt>
+                      <dd>{selectedRun.stepsFail}</dd>
+                    </div>
+                  </dl>
+                )}
+              </div>
+            ) : null}
+            {tab === "errors" ? (
+              errorIssues.length === 0 ? (
+                <p className="macro-editor-bottom-stub">
+                  {t("macros.bottomPanel.errorsEmpty")}
+                </p>
+              ) : (
+                <ul className="macro-editor-bottom-errors">
+                  {errorIssues.map((issue) => (
+                    <li key={issue.id}>
+                      <button
+                        type="button"
+                        className="macro-editor-bottom-error-btn"
+                        onClick={() => onSelectIssue?.(issue)}
+                      >
+                        <strong>{issue.pathKey || "—"}</strong>
+                        <span>
+                          {t(issue.messageKey, issue.messageParams)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

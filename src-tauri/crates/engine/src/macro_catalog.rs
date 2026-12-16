@@ -689,6 +689,7 @@ pub fn execute_catalog_action(
             id,
             window_title,
             name,
+            automation_id,
             ..
         } => {
             let title = env.interpolate(window_title);
@@ -697,17 +698,24 @@ pub fn execute_catalog_action(
                     "uia.click: no window « {title} »"
                 )));
             }
-            if let Some(n) = name.as_ref().map(|s| env.interpolate(s)).filter(|s| !s.is_empty())
-            {
-                if let Some((x, y)) = crate::uia_ops::named_control_center(&title, &n) {
-                    injector
-                        .move_to(Point { x, y })
-                        .map_err(|e| ActionError::Message(e.to_string()))?;
-                } else {
-                    return Err(ActionError::Message(format!(
-                        "uia.click: no control « {n} » in « {title} »"
-                    )));
-                }
+            let n = name
+                .as_ref()
+                .map(|s| env.interpolate(s))
+                .filter(|s| !s.is_empty());
+            let aid = automation_id
+                .as_ref()
+                .map(|s| env.interpolate(s))
+                .filter(|s| !s.is_empty());
+            if n.is_some() || aid.is_some() {
+                let (x, y) = crate::uia_ops::invoke_control(
+                    &title,
+                    n.as_deref(),
+                    aid.as_deref(),
+                )
+                .map_err(ActionError::Message)?;
+                injector
+                    .move_to(Point { x, y })
+                    .map_err(|e| ActionError::Message(e.to_string()))?;
             }
             injector
                 .click(MouseButton::Left)
@@ -718,6 +726,7 @@ pub fn execute_catalog_action(
             id,
             window_title,
             name,
+            automation_id,
             value,
             ..
         } => {
@@ -728,31 +737,93 @@ pub fn execute_catalog_action(
                     "uia.setValue: no window « {title} »"
                 )));
             }
-            if let Some(n) = name.as_ref().map(|s| env.interpolate(s)).filter(|s| !s.is_empty())
-            {
-                match crate::uia_ops::set_named_control_text(&title, &n, &value) {
+            let n = name
+                .as_ref()
+                .map(|s| env.interpolate(s))
+                .filter(|s| !s.is_empty());
+            let aid = automation_id
+                .as_ref()
+                .map(|s| env.interpolate(s))
+                .filter(|s| !s.is_empty());
+            if n.is_some() || aid.is_some() {
+                match crate::uia_ops::set_control_value(
+                    &title,
+                    n.as_deref(),
+                    aid.as_deref(),
+                    &value,
+                ) {
                     Ok(()) => {}
                     Err(_) => {
-                        // Fallback: focus + type at current cursor after moving to control
-                        if let Some((x, y)) = crate::uia_ops::named_control_center(&title, &n) {
-                            injector
-                                .move_to(Point { x, y })
-                                .map_err(|e| ActionError::Message(e.to_string()))?;
-                            injector
-                                .click(MouseButton::Left)
-                                .map_err(|e| ActionError::Message(e.to_string()))?;
-                            type_text(injector, &value)?;
-                        } else {
-                            return Err(ActionError::Message(format!(
-                                "uia.setValue: no control « {n} » in « {title} »"
-                            )));
-                        }
+                        let (x, y) = crate::uia_ops::invoke_control(
+                            &title,
+                            n.as_deref(),
+                            aid.as_deref(),
+                        )
+                        .map_err(ActionError::Message)?;
+                        injector
+                            .move_to(Point { x, y })
+                            .map_err(|e| ActionError::Message(e.to_string()))?;
+                        injector
+                            .click(MouseButton::Left)
+                            .map_err(|e| ActionError::Message(e.to_string()))?;
+                        type_text(injector, &value)?;
                     }
                 }
             } else {
                 type_text(injector, &value)?;
             }
             trace.push(format!("uia.setValue:{id}"));
+        }
+        ActionNode::ScreenOcr {
+            id,
+            x,
+            y,
+            x2,
+            y2,
+            dest_var,
+            ..
+        } => {
+            let left = (*x).min(*x2);
+            let top = (*y).min(*y2);
+            let w = ((*x).abs_diff(*x2)).max(1);
+            let h = ((*y).abs_diff(*y2)).max(1);
+            let text = crate::ocr_ops::ocr_screen_region(left, top, w, h)
+                .map_err(|e| ActionError::Message(e.to_string()))?;
+            env.set(dest_var.clone(), MacroValue::String(text));
+            trace.push(format!("screen.ocr:{id}"));
+        }
+        ActionNode::WaitOcr {
+            id,
+            x,
+            y,
+            x2,
+            y2,
+            contains,
+            timeout_ms,
+            dest_var,
+            ..
+        } => {
+            let left = (*x).min(*x2);
+            let top = (*y).min(*y2);
+            let w = ((*x).abs_diff(*x2)).max(1);
+            let h = ((*y).abs_diff(*y2)).max(1);
+            let needle = env.interpolate(contains).to_ascii_lowercase();
+            let mut last = String::new();
+            wait_predicate(
+                cancel,
+                *timeout_ms,
+                || {
+                    let text = crate::ocr_ops::ocr_screen_region(left, top, w, h)
+                        .map_err(|e| ActionError::Message(e.to_string()))?;
+                    last = text.clone();
+                    Ok(text.to_ascii_lowercase().contains(&needle))
+                },
+                &format!("wait.ocr:{id}"),
+            )?;
+            if let Some(v) = dest_var.as_ref().filter(|s| !s.is_empty()) {
+                env.set(v.clone(), MacroValue::String(last));
+            }
+            trace.push(format!("wait.ocr:{id}"));
         }
         _ => {
             return Err(ActionError::Message(format!(

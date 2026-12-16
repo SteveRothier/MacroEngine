@@ -342,6 +342,12 @@ function MainAppInner({
         playFinishBeep();
       }
     }
+    if (status.state === "error") {
+      const msg = status.message ?? "";
+      if (/ocr:\s*engine unavailable|ocr:\s*unsupported platform/i.test(msg)) {
+        toast.error(t("macros.toast.ocrUnavailable"));
+      }
+    }
     if (prev !== "running" && status.state === "running" && automationPrefs.focusFollowsRun) {
       setJournalOpen(true);
       void persistShell({ journalOpen: true });
@@ -351,6 +357,7 @@ function MainAppInner({
     automationPrefs.soundOnFinish,
     persistShell,
     shellPrefs.toastOnFinish,
+    status.message,
     status.state,
     t,
     toast,
@@ -663,10 +670,8 @@ function MainAppInner({
               engineState={status.state}
               onStatus={setStatus}
               onOpenProcessSettings={() => goSettings("security")}
-              onOpenJournal={() => {
-                setJournalOpen(true);
-                void persistShell({ journalOpen: true });
-              }}
+              journalLines={journalLines}
+              onClearJournal={clearJournal}
             />
           );
         }
@@ -751,6 +756,7 @@ function MainAppInner({
               setJournalOpen(open);
               void persistShell({ journalOpen: open });
             }}
+            panelSuppressed={activeDoc?.kind === "macro"}
             statusState={statusBarState}
             message={status.sessionName ?? status.message ?? null}
             hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}

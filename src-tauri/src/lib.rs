@@ -766,6 +766,7 @@ fn save_clicker_preset(
     trigger: Option<Trigger>,
 ) -> Result<ClickerPreset, String> {
     assert_not_locked(&dir.0, LibraryKind::Clicker, &name).map_err(|e| e.to_string())?;
+    let _ = caster_engine::snapshot_before_save(&dir.0, LibraryKind::Clicker, &name);
     let preset = if let Some(t) = trigger {
         save_preset_with_trigger(&dir.0, &name, &config, t).map_err(|e| e.to_string())?
     } else {
@@ -774,6 +775,89 @@ fn save_clicker_preset(
     engine.set_active_clicker_preset(Some(preset.name.clone()));
     let _ = engine.rebuild_clicker_triggers();
     Ok(preset)
+}
+
+#[tauri::command]
+fn list_item_revisions(
+    dir: State<'_, SettingsDir>,
+    kind: String,
+    id: String,
+) -> Result<Vec<caster_engine::RevisionMeta>, String> {
+    let k = LibraryKind::parse(&kind).map_err(|e| e.to_string())?;
+    caster_engine::list_revisions(&dir.0, k, &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_item_revision(
+    dir: State<'_, SettingsDir>,
+    kind: String,
+    id: String,
+    revision_id: String,
+) -> Result<serde_json::Value, String> {
+    let k = LibraryKind::parse(&kind).map_err(|e| e.to_string())?;
+    caster_engine::read_revision(&dir.0, k, &id, &revision_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_item_current(
+    dir: State<'_, SettingsDir>,
+    kind: String,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let k = LibraryKind::parse(&kind).map_err(|e| e.to_string())?;
+    caster_engine::read_current(&dir.0, k, &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn restore_item_revision(
+    dir: State<'_, SettingsDir>,
+    engine: State<'_, AppState>,
+    kind: String,
+    id: String,
+    revision_id: String,
+) -> Result<(), String> {
+    let k = LibraryKind::parse(&kind).map_err(|e| e.to_string())?;
+    assert_not_locked(&dir.0, k, &id).map_err(|e| e.to_string())?;
+    caster_engine::restore_revision(&dir.0, k, &id, &revision_id).map_err(|e| e.to_string())?;
+    if k == LibraryKind::Macro {
+        if let Ok(doc) = load_macro(&dir.0, &id) {
+            let active = engine.loaded_macro();
+            if active.as_ref().is_some_and(|d| d.name == id) {
+                engine.set_macro(doc);
+                rebuild_triggers(&engine);
+            }
+        }
+    } else if let Ok(preset) = load_preset(&dir.0, &id) {
+        if engine.active_clicker_preset().as_deref() == Some(id.as_str()) {
+            engine.set_clicker_config(preset.config);
+            let _ = engine.rebuild_clicker_triggers();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn list_window_controls(window_title: String) -> Vec<caster_engine::WindowControlInfo> {
+    caster_engine::list_window_controls(&window_title)
+}
+
+#[tauri::command]
+fn uia_element_from_point(
+    x: i32,
+    y: i32,
+) -> Result<caster_engine::UiaElementInfo, String> {
+    caster_engine::uia_element_from_point(x, y)
+}
+
+#[tauri::command]
+fn capture_template_png_at(
+    dir: State<'_, SettingsDir>,
+    x: i32,
+    y: i32,
+    size: Option<u32>,
+) -> Result<String, String> {
+    caster_engine::capture_template_png_at(&dir.0, x, y, size.unwrap_or(64))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1720,6 +1804,72 @@ fn import_library_backup(dir: State<'_, SettingsDir>, path: String) -> Result<()
     caster_engine::import_library_zip(&dir.0, Path::new(&path)).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn export_profile_zip(
+    dir: State<'_, SettingsDir>,
+    path: String,
+    profile: serde_json::Value,
+    macro_ids: Vec<String>,
+    clicker_preset_ids: Vec<String>,
+) -> Result<caster_engine::ProfileZipManifest, String> {
+    caster_engine::export_profile_zip(
+        &dir.0,
+        Path::new(&path),
+        profile,
+        &macro_ids,
+        &clicker_preset_ids,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn peek_profile_zip(path: String) -> Result<caster_engine::ProfileZipPeek, String> {
+    caster_engine::peek_profile_zip(Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_profile_zip(
+    dir: State<'_, SettingsDir>,
+    path: String,
+    replace_colliding: bool,
+) -> Result<caster_engine::ProfileZipImportResult, String> {
+    caster_engine::import_profile_zip(&dir.0, Path::new(&path), replace_colliding)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn export_pack_zip(
+    dir: State<'_, SettingsDir>,
+    path: String,
+    name: String,
+    macro_ids: Vec<String>,
+    clicker_ids: Vec<String>,
+) -> Result<caster_engine::PackManifest, String> {
+    caster_engine::export_pack_zip(
+        &dir.0,
+        Path::new(&path),
+        &name,
+        &macro_ids,
+        &clicker_ids,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn peek_pack_zip(path: String) -> Result<caster_engine::PackZipPeek, String> {
+    caster_engine::peek_pack_zip(Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_pack_zip(
+    dir: State<'_, SettingsDir>,
+    path: String,
+    replace_colliding: bool,
+) -> Result<caster_engine::PackZipImportResult, String> {
+    caster_engine::import_pack_zip(&dir.0, Path::new(&path), replace_colliding)
+        .map_err(|e| e.to_string())
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecordStatePayload {
@@ -1885,6 +2035,7 @@ fn save_saved_macro(
     doc: MacroDocument,
 ) -> Result<MacroDocument, String> {
     assert_not_locked(&dir.0, LibraryKind::Macro, &id).map_err(|e| e.to_string())?;
+    let _ = caster_engine::snapshot_before_save(&dir.0, LibraryKind::Macro, &id);
     let reserved = reserved_vks(&engine);
     let saved =
         save_macro_checked(&dir.0, &id, &doc, &reserved).map_err(|e| e.to_string())?;
@@ -2009,6 +2160,11 @@ fn import_macro_path(engine: State<'_, AppState>, path: String) -> Result<MacroD
 }
 
 #[tauri::command]
+fn import_ahk_path(path: String) -> Result<caster_engine::AhkImportResult, String> {
+    caster_engine::import_ahk_from_path(std::path::Path::new(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn export_macro_path(engine: State<'_, AppState>, path: String) -> Result<(), String> {
     let doc = engine
         .loaded_macro()
@@ -2041,6 +2197,11 @@ fn export_clicker_preset_path(
 #[tauri::command]
 fn write_text_file(path: String, contents: String) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2742,6 +2903,35 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                     serde_json::json!({ "index": index, "path": path, "repeat": repeat }),
                 );
             }
+            EngineEvent::ActionFinished {
+                index,
+                path,
+                repeat,
+                ok,
+                duration_ms,
+            } => {
+                log::info!(
+                    "action end index={index} path={path:?} repeat={repeat} ok={ok} ms={duration_ms}"
+                );
+                let _ = emit_handle.emit(
+                    "engine://action-finished",
+                    serde_json::json!({
+                        "index": index,
+                        "path": path,
+                        "repeat": repeat,
+                        "ok": ok,
+                        "durationMs": duration_ms,
+                    }),
+                );
+            }
+            EngineEvent::BreakpointHit { index, path } => {
+                log::info!("breakpoint hit index={index} path={path:?}");
+                let _ = engine_for_events.pause_macro();
+                let _ = emit_handle.emit(
+                    "engine://breakpoint",
+                    serde_json::json!({ "index": index, "path": path }),
+                );
+            }
             EngineEvent::EnvSnapshot { vars } => {
                 let map: serde_json::Map<String, serde_json::Value> = vars
                     .into_iter()
@@ -3119,6 +3309,19 @@ pub fn run() {
             import_app_settings,
             export_library_backup,
             import_library_backup,
+            export_profile_zip,
+            peek_profile_zip,
+            import_profile_zip,
+            export_pack_zip,
+            peek_pack_zip,
+            import_pack_zip,
+            list_item_revisions,
+            read_item_revision,
+            read_item_current,
+            restore_item_revision,
+            list_window_controls,
+            uia_element_from_point,
+            capture_template_png_at,
             request_cancel,
             start_clicker,
             pick_point,
@@ -3199,10 +3402,12 @@ pub fn run() {
             resume_clicker,
             read_pixel,
             import_macro_path,
+            import_ahk_path,
             export_macro_path,
             import_clicker_preset_path,
             export_clicker_preset_path,
             write_text_file,
+            read_text_file,
             load_journal_log_cmd,
             clear_journal_log_cmd,
             load_preset_macro,

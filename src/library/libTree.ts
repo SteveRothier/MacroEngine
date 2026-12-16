@@ -5,7 +5,7 @@ import type {
 } from "../automations/types";
 import { rowKey as orderRowKey } from "../automations/relativeTime";
 
-export type LibScope = "all" | "favorites" | "recent";
+export type LibScope = "all" | "favorites" | "recent" | "profile";
 
 export type LibTreeNode = {
   id: string;
@@ -189,6 +189,7 @@ export function buildNavigationEntries(opts: {
   scope: LibScope;
   favVisible: AutomationRow[];
   recentVisible?: AutomationRow[];
+  profileVisible?: AutomationRow[];
   folderTree: LibTreeNode[];
   unfiledRows: AutomationRow[];
   isNodeOpen: (n: LibTreeNode) => boolean;
@@ -197,6 +198,7 @@ export function buildNavigationEntries(opts: {
     scope,
     favVisible,
     recentVisible = [],
+    profileVisible = [],
     folderTree,
     unfiledRows,
     isNodeOpen,
@@ -210,6 +212,13 @@ export function buildNavigationEntries(opts: {
   }
   if (scope === "recent") {
     return recentVisible.map((row) => ({
+      type: "item" as const,
+      key: rowDomKey(row),
+      row,
+    }));
+  }
+  if (scope === "profile") {
+    return profileVisible.map((row) => ({
       type: "item" as const,
       key: rowDomKey(row),
       row,

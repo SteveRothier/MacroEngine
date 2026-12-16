@@ -1,0 +1,36 @@
+import { defineCatalog } from "../defineCatalog";
+
+export const scheduler = defineCatalog({
+  fr: {
+    title: "Planificateur",
+    lead: "Vue agenda des macros déclenchées à heure fixe.",
+    refresh: "Actualiser",
+    loading: "Chargement…",
+    empty: "Aucune macro avec déclencheur horaire.",
+    next: "Prochain : {when}",
+    disabled: "Désactivé",
+    toggleEnable: "Activer ou désactiver ce plan",
+    saved: "Horaire enregistré",
+    saveFail: "Échec de l’enregistrement",
+    loadFail: "Impossible de charger le planificateur",
+    toggleFail: "Impossible de basculer l’activation",
+    notSchedule: "Cette macro n’a plus de déclencheur horaire",
+    summary: "{count} planification(s) active(s)",
+  },
+  en: {
+    title: "Scheduler",
+    lead: "Agenda of macros with time-of-day triggers.",
+    refresh: "Refresh",
+    loading: "Loading…",
+    empty: "No macros with a schedule trigger.",
+    next: "Next: {when}",
+    disabled: "Disabled",
+    toggleEnable: "Enable or disable this schedule",
+    saved: "Schedule saved",
+    saveFail: "Failed to save",
+    loadFail: "Could not load the scheduler",
+    toggleFail: "Could not toggle enable",
+    notSchedule: "This macro no longer has a schedule trigger",
+    summary: "{count} active schedule(s)",
+  },
+});

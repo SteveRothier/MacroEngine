@@ -17,12 +17,16 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "http.request": "macros.action.title.httpRequest",
   "json.path": "macros.action.title.jsonPath",
   "macro.run": "macros.action.title.macroRun",
+  "function.call": "macros.action.title.functionCall",
+  "event.emit": "macros.action.title.eventEmit",
+  "event.wait": "macros.action.title.eventWait",
   "clicker.start": "macros.action.title.clickerStart",
   "key.tap": "macros.action.title.keyTap",
   "key.down": "macros.action.title.keyDown",
   "key.up": "macros.action.title.keyUp",
   "text.type": "macros.action.title.textType",
   "meta.comment": "macros.action.title.metaComment",
+  "meta.group": "macros.action.title.metaGroup",
   "clipboard.set": "macros.action.title.clipboardSet",
   "clipboard.get": "macros.action.title.clipboardGet",
   "var.set": "macros.action.title.varSet",
@@ -34,6 +38,7 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "checkpoint.save": "macros.action.title.checkpointSave",
   "checkpoint.resume": "macros.action.title.checkpointResume",
   "screen.image": "macros.action.title.screenImage",
+  "screen.ocr": "macros.action.title.screenOcr",
   "wait.until": "macros.action.title.waitUntil",
   "control.break": "macros.action.title.controlBreak",
   "control.continue": "macros.action.title.controlContinue",
@@ -74,6 +79,7 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "wait.process": "macros.action.title.waitProcess",
   "wait.pixel": "macros.action.title.waitPixel",
   "wait.image": "macros.action.title.waitImage",
+  "wait.ocr": "macros.action.title.waitOcr",
   "wait.user": "macros.action.title.waitUser",
   "text.replace": "macros.action.title.textReplace",
   "text.transform": "macros.action.title.textTransform",
@@ -86,6 +92,95 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
 
 export function actionTitle(type: MacroAction["type"], t: TFunction): string {
   return t(TITLE_KEYS[type]);
+}
+
+/** Short list-column codes (Blazing-style Commande / Code). */
+const LIST_CODES: Record<MacroAction["type"], string> = {
+  "mouse.click": "CLICK",
+  "mouse.move": "MOVE",
+  "mouse.down": "MDOWN",
+  "mouse.up": "MUP",
+  "mouse.wheel": "WHEEL",
+  "mouse.drag": "DRAG",
+  delay: "DELAY",
+  "process.run": "PROC",
+  "http.request": "HTTP",
+  "json.path": "JSON",
+  "macro.run": "MACRO",
+  "function.call": "FN",
+  "event.emit": "EMIT",
+  "event.wait": "EWAIT",
+  "clicker.start": "CLKR",
+  "key.tap": "KEY",
+  "key.down": "KDOWN",
+  "key.up": "KUP",
+  "text.type": "TYPE",
+  "meta.comment": "NOTE",
+  "meta.group": "GROUP",
+  "clipboard.set": "CLIP+",
+  "clipboard.get": "CLIP<",
+  "clipboard.clear": "CLIPX",
+  "clipboard.math": "CLIP#",
+  "var.set": "VAR",
+  "var.math": "MATH",
+  "var.datetime": "DATE",
+  "control.if": "IF",
+  "control.while": "LOOP",
+  "control.break": "BRK",
+  "control.continue": "CONT",
+  "control.label": "LBL",
+  "control.goto": "GOTO",
+  "window.focus": "WFOC",
+  "window.close": "WCLS",
+  "window.state": "WST",
+  "window.visibility": "WVIS",
+  "window.move": "WMOV",
+  "window.resize": "WSZ",
+  "window.get": "WGET",
+  "app.notify": "NOTIFY",
+  "app.launch": "LAUNCH",
+  "app.url": "URL",
+  "app.beep": "BEEP",
+  "file.copy": "FCPY",
+  "file.move": "FMOV",
+  "file.delete": "FDEL",
+  "file.rename": "FREN",
+  "file.read": "FRD",
+  "file.write": "FWR",
+  "file.append": "FAPP",
+  "folder.create": "DIR+",
+  "folder.delete": "DIRX",
+  "folder.zip": "ZIP",
+  "folder.unzip": "UNZIP",
+  "checkpoint.save": "CKPT+",
+  "checkpoint.resume": "CKPT<",
+  "screen.image": "IMG",
+  "screen.ocr": "OCR",
+  "screen.pixel": "PX",
+  "screen.findPixel": "FINDX",
+  "screen.capture": "CAP",
+  "wait.until": "WAIT",
+  "wait.window": "WWIN",
+  "wait.process": "WPROC",
+  "wait.pixel": "WPX",
+  "wait.image": "WIMG",
+  "wait.ocr": "WOCR",
+  "wait.user": "WUSER",
+  "dialog.message": "MSG",
+  "dialog.confirm": "CONF",
+  "dialog.prompt": "PROMPT",
+  "system.shutdown": "SHUT",
+  "system.sleep": "SLEEP",
+  "text.replace": "REPL",
+  "text.transform": "XFORM",
+  "text.typeDate": "TDATE",
+  "text.typeEnv": "TENV",
+  "uia.click": "UIA",
+  "uia.setValue": "UIAV",
+};
+
+export function actionListCode(type: MacroAction["type"]): string {
+  return LIST_CODES[type] ?? type.split(".").pop()?.toUpperCase() ?? "—";
 }
 
 export function mouseButtonLabel(
@@ -196,6 +291,13 @@ export function actionColumnSummaries(
         primary: text || t("macros.action.detail.empty"),
       };
     }
+    case "meta.group": {
+      const n = action.actions?.length ?? 0;
+      return {
+        primary: action.name.trim() || t("macros.action.title.metaGroup"),
+        detail: String(n),
+      };
+    }
     case "clipboard.set": {
       const text = action.text.trim();
       return {
@@ -297,6 +399,16 @@ export function actionColumnSummaries(
             ? action.value.trim() || undefined
             : undefined,
       };
+    case "screen.ocr":
+      return {
+        primary: action.destVar.trim() || t("macros.action.detail.empty"),
+        detail: `${action.x},${action.y} → ${action.x2},${action.y2}`,
+      };
+    case "wait.ocr":
+      return {
+        primary: action.contains.trim() || t("macros.action.detail.empty"),
+        detail: `${action.x},${action.y} → ${action.x2},${action.y2}`,
+      };
     case "file.copy":
     case "file.move":
     case "file.rename":
@@ -347,6 +459,15 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
       return action.macroId.trim()
         ? action.macroId
         : t("macros.action.detail.empty");
+    case "function.call":
+      return action.functionId.trim()
+        ? action.functionId
+        : t("macros.action.detail.empty");
+    case "event.emit":
+    case "event.wait":
+      return action.name.trim()
+        ? action.name
+        : t("macros.action.detail.empty");
     case "clicker.start":
       return action.presetId.trim()
         ? action.presetId
@@ -371,6 +492,8 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
       const text = action.text.trim() || action.note?.trim() || "";
       return text || t("macros.action.detail.empty");
     }
+    case "meta.group":
+      return action.name.trim() || t("macros.action.title.metaGroup");
     case "clipboard.set": {
       const text = action.text.trim();
       return text ? text.slice(0, 32) : t("macros.action.detail.empty");
@@ -480,6 +603,10 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
     case "uia.click":
     case "uia.setValue":
       return action.windowTitle.trim() || t("macros.action.detail.empty");
+    case "screen.ocr":
+      return action.destVar.trim() || t("macros.action.detail.empty");
+    case "wait.ocr":
+      return action.contains.trim() || t("macros.action.detail.empty");
     default:
       return t("macros.action.detail.empty");
   }
@@ -518,9 +645,11 @@ export function actionTone(type: MacroAction["type"]): string {
     case "wait.process":
     case "wait.pixel":
     case "wait.image":
+    case "wait.ocr":
     case "wait.user":
       return "wait";
     case "meta.comment":
+    case "meta.group":
       return "system";
     case "var.set":
     case "var.math":
@@ -551,11 +680,15 @@ export function actionTone(type: MacroAction["type"]): string {
     case "folder.zip":
     case "folder.unzip":
     case "screen.image":
+    case "screen.ocr":
     case "screen.pixel":
     case "screen.findPixel":
     case "screen.capture":
       return "env";
     case "macro.run":
+    case "function.call":
+    case "event.emit":
+    case "event.wait":
     case "clicker.start":
     case "http.request":
     case "json.path":
@@ -657,8 +790,8 @@ export function actionListXy(action: MacroAction): {
 }
 
 /**
- * Non-XY detail for ListView « Détail » column (ms, key, button, condition…).
- * Coords live in X/Y columns — never duplicate them here.
+ * Non-XY detail for ListView (ms, key, button, condition…).
+ * Coords live in value editors — never duplicate them here.
  */
 export function actionListDetail(action: MacroAction, t: TFunction): string {
   const xy = actionListXy(action);

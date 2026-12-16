@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useT } from "../i18n";
+import { useProfiles } from "../profiles/useProfiles";
 import type { MacroAction } from "./types";
 
 function collectVars(actions: MacroAction[], into: Set<string>) {
@@ -36,6 +37,7 @@ function collectVars(actions: MacroAction[], into: Set<string>) {
       if (a.else) collectVars(a.else, into);
     }
     if (a.type === "control.while") collectVars(a.body, into);
+    if (a.type === "meta.group") collectVars(a.actions, into);
   }
 }
 
@@ -48,11 +50,13 @@ type Props = {
 /** Inspecteur des variables déclarées (+ valeurs live pendant un run). */
 export function RuntimeVarsPanel({ actions, live = false }: Props) {
   const t = useT();
+  const { activeVars, activeProfile } = useProfiles();
   const names = useMemo(() => {
     const set = new Set<string>();
     collectVars(actions, set);
+    for (const k of Object.keys(activeVars)) set.add(k);
     return [...set].sort((a, b) => a.localeCompare(b));
-  }, [actions]);
+  }, [actions, activeVars]);
   const [liveVars, setLiveVars] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -73,13 +77,16 @@ export function RuntimeVarsPanel({ actions, live = false }: Props) {
           .map((name) => ({ name, value: liveVars[name] }))
       : names.map((name) => ({
           name,
-          value: live ? liveVars[name] : undefined,
+          value: live
+            ? liveVars[name]
+            : (activeVars[name] ?? undefined),
         }));
 
   return (
     <div className="caster-runtime-vars">
       <p className="caster-runtime-vars-lead">
         {t("macros.editorTabs.variablesLead")}
+        {activeProfile ? ` · ${activeProfile.name}` : null}
       </p>
       {rows.length === 0 ? (
         <p className="caster-runtime-vars-empty">

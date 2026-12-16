@@ -7,6 +7,8 @@ import { macros } from "./macros";
 import { clicker } from "./clicker";
 import { runs } from "./runs";
 import { library } from "./library";
+import { profiles } from "./profiles";
+import { scheduler } from "./scheduler";
 import type { AppLocale } from "../locales";
 
 /**
@@ -27,6 +29,8 @@ export const catalogs = {
     clicker: clicker.fr,
     runs: runs.fr,
     library: library.fr,
+    profiles: profiles.fr,
+    scheduler: scheduler.fr,
   },
   en: {
     common: common.en,
@@ -38,6 +42,8 @@ export const catalogs = {
     clicker: clicker.en,
     runs: runs.en,
     library: library.en,
+    profiles: profiles.en,
+    scheduler: scheduler.en,
   },
 } satisfies Record<
   AppLocale,
@@ -51,6 +57,8 @@ export const catalogs = {
     clicker: (typeof clicker)[AppLocale];
     runs: (typeof runs)[AppLocale];
     library: (typeof library)[AppLocale];
+    profiles: (typeof profiles)[AppLocale];
+    scheduler: (typeof scheduler)[AppLocale];
   }
 >;
 

@@ -8,7 +8,9 @@ export type SettingsSection =
   | "application"
   | "hotkeys"
   | "security"
-  | "data";
+  | "data"
+  | "profiles"
+  | "scheduler";
 
 export type NavId = "automations" | "runs" | "settings";
 

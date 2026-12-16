@@ -103,6 +103,8 @@ describe("workspaces", () => {
     expect(normalizeSettingsSection("maintenance")).toBe("data");
     expect(normalizeSettingsSection("hotkeys")).toBe("hotkeys");
     expect(normalizeSettingsSection("security")).toBe("security");
+    expect(normalizeSettingsSection("profiles")).toBe("profiles");
+    expect(normalizeSettingsSection("scheduler")).toBe("scheduler");
     expect(normalizeSettingsSection("unknown")).toBe("application");
   });
 

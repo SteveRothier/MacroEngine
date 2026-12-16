@@ -11,6 +11,8 @@ export const settings = defineCatalog({
       hotkeys: "Raccourcis",
       security: "Sécurité",
       data: "Données",
+      profiles: "Profils",
+      scheduler: "Planificateur",
     },
     application: {
       paneTitle: "Application",
@@ -232,6 +234,8 @@ export const settings = defineCatalog({
       hotkeys: "Shortcuts",
       security: "Security",
       data: "Data",
+      profiles: "Profiles",
+      scheduler: "Scheduler",
     },
     application: {
       paneTitle: "Application",

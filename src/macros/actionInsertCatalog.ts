@@ -24,6 +24,7 @@ import {
   FilePlus,
   FileText,
   FileX,
+  Folder,
   FolderPlus,
   FolderX,
   GitBranch,
@@ -159,6 +160,7 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
           { kind: "wait.process", labelKey: "macros.action.title.waitProcess", icon: Terminal },
           { kind: "wait.pixel", labelKey: "macros.action.title.waitPixel", icon: Eye },
           { kind: "wait.image", labelKey: "macros.action.title.waitImage", icon: Image },
+          { kind: "wait.ocr", labelKey: "macros.action.title.waitOcr", icon: Type },
           { kind: "wait.user", labelKey: "macros.action.title.waitUser", icon: UserRound },
         ],
       },
@@ -200,6 +202,7 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
         icon: Camera,
         items: [
           { kind: "screen.image", labelKey: "macros.menu.add.screenImage", icon: Image },
+          { kind: "screen.ocr", labelKey: "macros.action.title.screenOcr", icon: Type },
           { kind: "screen.pixel", labelKey: "macros.action.title.screenPixel", icon: CircleDot },
           { kind: "screen.findPixel", labelKey: "macros.action.title.screenFindPixel", icon: Eye },
           { kind: "screen.capture", labelKey: "macros.action.title.screenCapture", icon: Camera },
@@ -216,6 +219,9 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
         icon: Terminal,
         items: [
           { kind: "macro.run", labelKey: "macros.menu.add.macroRun", icon: Play },
+          { kind: "function.call", labelKey: "macros.action.title.functionCall", icon: Workflow },
+          { kind: "event.emit", labelKey: "macros.action.title.eventEmit", icon: Zap },
+          { kind: "event.wait", labelKey: "macros.action.title.eventWait", icon: Clock },
           { kind: "clicker.start", labelKey: "macros.menu.add.clickerStart", icon: Zap },
           { kind: "http.request", labelKey: "macros.menu.add.http", icon: Globe },
           { kind: "json.path", labelKey: "macros.menu.add.jsonPath", icon: Braces },
@@ -241,6 +247,7 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
         icon: MessageSquare,
         items: [
           { kind: "meta.comment", labelKey: "macros.action.title.metaComment", icon: MessageSquare },
+          { kind: "meta.group", labelKey: "macros.action.title.metaGroup", icon: Folder },
         ],
       },
     ],
@@ -249,3 +256,98 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
 
 export const INSERT_CATEGORIES: InsertCategory[] =
   INSERT_CATEGORY_CLUSTERS.flatMap((c) => c.categories);
+
+function catItems(...ids: string[]): InsertActionItem[] {
+  const byId = new Map(INSERT_CATEGORIES.map((c) => [c.id, c]));
+  const out: InsertActionItem[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    const cat = byId.get(id);
+    if (!cat) continue;
+    for (const item of cat.items) {
+      if (seen.has(item.kind)) continue;
+      seen.add(item.kind);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+/**
+ * CDC Blazing toolstrip categories (row 1 tabs → row 2 tiles).
+ * Souris · Clavier · Temps · Écran · Fichiers · Flux · Système · Autres
+ */
+export const INSERT_TOOLSTRIP_CATEGORIES: InsertCategory[] = [
+  {
+    id: "mouse",
+    labelKey: "macros.menu.addGroup.mouse",
+    icon: MousePointerClick,
+    items: catItems("mouse"),
+  },
+  {
+    id: "keyboard",
+    labelKey: "macros.menu.addGroup.keyboard",
+    icon: Keyboard,
+    items: catItems("keyboard").filter((i) => i.kind !== "text.type"),
+  },
+  {
+    id: "time",
+    labelKey: "macros.menu.addGroup.time",
+    icon: Clock,
+    items: [
+      { kind: "delay", labelKey: "macros.menu.add.delay", icon: Clock },
+      ...catItems("wait"),
+    ],
+  },
+  {
+    id: "screen",
+    labelKey: "macros.menu.addGroup.screen",
+    icon: Camera,
+    items: catItems("screen"),
+  },
+  {
+    id: "files",
+    labelKey: "macros.menu.addGroup.files",
+    icon: FileText,
+    items: catItems("files"),
+  },
+  {
+    id: "flow",
+    labelKey: "macros.menu.addGroup.flow",
+    icon: GitBranch,
+    items: catItems("flow").filter((i) => i.kind !== "delay"),
+  },
+  {
+    id: "system",
+    labelKey: "macros.menu.addGroup.system",
+    icon: Terminal,
+    items: [
+      ...catItems("window"),
+      ...catItems("system").filter(
+        (i) =>
+          !i.kind.startsWith("dialog.") &&
+          i.kind !== "checkpoint.save" &&
+          i.kind !== "checkpoint.resume",
+      ),
+    ],
+  },
+  {
+    id: "other",
+    labelKey: "macros.menu.addGroup.other",
+    icon: Clipboard,
+    items: [
+      ...catItems("clipboard"),
+      { kind: "text.type", labelKey: "macros.action.title.textType", icon: Type },
+      ...catItems("text"),
+      ...catItems("system").filter((i) => i.kind.startsWith("dialog.")),
+      ...catItems("meta"),
+      ...catItems("system").filter(
+        (i) =>
+          i.kind === "checkpoint.save" || i.kind === "checkpoint.resume",
+      ),
+    ],
+  },
+];
+
+/** How many action tiles stay visible before overflow menu. */
+export const TOOLSTRIP_VISIBLE_TILES = 8;

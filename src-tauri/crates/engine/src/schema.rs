@@ -47,6 +47,12 @@ pub struct MacroDocument {
     /// Optional library / filter tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// `"macro"` (default) or `"function"` for reusable callable sequences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Declared parameter names when `kind` is `"function"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<String>,
     #[serde(deserialize_with = "deserialize_action_list")]
     pub actions: Vec<ActionNode>,
 }
@@ -177,6 +183,33 @@ pub enum MacroValue {
     String(String),
 }
 
+/// Absolute-screen control points for a cubic Bézier mouse path.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MouseMoveCurve {
+    #[serde(rename = "c1x")]
+    pub c1x: i32,
+    #[serde(rename = "c1y")]
+    pub c1y: i32,
+    #[serde(rename = "c2x")]
+    pub c2x: i32,
+    #[serde(rename = "c2y")]
+    pub c2y: i32,
+}
+
+/// Argument passed into a nested `macro.run` child environment.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MacroRunArg {
+    pub name: String,
+    pub value: MacroValue,
+}
+
+/// Map a child variable back into the parent after `macro.run`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MacroRunReturn {
+    pub from: String,
+    pub to: String,
+}
+
 /// Left/right side of a condition: literal or `{ "var": "name" }`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -287,6 +320,12 @@ pub enum ActionNode {
         y: i32,
         #[serde(default)]
         relative: bool,
+        /// Animate the move over this many ms (teleport if absent/0).
+        #[serde(default, rename = "durationMs", skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+        /// Absolute-screen cubic Bézier controls (C1, C2) for the path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        curve: Option<MouseMoveCurve>,
     },
     #[serde(rename = "mouse.down")]
     MouseDown {
@@ -440,6 +479,12 @@ pub enum ActionNode {
         breakpoint: Option<bool>,
         #[serde(rename = "macroId")]
         macro_id: String,
+        /// Variables injected into the child macro environment.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args: Vec<MacroRunArg>,
+        /// Copy child vars back into the parent env after the nested run.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        returns: Vec<MacroRunReturn>,
     },
     /// Stop the current macro and start a clicker preset (engine handoff).
     #[serde(rename = "clicker.start")]
@@ -1447,6 +1492,47 @@ pub enum ActionNode {
         name: Option<String>,
         value: String,
     },
+    /// OCR screen region → variable (Windows.Media.Ocr).
+    #[serde(rename = "screen.ocr")]
+    ScreenOcr {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        x: i32,
+        y: i32,
+        x2: i32,
+        y2: i32,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+    },
+    /// Wait until OCR text in region contains needle.
+    #[serde(rename = "wait.ocr")]
+    WaitOcr {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        x: i32,
+        y: i32,
+        x2: i32,
+        y2: i32,
+        contains: String,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+        #[serde(default, rename = "destVar")]
+        dest_var: Option<String>,
+    },
 
     /// Visual comment / separator in the action list (no-op at runtime).
     #[serde(rename = "meta.comment")]
@@ -1462,6 +1548,77 @@ pub enum ActionNode {
         breakpoint: Option<bool>,
         #[serde(default)]
         text: String,
+    },
+
+    /// Call a library function / macro with args/returns (same nesting as macro.run).
+    #[serde(rename = "function.call")]
+    FunctionCall {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(rename = "functionId")]
+        function_id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args: Vec<MacroRunArg>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        returns: Vec<MacroRunReturn>,
+    },
+    #[serde(rename = "event.emit")]
+    EventEmit {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<String>,
+    },
+    #[serde(rename = "event.wait")]
+    EventWait {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+        #[serde(default = "default_event_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+        #[serde(default, rename = "destVar", skip_serializing_if = "Option::is_none")]
+        dest_var: Option<String>,
+    },
+    /// Collapsible group of nested actions.
+    #[serde(rename = "meta.group")]
+    MetaGroup {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        #[serde(default)]
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default)]
+        actions: Vec<ActionNode>,
     },
 }
 
@@ -1542,9 +1699,103 @@ impl ActionNode {
             | Self::VarDatetime { enabled, .. }
             | Self::UiaClick { enabled, .. }
             | Self::UiaSetValue { enabled, .. }
-            | Self::MetaComment { enabled, .. } => enabled,
+            | Self::ScreenOcr { enabled, .. }
+            | Self::WaitOcr { enabled, .. }
+            | Self::MetaComment { enabled, .. }
+            | Self::MetaGroup { enabled, .. }
+            | Self::FunctionCall { enabled, .. }
+            | Self::EventEmit { enabled, .. }
+            | Self::EventWait { enabled, .. } => enabled,
         };
         enabled.unwrap_or(true)
+    }
+
+    /// True when this step should pause the VM before running.
+    pub fn has_breakpoint(&self) -> bool {
+        let breakpoint = match self {
+            Self::MouseClick { breakpoint, .. }
+            | Self::MouseMove { breakpoint, .. }
+            | Self::MouseDown { breakpoint, .. }
+            | Self::MouseUp { breakpoint, .. }
+            | Self::MouseWheel { breakpoint, .. }
+            | Self::Delay { breakpoint, .. }
+            | Self::ProcessRun { breakpoint, .. }
+            | Self::HttpRequest { breakpoint, .. }
+            | Self::JsonPath { breakpoint, .. }
+            | Self::MacroRun { breakpoint, .. }
+            | Self::ClickerStart { breakpoint, .. }
+            | Self::KeyTap { breakpoint, .. }
+            | Self::KeyDown { breakpoint, .. }
+            | Self::KeyUp { breakpoint, .. }
+            | Self::ClipboardSet { breakpoint, .. }
+            | Self::ClipboardGet { breakpoint, .. }
+            | Self::VarSet { breakpoint, .. }
+            | Self::ControlIf { breakpoint, .. }
+            | Self::ControlWhile { breakpoint, .. }
+            | Self::WindowFocus { breakpoint, .. }
+            | Self::AppNotify { breakpoint, .. }
+            | Self::FileCopy { breakpoint, .. }
+            | Self::CheckpointSave { breakpoint, .. }
+            | Self::CheckpointResume { breakpoint, .. }
+            | Self::ScreenImage { breakpoint, .. }
+            | Self::TextType { breakpoint, .. }
+            | Self::WaitUntil { breakpoint, .. }
+            | Self::ControlBreak { breakpoint, .. }
+            | Self::ControlContinue { breakpoint, .. }
+            | Self::ControlLabel { breakpoint, .. }
+            | Self::ControlGoto { breakpoint, .. }
+            | Self::VarMath { breakpoint, .. }
+            | Self::DialogMessage { breakpoint, .. }
+            | Self::DialogConfirm { breakpoint, .. }
+            | Self::DialogPrompt { breakpoint, .. }
+            | Self::WindowClose { breakpoint, .. }
+            | Self::WindowState { breakpoint, .. }
+            | Self::WindowVisibility { breakpoint, .. }
+            | Self::WindowMove { breakpoint, .. }
+            | Self::WindowResize { breakpoint, .. }
+            | Self::WindowGet { breakpoint, .. }
+            | Self::FileMove { breakpoint, .. }
+            | Self::FileDelete { breakpoint, .. }
+            | Self::FileRename { breakpoint, .. }
+            | Self::FileRead { breakpoint, .. }
+            | Self::FileWrite { breakpoint, .. }
+            | Self::FileAppend { breakpoint, .. }
+            | Self::FolderCreate { breakpoint, .. }
+            | Self::FolderDelete { breakpoint, .. }
+            | Self::FolderZip { breakpoint, .. }
+            | Self::FolderUnzip { breakpoint, .. }
+            | Self::ScreenPixel { breakpoint, .. }
+            | Self::ScreenFindPixel { breakpoint, .. }
+            | Self::ScreenCapture { breakpoint, .. }
+            | Self::MouseDrag { breakpoint, .. }
+            | Self::AppLaunch { breakpoint, .. }
+            | Self::AppUrl { breakpoint, .. }
+            | Self::AppBeep { breakpoint, .. }
+            | Self::SystemShutdown { breakpoint, .. }
+            | Self::SystemSleep { breakpoint, .. }
+            | Self::ClipboardClear { breakpoint, .. }
+            | Self::ClipboardMath { breakpoint, .. }
+            | Self::WaitWindow { breakpoint, .. }
+            | Self::WaitProcess { breakpoint, .. }
+            | Self::WaitPixel { breakpoint, .. }
+            | Self::WaitImage { breakpoint, .. }
+            | Self::WaitUser { breakpoint, .. }
+            | Self::TextReplace { breakpoint, .. }
+            | Self::TextTransform { breakpoint, .. }
+            | Self::TextTypeDate { breakpoint, .. }
+            | Self::TextTypeEnv { breakpoint, .. }
+            | Self::VarDatetime { breakpoint, .. }
+            | Self::UiaClick { breakpoint, .. }
+            | Self::UiaSetValue { breakpoint, .. }
+            | Self::ScreenOcr { breakpoint, .. }
+            | Self::WaitOcr { breakpoint, .. }
+            | Self::MetaComment { breakpoint, .. }
+            | Self::MetaGroup { breakpoint, .. }
+            | Self::FunctionCall { breakpoint, .. }
+            | Self::EventEmit { breakpoint, .. }
+            | Self::EventWait { breakpoint, .. } => breakpoint,
+        };
+        breakpoint.unwrap_or(false)
     }
 
     /// Per-step repeat (min 1). Comments always run once conceptually (still skipped if disabled).
@@ -1624,7 +1875,13 @@ impl ActionNode {
             | Self::VarDatetime { repeat, .. }
             | Self::UiaClick { repeat, .. }
             | Self::UiaSetValue { repeat, .. }
-            | Self::MetaComment { repeat, .. } => repeat,
+            | Self::ScreenOcr { repeat, .. }
+            | Self::WaitOcr { repeat, .. }
+            | Self::MetaComment { repeat, .. }
+            | Self::MetaGroup { repeat, .. }
+            | Self::FunctionCall { repeat, .. }
+            | Self::EventEmit { repeat, .. }
+            | Self::EventWait { repeat, .. } => repeat,
         };
         (*repeat).unwrap_or(1).clamp(1, 9999)
     }
@@ -1635,6 +1892,7 @@ fn default_image_threshold() -> u8 {
 }
 
 fn default_wait_timeout() -> u64 { 30_000 }
+fn default_event_wait_timeout() -> u64 { 30_000 }
 fn default_wait_poll() -> u64 { 100 }
 fn default_on_timeout() -> String { "fail".into() }
 fn default_true() -> bool { true }
@@ -1701,6 +1959,8 @@ impl MacroDocument {
             delay_scale: 1.0,
             on_error: MacroOnError::Stop,
             tags: Vec::new(),
+            kind: None,
+            params: Vec::new(),
             actions: Vec::new(),
         }
     }
@@ -1721,6 +1981,11 @@ fn actions_need_network(actions: &[ActionNode]) -> bool {
             }
             ActionNode::ControlWhile { body, .. } => {
                 if actions_need_network(body) {
+                    return true;
+                }
+            }
+            ActionNode::MetaGroup { actions, .. } => {
+                if actions_need_network(actions) {
                     return true;
                 }
             }
@@ -1759,6 +2024,11 @@ fn actions_need_process(actions: &[ActionNode]) -> bool {
             }
             ActionNode::ControlWhile { body, .. } => {
                 if actions_need_process(body) {
+                    return true;
+                }
+            }
+            ActionNode::MetaGroup { actions, .. } => {
+                if actions_need_process(actions) {
                     return true;
                 }
             }

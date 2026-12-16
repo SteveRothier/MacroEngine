@@ -256,6 +256,50 @@ export function MacroSettingsPanel({
           aria-label={t("macros.settings.description")}
           onChange={(e) => onChange({ ...doc, description: e.target.value })}
         />
+        <label className="caster-field" style={{ marginTop: 8 }}>
+          <span>{t("macros.settings.kind")}</span>
+          <Select
+            className="caster-select"
+            disabled={locked}
+            value={doc.kind === "function" ? "function" : "macro"}
+            ariaLabel={t("macros.settings.kind")}
+            options={[
+              { value: "macro", label: t("macros.settings.kindMacro") },
+              { value: "function", label: t("macros.settings.kindFunction") },
+            ]}
+            onChange={(v) =>
+              onChange({
+                ...doc,
+                kind: v === "function" ? "function" : "macro",
+              })
+            }
+          />
+        </label>
+        {doc.kind === "function" ? (
+          <label className="caster-field" style={{ marginTop: 8 }}>
+            <span>{t("macros.settings.params")}</span>
+            <input
+              type="text"
+              className="caster-macro-settings-input"
+              disabled={locked}
+              value={(doc.params ?? []).join(", ")}
+              placeholder={t("macros.settings.paramsPlaceholder")}
+              title={t("macros.settings.paramsHint")}
+              onChange={(e) =>
+                onChange({
+                  ...doc,
+                  params: e.target.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+            />
+            <span className="caster-macro-settings-field-hint">
+              {t("macros.settings.paramsHint")}
+            </span>
+          </label>
+        ) : null}
       </InspectorSection>
       ) : null}
 

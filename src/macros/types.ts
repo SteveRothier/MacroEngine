@@ -264,7 +264,17 @@ export type MacroAction = WithMeta<
       /** Restore cursor after click. */
       returnToPosition?: boolean;
     }
-  | { id: string; type: "mouse.move"; x: number; y: number; relative?: boolean }
+  | {
+      id: string;
+      type: "mouse.move";
+      x: number;
+      y: number;
+      relative?: boolean;
+      /** Animate move over this many ms (teleport if absent). */
+      durationMs?: number;
+      /** Absolute-screen cubic Bézier controls. */
+      curve?: { c1x: number; c1y: number; c2x: number; c2y: number };
+    }
   | {
       id: string;
       type: "mouse.down";
@@ -299,7 +309,35 @@ export type MacroAction = WithMeta<
       path: string;
       destVar: string;
     }
-  | { id: string; type: "macro.run"; macroId: string }
+  | {
+      id: string;
+      type: "macro.run";
+      macroId: string;
+      /** Variables injected into the child macro. */
+      args?: { name: string; value: MacroValue }[];
+      /** Copy child vars into parent after the nested run. */
+      returns?: { from: string; to: string }[];
+    }
+  | {
+      id: string;
+      type: "function.call";
+      functionId: string;
+      args?: { name: string; value: MacroValue }[];
+      returns?: { from: string; to: string }[];
+    }
+  | {
+      id: string;
+      type: "event.emit";
+      name: string;
+      payload?: string;
+    }
+  | {
+      id: string;
+      type: "event.wait";
+      name: string;
+      timeoutMs?: number;
+      destVar?: string;
+    }
   | { id: string; type: "clicker.start"; presetId: string }
   | { id: string; type: "key.tap"; key: string; mods?: KeyMods }
   | { id: string; type: "key.down"; key: string; mods?: KeyMods }
@@ -331,6 +369,13 @@ export type MacroAction = WithMeta<
       id: string;
       type: "meta.comment";
       text: string;
+    }
+  | {
+      id: string;
+      type: "meta.group";
+      name: string;
+      color?: string;
+      actions: MacroAction[];
     }
   | {
       id: string;
@@ -439,6 +484,26 @@ export type MacroAction = WithMeta<
   | { id: string; type: "var.datetime"; destVar: string; format?: string }
   | { id: string; type: "uia.click"; windowTitle: string; automationId?: string | null; name?: string | null }
   | { id: string; type: "uia.setValue"; windowTitle: string; automationId?: string | null; name?: string | null; value: string }
+  | {
+      id: string;
+      type: "screen.ocr";
+      x: number;
+      y: number;
+      x2: number;
+      y2: number;
+      destVar: string;
+    }
+  | {
+      id: string;
+      type: "wait.ocr";
+      x: number;
+      y: number;
+      x2: number;
+      y2: number;
+      contains: string;
+      timeoutMs?: number;
+      destVar?: string | null;
+    }
 
 >;
 
@@ -457,6 +522,10 @@ export type MacroDocument = {
   name: string;
   /** Optional free-text description (inspector). */
   description?: string;
+  /** `"macro"` (default) or `"function"` for reusable callables. */
+  kind?: "macro" | "function";
+  /** Declared parameter names when kind is function. */
+  params?: string[];
   trigger: MacroTrigger;
   repeatCount: number;
   processFilter?: "inherit" | "off" | "local";
@@ -520,6 +589,9 @@ function controlBranchList(
   if (node.type === "control.while" && branch === 0) {
     return node.body ?? [];
   }
+  if (node.type === "meta.group" && branch === 0) {
+    return node.actions ?? [];
+  }
   return null;
 }
 
@@ -535,6 +607,9 @@ function withControlBranch(
   }
   if (node.type === "control.while" && branch === 0) {
     return { ...node, body: list };
+  }
+  if (node.type === "meta.group" && branch === 0) {
+    return { ...node, actions: list };
   }
   return null;
 }
@@ -555,6 +630,8 @@ function visitControlChildren(
     visitBranch(action.else ?? [], [...path, 1], depth + 1, "else");
   } else if (action.type === "control.while") {
     visitBranch(action.body ?? [], [...path, 0], depth + 1, "body");
+  } else if (action.type === "meta.group") {
+    visitBranch(action.actions ?? [], [...path, 0], depth + 1, "body");
   }
 }
 
@@ -591,6 +668,13 @@ export function stripScriptRunActions(actions: MacroAction[]): MacroAction[] {
       out.push({
         ...action,
         body: stripScriptRunActions(action.body ?? []),
+      });
+      continue;
+    }
+    if (action.type === "meta.group") {
+      out.push({
+        ...action,
+        actions: stripScriptRunActions(action.actions ?? []),
       });
       continue;
     }
@@ -836,6 +920,13 @@ export function remapActionIds(action: MacroAction): MacroAction {
       body: (action.body ?? []).map(remapActionIds),
     };
   }
+  if (action.type === "meta.group") {
+    return {
+      ...action,
+      id,
+      actions: (action.actions ?? []).map(remapActionIds),
+    };
+  }
   return { ...action, id };
 }
 
@@ -909,6 +1000,13 @@ export function appendChild(
     const updated: MacroAction = {
       ...parent,
       body: [...(parent.body ?? []), child],
+    };
+    return updateAtPath(actions, parentPath, updated);
+  }
+  if (parent.type === "meta.group" && branch === "body") {
+    const updated: MacroAction = {
+      ...parent,
+      actions: [...(parent.actions ?? []), child],
     };
     return updateAtPath(actions, parentPath, updated);
   }

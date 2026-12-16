@@ -101,6 +101,18 @@ export function libraryEmptyForScope({
       />
     );
   }
+  if (scope === "profile") {
+    return (
+      <LibraryEmpty
+        title={t("profiles.libFilter")}
+        lead={t("profiles.selectHint")}
+        action={{
+          label: t("automations.empty.seeAll"),
+          onClick: onSeeAll,
+        }}
+      />
+    );
+  }
   return (
     <LibraryEmpty
       title={t("automations.empty.noResultsTitle")}

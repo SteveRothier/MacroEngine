@@ -43,6 +43,8 @@ import {
   PRIVACY_POLICY_URL,
   STORE_PAGE_URL,
 } from "../legal/urls";
+import { ProfilesPanel } from "../profiles/ProfilesPanel";
+import { SchedulerView } from "../scheduler/SchedulerView";
 
 type InstallChannel = "store" | "direct" | "dev";
 
@@ -126,9 +128,18 @@ function SettingsToggle({
   );
 }
 
+const SETTINGS_RAIL: SettingsSection[] = [
+  "application",
+  "hotkeys",
+  "security",
+  "data",
+  "profiles",
+  "scheduler",
+];
+
 export function SettingsView({
   section,
-  onSectionChange: _onSectionChange,
+  onSectionChange,
   theme,
   onThemeChange,
   onHotkeysChange,
@@ -144,7 +155,6 @@ export function SettingsView({
   const toast = useToast();
   const t = useT();
   const [prefsQuery, setPrefsQuery] = useState("");
-  void _onSectionChange;
   const { loadSettings, saveBundle } = useClickerSettingsApi();
   const [processFilter, setProcessFilter] = useState<ProcessFilter>(DEFAULT_PROCESS_FILTER);
   const [processFilterPresets, setProcessFilterPresets] = useState<
@@ -463,6 +473,26 @@ export function SettingsView({
   return (
     <div className="caster-page">
       <div className="caster-settings-layout caster-settings-layout--raycast">
+        <nav
+          className="caster-settings-rail caster-settings-rail--visible"
+          aria-label={t("settings.railAria")}
+        >
+          {SETTINGS_RAIL.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={[
+                "caster-settings-rail-item",
+                section === id ? "active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={() => onSectionChange(id)}
+            >
+              {t(`settings.rail.${id}`)}
+            </button>
+          ))}
+        </nav>
         <div className="caster-settings-pane">
           <div className="caster-settings-pane-inner">
             <h2 className="caster-settings-pane-title">{t("settings.application.paneTitle")}</h2>
@@ -1609,6 +1639,18 @@ export function SettingsView({
                     </p>
                   </div>
               </SettingsGroup>
+            </div>
+
+            <div id="settings-anchor-profiles">
+              <h3 className="caster-settings-section-heading">
+                {t("profiles.title")}
+              </h3>
+              <p className="caster-settings-pane-hint">{t("profiles.lead")}</p>
+              <ProfilesPanel />
+            </div>
+
+            <div id="settings-anchor-scheduler">
+              <SchedulerView />
             </div>
           </div>
         </div>

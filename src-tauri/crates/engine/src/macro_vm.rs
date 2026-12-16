@@ -55,9 +55,23 @@ pub fn actions_from_path(actions: &[ActionNode], path: &[usize]) -> Result<Vec<A
                 list = branch_list;
                 depth += 2;
             }
+            ActionNode::ControlWhile { body, .. }
+            | ActionNode::MetaGroup { actions: body, .. } => {
+                let branch = *path
+                    .get(depth + 1)
+                    .ok_or_else(|| "from_path branche manquante".to_string())?;
+                if branch != 0 {
+                    return Err("from_path: branche invalide pour while/groupe".into());
+                }
+                if depth + 2 == path.len() {
+                    return Ok(body.clone());
+                }
+                list = body.as_slice();
+                depth += 2;
+            }
             _ => {
                 return Err(
-                    "from_path ne peut naviguer que dans des conditions (if)".into(),
+                    "from_path ne peut naviguer que dans if / while / groupe".into(),
                 );
             }
         }
@@ -160,6 +174,65 @@ impl MacroVm {
         bus: &EventBus,
     ) -> Result<Vec<String>, ActionError> {
         self.run_with_process_filter(doc, cancel, pause, bus, None)
+    }
+
+    /// Nested run: seed child env from parent args, return final env for returns mapping.
+    pub fn run_seeded(
+        &self,
+        doc: &MacroDocument,
+        cancel: &CancellationToken,
+        pause: &PauseGate,
+        bus: &EventBus,
+        seed: &[(String, MacroValue)],
+    ) -> Result<MacroEnv, ActionError> {
+        let mut trace = Vec::new();
+        let mut env = MacroEnv::new();
+        env.set_probe(Some(Arc::new(
+            crate::condition_probe::InjectorConditionProbe::new(Arc::clone(&self.injector)),
+        )));
+        for (name, value) in seed {
+            env.set(name.clone(), value.clone());
+        }
+        let effective_filter = effective_process_filter(doc, None);
+        let mut iteration = 0u32;
+        loop {
+            if doc.repeat_count > 0 && iteration >= doc.repeat_count {
+                break;
+            }
+            if cancel.is_cancelled() {
+                return Err(ActionError::Cancelled);
+            }
+            if !pause.wait_while_paused(|| cancel.is_cancelled()) {
+                return Err(ActionError::Cancelled);
+            }
+
+            self.execute_actions(
+                &doc.actions,
+                &mut env,
+                cancel,
+                pause,
+                bus,
+                iteration,
+                &[],
+                &mut trace,
+                &doc.name,
+                effective_filter.as_ref(),
+                doc.allow_network,
+                doc.allow_process,
+                doc.delay_scale,
+                doc.on_error,
+            )?;
+
+            iteration = iteration.saturating_add(1);
+            if doc.repeat_count == 0 {
+                continue;
+            }
+            if iteration >= doc.repeat_count {
+                break;
+            }
+        }
+        let _ = trace;
+        Ok(env)
     }
 
     pub fn run_with_process_filter(
@@ -359,6 +432,24 @@ impl MacroVm {
                 ),
             });
 
+            if action.has_breakpoint() {
+                bus.publish(EngineEvent::BreakpointHit {
+                    index: top_index,
+                    path: path.clone(),
+                });
+                bus.publish(EngineEvent::Log {
+                    level: LogLevel::Info,
+                    message: format!(
+                        "« {macro_name} » · point d’arrêt · étape {display_path}"
+                    ),
+                });
+                pause.pause();
+                if !pause.wait_while_paused(|| cancel.is_cancelled()) {
+                    return Err(ActionError::Cancelled);
+                }
+            }
+
+            let step_started = Instant::now();
             let step_result: Result<(), ActionError> = (|| {
             match action {
                 ActionNode::MouseClick {
@@ -433,28 +524,67 @@ impl MacroVm {
                     x,
                     y,
                     relative,
+                    duration_ms,
+                    curve,
                     ..
                 } => {
-                    if *relative {
-                        let cur = self
-                            .injector
-                            .cursor_position()
-                            .unwrap_or(Point { x: 0, y: 0 });
+                    let start = self
+                        .injector
+                        .cursor_position()
+                        .unwrap_or(Point { x: 0, y: 0 });
+                    let end = if *relative {
+                        Point {
+                            x: start.x + *x,
+                            y: start.y + *y,
+                        }
+                    } else {
+                        Point { x: *x, y: *y }
+                    };
+                    let dur = duration_ms.unwrap_or(0);
+                    if dur == 0 {
                         self.injector
-                            .move_to(Point {
-                                x: cur.x + *x,
-                                y: cur.y + *y,
-                            })
+                            .move_to(end)
                             .map_err(|e| ActionError::Message(e.to_string()))?;
+                    } else {
+                        let (c1, c2) = match curve {
+                            Some(c) => (
+                                Point { x: c.c1x, y: c.c1y },
+                                Point { x: c.c2x, y: c.c2y },
+                            ),
+                            None => (
+                                Point {
+                                    x: start.x + (end.x - start.x) / 3,
+                                    y: start.y + (end.y - start.y) / 3,
+                                },
+                                Point {
+                                    x: start.x + 2 * (end.x - start.x) / 3,
+                                    y: start.y + 2 * (end.y - start.y) / 3,
+                                },
+                            ),
+                        };
+                        let steps = ((dur / 8).clamp(2, 250)) as usize;
+                        let scaled = ((dur as f64) * delay_scale).round().max(1.0) as u64;
+                        let step_ms = (scaled / steps as u64).max(1);
+                        for i in 1..=steps {
+                            if cancel.is_cancelled() {
+                                return Err(ActionError::Cancelled);
+                            }
+                            if !pause.wait_while_paused(|| cancel.is_cancelled()) {
+                                return Err(ActionError::Cancelled);
+                            }
+                            let t = i as f64 / steps as f64;
+                            let p = cubic_bezier(start, c1, c2, end, t);
+                            self.injector
+                                .move_to(p)
+                                .map_err(|e| ActionError::Message(e.to_string()))?;
+                            if i < steps {
+                                std::thread::sleep(Duration::from_millis(step_ms));
+                            }
+                        }
+                    }
+                    if *relative {
                         trace.push(format!("move.rel:{id}:{x},{y}"));
                     } else {
-                        let params = serde_json::json!({ "id": id, "x": x, "y": y });
-                        let ctx = ActionContext {
-                            parameters: &params,
-                            cancel,
-                            bus,
-                        };
-                        self.registry.dispatch("mouse.move", &ctx)?;
                         trace.push(format!("move:{id}:{x},{y}"));
                     }
                 }
@@ -598,15 +728,90 @@ impl MacroVm {
                     env.set(dest_var.clone(), extracted);
                     trace.push(format!("json.path:{id}:{path}"));
                 }
-                ActionNode::MacroRun { id, macro_id, ..} => {
+                ActionNode::MacroRun {
+                    id,
+                    macro_id,
+                    args,
+                    returns,
+                    ..
+                } => {
                     let mid = env.interpolate(macro_id);
                     if mid.trim().is_empty() {
                         return Err(ActionError::Message(
                             "macro.run: macroId manquant".into(),
                         ));
                     }
-                    nest_run_macro(&mid, &self.injector, cancel, pause, bus)?;
+                    nest_run_macro(
+                        &mid,
+                        &self.injector,
+                        cancel,
+                        pause,
+                        bus,
+                        env,
+                        args,
+                        returns,
+                    )?;
                     trace.push(format!("macro.run:{id}:{mid}"));
+                }
+                ActionNode::FunctionCall {
+                    id,
+                    function_id,
+                    args,
+                    returns,
+                    ..
+                } => {
+                    let fid = env.interpolate(function_id);
+                    if fid.trim().is_empty() {
+                        return Err(ActionError::Message(
+                            "function.call: functionId manquant".into(),
+                        ));
+                    }
+                    nest_run_macro(
+                        &fid,
+                        &self.injector,
+                        cancel,
+                        pause,
+                        bus,
+                        env,
+                        args,
+                        returns,
+                    )?;
+                    trace.push(format!("function.call:{id}:{fid}"));
+                }
+                ActionNode::EventEmit {
+                    id,
+                    name,
+                    payload,
+                    ..
+                } => {
+                    let name = env.interpolate(name);
+                    let payload = payload
+                        .as_ref()
+                        .map(|p| env.interpolate(p))
+                        .filter(|s| !s.is_empty());
+                    crate::event_sync::emit(&name, payload);
+                    trace.push(format!("event.emit:{id}:{name}"));
+                }
+                ActionNode::EventWait {
+                    id,
+                    name,
+                    timeout_ms,
+                    dest_var,
+                    ..
+                } => {
+                    let name = env.interpolate(name);
+                    let payload = crate::event_sync::wait(&name, *timeout_ms)
+                        .map_err(ActionError::Message)?;
+                    if let Some(dest) = dest_var {
+                        let dest = dest.trim();
+                        if !dest.is_empty() {
+                            env.set(
+                                dest.to_string(),
+                                MacroValue::String(payload.unwrap_or_default()),
+                            );
+                        }
+                    }
+                    trace.push(format!("event.wait:{id}:{name}"));
                 }
                 ActionNode::ClickerStart { id, preset_id, ..} => {
                     let pid = env.interpolate(preset_id);
@@ -939,6 +1144,27 @@ impl MacroVm {
                     let _ = (id, text);
                     trace.push(format!("meta.comment:{id}"));
                 }
+                ActionNode::MetaGroup { id, actions, .. } => {
+                    let mut body_prefix = path.clone();
+                    body_prefix.push(0);
+                    self.execute_actions(
+                        actions,
+                        env,
+                        cancel,
+                        pause,
+                        bus,
+                        repeat,
+                        &body_prefix,
+                        trace,
+                        macro_name,
+                        process_filter,
+                        allow_network,
+                        allow_process,
+                        delay_scale,
+                        on_error,
+                    )?;
+                    trace.push(format!("meta.group:{id}"));
+                }
                 other => {
                     crate::macro_catalog::execute_catalog_action(
                         other,
@@ -954,10 +1180,32 @@ impl MacroVm {
             Ok(())
             })();
 
+            let duration_ms = step_started.elapsed().as_millis() as u64;
             match step_result {
-                Ok(()) => {}
+                Ok(()) => {
+                    bus.publish(EngineEvent::ActionFinished {
+                        index: top_index,
+                        path: path.clone(),
+                        repeat: display_repeat,
+                        ok: true,
+                        duration_ms,
+                    });
+                    bus.publish(EngineEvent::Log {
+                        level: LogLevel::Debug,
+                        message: format!(
+                            "« {macro_name} » · fin étape {display_path} · ok · {duration_ms} ms"
+                        ),
+                    });
+                }
                 Err(ActionError::Cancelled) => return Err(ActionError::Cancelled),
                 Err(ActionError::FlowBreak) | Err(ActionError::FlowContinue) => {
+                    bus.publish(EngineEvent::ActionFinished {
+                        index: top_index,
+                        path: path.clone(),
+                        repeat: display_repeat,
+                        ok: true,
+                        duration_ms,
+                    });
                     return step_result;
                 }
                 Err(ActionError::FlowGoto(label)) => {
@@ -970,15 +1218,38 @@ impl MacroVm {
                         )));
                     };
                     goto_index = Some(ti);
+                    bus.publish(EngineEvent::ActionFinished {
+                        index: top_index,
+                        path: path.clone(),
+                        repeat: display_repeat,
+                        ok: true,
+                        duration_ms,
+                    });
                     break;
                 }
                 Err(e) if matches!(on_error, MacroOnError::Continue) => {
+                    bus.publish(EngineEvent::ActionFinished {
+                        index: top_index,
+                        path: path.clone(),
+                        repeat: display_repeat,
+                        ok: false,
+                        duration_ms,
+                    });
                     bus.publish(EngineEvent::Log {
                         level: LogLevel::Warn,
                         message: format!("onError=continue · {e}"),
                     });
                 }
-                Err(e) => return Err(e),
+                Err(e) => {
+                    bus.publish(EngineEvent::ActionFinished {
+                        index: top_index,
+                        path: path.clone(),
+                        repeat: display_repeat,
+                        ok: false,
+                        duration_ms,
+                    });
+                    return Err(e);
+                }
             }
             } // step_times
             if let Some(ti) = goto_index {
@@ -997,6 +1268,9 @@ pub(crate) fn nest_run_macro(
     cancel: &CancellationToken,
     pause: &PauseGate,
     bus: &EventBus,
+    parent_env: &mut MacroEnv,
+    args: &[crate::schema::MacroRunArg],
+    returns: &[crate::schema::MacroRunReturn],
 ) -> Result<(), ActionError> {
     thread_local! {
         static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -1010,13 +1284,38 @@ pub(crate) fn nest_run_macro(
     let dir = crate::macro_library::config_dir_default();
     let doc = crate::macro_library::load_macro(&dir, macro_id)
         .map_err(|e| ActionError::Message(format!("runMacro: {e}")))?;
+
+    let mut seed: Vec<(String, MacroValue)> = Vec::new();
+    for arg in args {
+        let name = arg.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let value = match &arg.value {
+            MacroValue::String(s) => MacroValue::String(parent_env.interpolate(s)),
+            other => other.clone(),
+        };
+        seed.push((name.to_string(), value));
+    }
+
     DEPTH.with(|d| d.set(depth + 1));
     let result = (|| {
         let vm = MacroVm::with_injector(Arc::clone(injector));
-        vm.run(&doc, cancel, pause, bus).map(|_| ())
+        vm.run_seeded(&doc, cancel, pause, bus, &seed)
     })();
     DEPTH.with(|d| d.set(depth));
-    result
+    let child_env = result?;
+    for ret in returns {
+        let from = ret.from.trim();
+        let to = ret.to.trim();
+        if from.is_empty() || to.is_empty() {
+            continue;
+        }
+        if let Some(v) = child_env.get(from) {
+            parent_env.set(to.to_string(), v.clone());
+        }
+    }
+    Ok(())
 }
 
 fn effective_process_filter(
@@ -1029,6 +1328,26 @@ fn effective_process_filter(
         MacroProcessFilterMode::Local => Some(Arc::new(Mutex::new(
             doc.local_process_filter.clone(),
         ))),
+    }
+}
+
+fn cubic_bezier(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point {
+    let u = 1.0 - t;
+    let tt = t * t;
+    let uu = u * u;
+    let uuu = uu * u;
+    let ttt = tt * t;
+    let x = uuu * p0.x as f64
+        + 3.0 * uu * t * p1.x as f64
+        + 3.0 * u * tt * p2.x as f64
+        + ttt * p3.x as f64;
+    let y = uuu * p0.y as f64
+        + 3.0 * uu * t * p1.y as f64
+        + 3.0 * u * tt * p2.y as f64
+        + ttt * p3.y as f64;
+    Point {
+        x: x.round() as i32,
+        y: y.round() as i32,
     }
 }
 
@@ -1054,6 +1373,11 @@ fn action_kind_label(action: &ActionNode) -> String {
             format!("json.path {path} → {dest_var}")
         }
         ActionNode::MacroRun { macro_id, .. } => format!("macro.run {macro_id}"),
+        ActionNode::FunctionCall { function_id, .. } => {
+            format!("function.call {function_id}")
+        }
+        ActionNode::EventEmit { name, .. } => format!("event.emit {name}"),
+        ActionNode::EventWait { name, .. } => format!("event.wait {name}"),
         ActionNode::ClickerStart { preset_id, .. } => {
             format!("clicker.start {preset_id}")
         }
@@ -1082,6 +1406,7 @@ fn action_kind_label(action: &ActionNode) -> String {
             let preview: String = text.chars().take(24).collect();
             format!("meta.comment {preview}")
         }
+        ActionNode::MetaGroup { name, .. } => format!("meta.group {name}"),
         other => format!("{:?}", std::mem::discriminant(other)),
     }
 }

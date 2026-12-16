@@ -56,6 +56,8 @@ export const DISCLOSURE_KINDS = [
   "var.datetime",
   "uia.click",
   "uia.setValue",
+  "screen.ocr",
+  "wait.ocr",
   "control.label",
   "control.goto",
   "control.while",
@@ -109,6 +111,8 @@ export const CATALOG_DISCLOSURE_KINDS = [
   "var.datetime",
   "uia.click",
   "uia.setValue",
+  "screen.ocr",
+  "wait.ocr",
 ] as const satisfies readonly MacroAction["type"][];
 
 const CATALOG_SET = new Set<string>(CATALOG_DISCLOSURE_KINDS);

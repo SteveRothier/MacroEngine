@@ -15,6 +15,11 @@ export type AutomationRowMenuActions = {
   onReveal?: () => void;
   /** Expand / scroll to the row's Accueil folder section. */
   onGoToFolder?: () => void;
+  /** Revision submenu entries (label + restore). */
+  historyItems?: { id: string; label: string }[];
+  onRestoreRevision?: (revisionId: string) => void;
+  /** Open compare dialog (optionally preselect a revision). */
+  onCompareRevisions?: (revisionId?: string) => void;
   /** Folders for « Déplacer vers > » (same kind). Null = Sans dossier. */
   moveFolders?: AutomationFolderOption[];
   onMoveToFolder?: (folder: AutomationFolderOption | null) => void;
@@ -36,6 +41,7 @@ export type AutomationRowMenuActions = {
     move?: ReactNode;
     reveal?: ReactNode;
     goToFolder?: ReactNode;
+    history?: ReactNode;
     convert?: ReactNode;
     convertMacro?: ReactNode;
     convertClicker?: ReactNode;
@@ -174,6 +180,61 @@ export function buildAutomationRowMenuItems(
       label: t("automations.menu.row.reveal"),
       icon: actions.icons?.reveal,
       onSelect: actions.onReveal,
+    });
+  }
+  if (
+    actions.historyItems &&
+    (actions.onRestoreRevision || actions.onCompareRevisions)
+  ) {
+    const historySub: MenuItemDef[] = [];
+    if (actions.onCompareRevisions) {
+      historySub.push({
+        id: "history-compare",
+        label: t("automations.menu.row.historyCompare"),
+        disabled: actions.historyItems.length === 0,
+        onSelect: () => actions.onCompareRevisions?.(),
+      });
+    }
+    if (actions.historyItems.length === 0) {
+      historySub.push({
+        id: "history-empty",
+        label: t("automations.menu.row.historyEmpty"),
+        disabled: true,
+        onSelect: () => undefined,
+      });
+    } else {
+      for (const h of actions.historyItems) {
+        historySub.push({
+          id: `rev-${h.id}`,
+          label: h.label,
+          submenu: [
+            ...(actions.onCompareRevisions
+              ? [
+                  {
+                    id: `rev-compare-${h.id}`,
+                    label: t("automations.menu.row.historyCompare"),
+                    onSelect: () => actions.onCompareRevisions?.(h.id),
+                  },
+                ]
+              : []),
+            ...(actions.onRestoreRevision
+              ? [
+                  {
+                    id: `rev-restore-${h.id}`,
+                    label: t("automations.menu.row.historyRestoreConfirm"),
+                    onSelect: () => actions.onRestoreRevision?.(h.id),
+                  },
+                ]
+              : []),
+          ],
+        });
+      }
+    }
+    items.push({
+      id: "history",
+      label: t("automations.menu.row.history"),
+      icon: actions.icons?.history,
+      submenu: historySub,
     });
   }
   if (actions.onGoToFolder && row.folderId) {

@@ -104,6 +104,45 @@ pub fn capture_screen_rgb(x: i32, y: i32, w: u32, h: u32) -> Option<RgbImage> {
     crate::input::capture_screen_rgb(x, y, w, h)
 }
 
+/// Capture a square region centered on `(cx, cy)` and write a PNG template.
+/// Returns the absolute path written.
+pub fn capture_template_png_at(
+    config_dir: &Path,
+    cx: i32,
+    cy: i32,
+    size: u32,
+) -> Result<String, ScreenMatchError> {
+    let size = size.clamp(16, 256);
+    let half = (size / 2) as i32;
+    let x = cx.saturating_sub(half);
+    let y = cy.saturating_sub(half);
+    let img = capture_screen_rgb(x, y, size, size).ok_or_else(|| {
+        ScreenMatchError::Message("template capture failed".into())
+    })?;
+    let dir = config_dir.join("templates");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        ScreenMatchError::Message(format!("templates dir: {e}"))
+    })?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("tpl-{ts}.png"));
+    let file = std::fs::File::create(&path).map_err(|e| {
+        ScreenMatchError::Message(format!("template write: {e}"))
+    })?;
+    let mut enc = png::Encoder::new(file, img.width, img.height);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(|e| {
+        ScreenMatchError::Message(format!("template png: {e}"))
+    })?;
+    writer.write_image_data(&img.pixels).map_err(|e| {
+        ScreenMatchError::Message(format!("template png data: {e}"))
+    })?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Match template at screen (x,y). Returns similarity percent or error.
 pub fn match_template_at(
     template_path: &Path,

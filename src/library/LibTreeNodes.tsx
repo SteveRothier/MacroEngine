@@ -234,6 +234,7 @@ export function LibItem({
   canDrag,
   dropEdge,
   editing,
+  profileBadge,
   onOpen,
   onDoubleActivate,
   onContextMenu,
@@ -253,6 +254,7 @@ export function LibItem({
   canDrag?: boolean;
   dropEdge?: "before" | "after" | null;
   editing?: boolean;
+  profileBadge?: string | null;
   onOpen: (e: MouseEvent) => void;
   /** When set, double-click opens instead of rename (openOnSingleClick=false). */
   onDoubleActivate?: (e: MouseEvent) => void;
@@ -324,6 +326,11 @@ export function LibItem({
       {running && !editing && runningLabel ? (
         <span className="caster-lib-item-running">{runningLabel}</span>
       ) : null}
+      {profileBadge && !editing ? (
+        <span className="caster-lib-item-profile" title={profileBadge}>
+          {profileBadge}
+        </span>
+      ) : null}
       {row.favorite && !editing ? (
         <Star
           size={12}
@@ -349,6 +356,7 @@ export function BoundLibItem({
   editingKey,
   selectedKeys,
   openOnSingleClick = true,
+  profileBadge,
   onOpen,
   onActivate,
   onContextMenu,
@@ -368,6 +376,7 @@ export function BoundLibItem({
   editingKey?: string | null;
   selectedKeys?: ReadonlySet<string>;
   openOnSingleClick?: boolean;
+  profileBadge?: string | null;
   onOpen: (row: AutomationRow) => void;
   /** Click with modifiers (multi-select); when set, replaces `onOpen` on click. */
   onActivate?: (row: AutomationRow, e: MouseEvent) => void;
@@ -394,6 +403,7 @@ export function BoundLibItem({
       canDrag={canDrag}
       dropEdge={dropEdge}
       editing={editingKey === key}
+      profileBadge={profileBadge}
       onOpen={(e) => (onActivate ? onActivate(row, e) : onOpen(row))}
       onDoubleActivate={
         openOnSingleClick ? undefined : () => onOpen(row)
@@ -435,6 +445,7 @@ export type LibTreeFolderHandlers = {
   onStartItemRename?: (row: AutomationRow) => void;
   onCommitItemRename?: (row: AutomationRow, next: string) => void;
   onFocusItem?: (row: AutomationRow) => void;
+  profileBadgeFor?: (row: AutomationRow) => string | null;
 };
 
 export function LibTreeFolder({
@@ -512,6 +523,7 @@ export function LibTreeFolder({
     onStartItemRename,
     onCommitItemRename,
     onFocusItem,
+    profileBadgeFor,
   } = handlers;
   const FolderGlyph = open ? FolderOpen : Folder;
   const dropId = node.folder.id;
@@ -648,6 +660,7 @@ export function LibTreeFolder({
               editingKey={editingKey}
               selectedKeys={selectedKeys}
               openOnSingleClick={openOnSingleClick}
+              profileBadge={profileBadgeFor?.(row) ?? null}
               onOpen={onOpenItem}
               onActivate={onActivateItem}
               onContextMenu={onItemContextMenu}
