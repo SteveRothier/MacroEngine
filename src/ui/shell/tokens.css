@@ -115,7 +115,8 @@
   --caster-space-5: 20px;
   --caster-space-6: 28px;
 
-  --caster-scrollbar-size: 6px;
+  /* Scrollbars app — rectangles fins, sans flèches (voir shell.css) */
+  --caster-scrollbar-size: 8px;
   --caster-scrollbar-track: #171717;
   --caster-scrollbar-thumb: #3A3A3A;
   --caster-scrollbar-thumb-hover: #525252;

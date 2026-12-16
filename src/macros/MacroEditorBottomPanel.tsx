@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, Pause, Play, TriangleAlert } from "lucide-react";
 import { useT } from "../i18n";
 import type { ActionIssue } from "./validateMacroActions";
 import { MacroJournalPreview } from "./MacroJournalPreview";
@@ -13,6 +13,7 @@ import {
 import { diffRuns } from "./runCompare";
 import type { ActionPath } from "./types";
 import type { JournalLine } from "../runs/useEngineLog";
+import type { StatusBarState } from "../ui/shell";
 
 type TabId =
   | "journal"
@@ -70,6 +71,11 @@ type Props = {
   journalFocusToken?: number;
   onSelectIssue?: (issue: ActionIssue) => void;
   onSelectPath?: (path: ActionPath) => void;
+  /** Fused status strip (replaces RunJournalDock footer while editing a macro). */
+  statusState?: StatusBarState;
+  statusLabel?: string | null;
+  hotkeyHint?: string | null;
+  timerLabel?: string | null;
 };
 
 export function MacroEditorBottomPanel({
@@ -85,10 +91,31 @@ export function MacroEditorBottomPanel({
   journalFocusToken = 0,
   onSelectIssue,
   onSelectPath,
+  statusState = "idle",
+  statusLabel = null,
+  hotkeyHint = null,
+  timerLabel = null,
 }: Props) {
   const t = useT();
   const [stored, setStored] = useState<Stored>(() => loadStored());
   const { open, height, tab } = stored;
+  const runLabel =
+    statusLabel?.trim() ||
+    (statusState === "running"
+      ? t("shell.exec.running")
+      : statusState === "paused"
+        ? t("shell.exec.paused")
+        : statusState === "error"
+          ? t("shell.errorTitle")
+          : t("shell.exec.ready"));
+  const statusDotClass =
+    statusState === "running"
+      ? "is-running"
+      : statusState === "paused"
+        ? "is-paused"
+        : statusState === "error"
+          ? "is-error"
+          : "is-ready";
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [compareA, setCompareA] = useState<string | null>(null);
   const [compareB, setCompareB] = useState<string | null>(null);
@@ -179,56 +206,6 @@ export function MacroEditorBottomPanel({
         .join(" ")}
       style={open ? { height } : undefined}
     >
-      <div className="macro-editor-bottom-panel-bar">
-        <div className="macro-editor-bottom-panel-tabs" role="tablist">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={open && tab === item.id}
-              className={[
-                "macro-editor-bottom-tab",
-                open && tab === item.id ? "is-active" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              onClick={() =>
-                setStored((s) => ({
-                  ...s,
-                  open: true,
-                  tab: item.id,
-                }))
-              }
-            >
-              {item.label}
-              {item.id === "errors" && errorIssues.length > 0 ? (
-                <span className="macro-editor-bottom-tab-badge">
-                  {errorIssues.length}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="caster-btn caster-btn-ghost macro-editor-bottom-toggle"
-          aria-label={
-            open ? t("macros.bottomPanel.hide") : t("macros.bottomPanel.show")
-          }
-          title={
-            open ? t("macros.bottomPanel.hide") : t("macros.bottomPanel.show")
-          }
-          onClick={() => setStored((s) => ({ ...s, open: !s.open }))}
-        >
-          {open ? (
-            <ChevronDown size={14} aria-hidden />
-          ) : (
-            <ChevronUp size={14} aria-hidden />
-          )}
-        </button>
-      </div>
-
       {open ? (
         <>
           <div
@@ -476,6 +453,99 @@ export function MacroEditorBottomPanel({
           </div>
         </>
       ) : null}
+
+      <div className="macro-editor-bottom-panel-bar">
+        <button
+          type="button"
+          className="macro-editor-bottom-toggle"
+          aria-expanded={open}
+          aria-label={
+            open ? t("macros.bottomPanel.hide") : t("macros.bottomPanel.show")
+          }
+          title={
+            open ? t("macros.bottomPanel.hide") : t("macros.bottomPanel.show")
+          }
+          onClick={() => setStored((s) => ({ ...s, open: !s.open }))}
+        >
+          <ChevronDown
+            size={14}
+            aria-hidden
+            className={[
+              "macro-editor-bottom-status-chevron",
+              open ? "is-open" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          />
+        </button>
+        <div className="macro-editor-bottom-status" aria-live="polite">
+          <span
+            className={`caster-status-bar-dot ${statusDotClass}`}
+            aria-hidden
+          />
+          {statusState === "running" ? (
+            <Play
+              className={`caster-status-bar-icon ${statusDotClass}`}
+              size={12}
+              aria-hidden
+            />
+          ) : statusState === "paused" ? (
+            <Pause
+              className={`caster-status-bar-icon ${statusDotClass}`}
+              size={12}
+              aria-hidden
+            />
+          ) : statusState === "error" ? (
+            <TriangleAlert
+              className={`caster-status-bar-icon ${statusDotClass}`}
+              size={12}
+              aria-hidden
+            />
+          ) : null}
+          <span className="macro-editor-bottom-status-label">{runLabel}</span>
+        </div>
+        <div className="macro-editor-bottom-panel-tabs" role="tablist">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={open && tab === item.id}
+              className={[
+                "macro-editor-bottom-tab",
+                open && tab === item.id ? "is-active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={() =>
+                setStored((s) => ({
+                  ...s,
+                  open: true,
+                  tab: item.id,
+                }))
+              }
+            >
+              {item.label}
+              {item.id === "errors" && errorIssues.length > 0 ? (
+                <span className="macro-editor-bottom-tab-badge">
+                  {errorIssues.length}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        <span className="macro-editor-bottom-spacer" />
+        {(hotkeyHint || timerLabel) && (
+          <div className="macro-editor-bottom-meta-group">
+            {hotkeyHint ? (
+              <span className="macro-editor-bottom-meta">{hotkeyHint}</span>
+            ) : null}
+            {timerLabel ? (
+              <span className="macro-editor-bottom-timer">{timerLabel}</span>
+            ) : null}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

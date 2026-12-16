@@ -141,6 +141,11 @@ type Props = {
   active?: boolean;
   automationPrefs?: AutomationPrefs;
   confirmationsPrefs?: ConfirmationsPrefs;
+  /** Fused into MacroEditorBottomPanel (hides shell journal footer). */
+  statusState?: import("../../ui/shell").StatusBarState;
+  statusLabel?: string | null;
+  hotkeyHint?: string | null;
+  timerLabel?: string | null;
 };
 
 async function uniqueMacroId(base: string): Promise<string> {
@@ -190,6 +195,10 @@ export function MacroEditorView({
   active = true,
   automationPrefs: automationPrefsProp,
   confirmationsPrefs: confirmationsPrefsProp,
+  statusState = "idle",
+  statusLabel = null,
+  hotkeyHint = null,
+  timerLabel = null,
 }: Props) {
   const t = useT();
   const [automationPrefs, setAutomationPrefs] = useState(() =>
@@ -1784,26 +1793,32 @@ export function MacroEditorView({
                       }
                     />
                   </div>
-                  <MacroEditorBottomPanel
-                    actions={doc.actions}
-                    issues={validationIssues}
-                    running={
-                      engineState === "running" || engineState === "paused"
-                    }
-                    macroId={macroId}
-                    historyTick={historyTick}
-                    activeRunId={activeRunId}
-                    journalLines={journalLines}
-                    onClearJournal={onClearJournal}
-                    journalHighlight={doc.name || macroId}
-                    journalFocusToken={journalFocusToken}
-                    onSelectIssue={focusIssueRow}
-                    onSelectPath={(path) => setSelectedPath(path)}
-                  />
                 </div>
               </div>
             )}
           </div>
+          {hydrated ? (
+            <MacroEditorBottomPanel
+              actions={doc.actions}
+              issues={validationIssues}
+              running={
+                engineState === "running" || engineState === "paused"
+              }
+              macroId={macroId}
+              historyTick={historyTick}
+              activeRunId={activeRunId}
+              journalLines={journalLines}
+              onClearJournal={onClearJournal}
+              journalHighlight={doc.name || macroId}
+              journalFocusToken={journalFocusToken}
+              onSelectIssue={focusIssueRow}
+              onSelectPath={(path) => setSelectedPath(path)}
+              statusState={statusState}
+              statusLabel={statusLabel}
+              hotkeyHint={hotkeyHint}
+              timerLabel={timerLabel}
+            />
+          ) : null}
           {settingsOpen ? (
             <aside
               className="caster-macro-settings-drawer"

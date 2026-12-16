@@ -5,11 +5,10 @@ import {
   ClipboardCopy,
   Download,
   Filter,
-  MoreHorizontal,
-  Pin,
+  Search,
   Trash2,
 } from "lucide-react";
-import { DropdownMenu, EmptyState, Tooltip, useToast } from "../ui/shell";
+import { DropdownMenu, Tooltip, useToast } from "../ui/shell";
 import type { DropdownEntry } from "../ui/shell";
 import { useT } from "../i18n";
 import type { JournalLine } from "./useEngineLog";
@@ -61,32 +60,23 @@ function applyPreferred(
   return { severity: "all", kind: preferred };
 }
 
-function levelDotClass(level: JournalLine["level"]): string {
-  if (level === "error") return "is-error";
-  if (level === "warn") return "is-warn";
-  if (level === "debug") return "is-debug";
-  return "is-info";
-}
-
 /** Shared journal filters + dense log list (dock + éditeur bas). */
 export function JournalLogView({
   lines,
   onClear,
   emptyCta,
   preferredFilter,
-  highlightNeedle,
+  highlightNeedle: _highlightNeedle,
   embedded = false,
 }: Props) {
+  void _highlightNeedle;
   const t = useT();
   const toast = useToast();
   const initial = applyPreferred(preferredFilter);
   const [severity, setSeverity] = useState<SeverityFilter>(initial.severity);
   const [kind, setKind] = useState<KindFilter>(initial.kind);
   const [query, setQuery] = useState("");
-  const [follow, setFollow] = useState(true);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const followRef = useRef(follow);
-  followRef.current = follow;
 
   useEffect(() => {
     if (!preferredFilter) return;
@@ -95,12 +85,12 @@ export function JournalLogView({
     setKind(next.kind);
   }, [preferredFilter]);
 
+  /* Toujours collé en bas — pas d’option de désactivation. */
   useEffect(() => {
-    if (!follow) return;
     const el = bodyRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [lines, follow, severity, kind, query]);
+  }, [lines, severity, kind, query]);
 
   const kindLabels: Record<KindFilter, string> = {
     any: t("runs.filterAll"),
@@ -208,118 +198,94 @@ export function JournalLogView({
         >
           <Filter size={13} aria-hidden />
         </DropdownMenu>
-        {kind !== "any" ? (
-          <span className="caster-journal-kind-label">{kindLabels[kind]}</span>
-        ) : null}
-        <input
-          type="search"
-          className="caster-search-inline caster-journal-search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("runs.searchPlaceholder")}
-          aria-label={t("runs.searchAria")}
-        />
+        <div className="action-insert-search caster-journal-search">
+          <label className="action-insert-search-field">
+            <Search
+              className="action-insert-search-icon"
+              size={13}
+              strokeWidth={1.5}
+              aria-hidden
+            />
+            <input
+              type="search"
+              className="action-insert-search-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("runs.searchPlaceholder")}
+              aria-label={t("runs.searchAria")}
+            />
+          </label>
+        </div>
         <span className="caster-journal-toolbar-spacer" />
-        <Tooltip content={t("runs.followTitle")}>
+        <Tooltip content={t("runs.export")}>
           <button
             type="button"
-            className={[
-              "caster-titlebar-btn",
-              "caster-titlebar-icon-btn",
-              follow ? "active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-label={t("runs.follow")}
-            aria-pressed={follow}
-            onClick={() => setFollow((v) => !v)}
+            className="caster-titlebar-btn caster-titlebar-icon-btn"
+            aria-label={t("runs.export")}
+            disabled={filtered.length === 0}
+            onClick={copyFiltered}
           >
-            <Pin size={13} aria-hidden />
+            <ClipboardCopy size={13} aria-hidden />
           </button>
         </Tooltip>
-        <DropdownMenu
-          label={t("runs.moreActions")}
-          ariaLabel={t("runs.moreActions")}
-          align="end"
-          triggerClassName="caster-titlebar-btn caster-titlebar-icon-btn"
-          items={[
-            {
-              id: "copy",
-              label: t("runs.export"),
-              icon: <ClipboardCopy size={14} aria-hidden />,
-              disabled: filtered.length === 0,
-              onSelect: copyFiltered,
-            },
-            {
-              id: "export",
-              label: t("runs.exportFile"),
-              icon: <Download size={14} aria-hidden />,
-              disabled: filtered.length === 0,
-              onSelect: saveFiltered,
-            },
-            { id: "sep-clear", label: "", separator: true },
-            {
-              id: "clear",
-              label: t("runs.clear"),
-              icon: <Trash2 size={14} aria-hidden />,
-              danger: true,
-              onSelect: onClear,
-            },
-          ]}
-        >
-          <MoreHorizontal size={13} aria-hidden />
-        </DropdownMenu>
+        <Tooltip content={t("runs.exportFile")}>
+          <button
+            type="button"
+            className="caster-titlebar-btn caster-titlebar-icon-btn"
+            aria-label={t("runs.exportFile")}
+            disabled={filtered.length === 0}
+            onClick={saveFiltered}
+          >
+            <Download size={13} aria-hidden />
+          </button>
+        </Tooltip>
+        <Tooltip content={t("runs.clear")}>
+          <button
+            type="button"
+            className="caster-titlebar-btn caster-titlebar-icon-btn caster-titlebar-icon-btn-danger"
+            aria-label={t("runs.clear")}
+            onClick={onClear}
+          >
+            <Trash2 size={13} aria-hidden />
+          </button>
+        </Tooltip>
       </div>
-      <div
-        className="caster-journal-body"
-        ref={bodyRef}
-        onScroll={() => {
-          const el = bodyRef.current;
-          if (!el) return;
-          const atBottom =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-          if (!atBottom && followRef.current) setFollow(false);
-          else if (atBottom && !followRef.current) setFollow(true);
-        }}
-      >
+      <div className="caster-journal-body" ref={bodyRef} role="log">
         {filtered.length === 0 ? (
-          <div className="caster-journal-empty">
+          <p className="caster-journal-empty">
             {lines.length === 0 ? (
-              <EmptyState
-                title={t("runs.emptyTitle")}
-                lead={t("runs.emptyLead")}
-                actions={
-                  emptyCta ? (
+              <>
+                {t("runs.emptyLead")}
+                {emptyCta ? (
+                  <>
+                    {" "}
                     <button
                       type="button"
-                      className="caster-btn caster-btn-ghost"
+                      className="caster-journal-empty-link"
                       onClick={emptyCta.onClick}
                     >
                       {emptyCta.label}
                     </button>
-                  ) : undefined
-                }
-              />
+                  </>
+                ) : null}
+              </>
             ) : (
-              <EmptyState
-                title={t("runs.emptyFilteredTitle")}
-                lead={t("runs.emptyFilteredLead")}
-                actions={
-                  <button
-                    type="button"
-                    className="caster-btn caster-btn-ghost"
-                    onClick={() => {
-                      setSeverity("all");
-                      setKind("any");
-                      setQuery("");
-                    }}
-                  >
-                    {t("runs.clearFilters")}
-                  </button>
-                }
-              />
+              <>
+                {t("runs.emptyFilteredLead")}{" "}
+                <button
+                  type="button"
+                  className="caster-journal-empty-link"
+                  onClick={() => {
+                    setSeverity("all");
+                    setKind("any");
+                    setQuery("");
+                  }}
+                >
+                  {t("runs.clearFilters")}
+                </button>
+              </>
             )}
-          </div>
+          </p>
         ) : (
           filtered.map((line, i) => (
             <div
@@ -327,21 +293,11 @@ export function JournalLogView({
               className={[
                 "caster-journal-line",
                 `caster-journal-line--${line.level}`,
-                highlightNeedle &&
-                line.text
-                  .toLowerCase()
-                  .includes(highlightNeedle.toLowerCase())
-                  ? "is-highlight"
-                  : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
             >
-              <span
-                className={`caster-journal-level-dot ${levelDotClass(line.level)}`}
-                aria-hidden
-              />
-              <span className="caster-journal-line-text">{line.text}</span>
+              {line.text}
             </div>
           ))
         )}

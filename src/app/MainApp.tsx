@@ -672,6 +672,14 @@ function MainAppInner({
               onOpenProcessSettings={() => goSettings("security")}
               journalLines={journalLines}
               onClearJournal={clearJournal}
+              statusState={statusBarState}
+              statusLabel={status.sessionName ?? status.message ?? null}
+              hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
+              timerLabel={
+                running || sessionElapsedMs > 0
+                  ? formatSessionTimer(sessionElapsedMs)
+                  : "00:00:00"
+              }
             />
           );
         }

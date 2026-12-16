@@ -1,30 +1,31 @@
-/* Scrollbars unifiés — rectangles, pas de flèches, pas de radius.
-   Important WebView2/Chromium : ne PAS poser scrollbar-width/color ici —
-   ces props basculent sur la scrollbar OS (flèches + thumb arrondi)
-   et désactivent ::-webkit-scrollbar. Firefox : bloc @supports plus bas. */
+/* Scrollbars app — rectangles fins, gris panneau, sans flèches ni radius.
+   WebView2/Chromium : ne JAMAIS poser scrollbar-width/color hors @supports —
+   sinon barre OS (flèches + thumb arrondi) et ::-webkit-scrollbar ignoré. */
 *::-webkit-scrollbar {
-  width: var(--caster-scrollbar-size, 6px);
-  height: var(--caster-scrollbar-size, 6px);
+  width: var(--caster-scrollbar-size, 8px);
+  height: var(--caster-scrollbar-size, 8px);
 }
 
 *::-webkit-scrollbar-track {
-  background: var(--caster-scrollbar-track, #121212);
+  background: var(--caster-scrollbar-track, #171717);
   border-radius: 0;
+  border: none;
 }
 
 *::-webkit-scrollbar-thumb {
-  background: var(--caster-scrollbar-thumb, #4f4f4f);
+  background: var(--caster-scrollbar-thumb, #3a3a3a);
   border-radius: 0;
   border: none;
   box-shadow: none;
+  min-height: 24px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: var(--caster-scrollbar-thumb-hover, #666666);
+  background: var(--caster-scrollbar-thumb-hover, #525252);
 }
 
 *::-webkit-scrollbar-thumb:active {
-  background: var(--caster-scrollbar-thumb-hover, #666666);
+  background: var(--caster-scrollbar-thumb-hover, #525252);
 }
 
 *::-webkit-scrollbar-button,
@@ -48,14 +49,15 @@
 }
 
 *::-webkit-scrollbar-corner {
-  background: var(--caster-scrollbar-track, #121212);
+  background: var(--caster-scrollbar-track, #171717);
+  border: none;
 }
 
 @supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--caster-scrollbar-thumb, #4f4f4f)
-      var(--caster-scrollbar-track, #121212);
+    scrollbar-color: var(--caster-scrollbar-thumb, #3a3a3a)
+      var(--caster-scrollbar-track, #171717);
   }
 }
 
@@ -5351,14 +5353,18 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   height: auto;
 }
 
+/* Macro editor owns the fused bottom bar — hide shell dock entirely. */
+.caster-journal-dock.is-suppressed {
+  display: none;
+}
+
 .caster-journal-panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  background: var(--caster-bg-app);
-  border-top: 1px solid
-    color-mix(in srgb, var(--caster-border-subtle) 75%, transparent);
+  background: var(--caster-bg-canvas);
+  border-top: 1px solid var(--caster-border-subtle);
 }
 
 .caster-journal-log-view {
@@ -5504,9 +5510,11 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   gap: 4px;
   flex-wrap: nowrap;
   min-height: 28px;
-  padding: 2px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--caster-border-subtle) 60%, transparent);
-  background: var(--caster-bg-secondary);
+  padding: 0 10px;
+  border: none;
+  border-bottom: 1px solid var(--caster-border-subtle);
+  background: var(--caster-bg-canvas);
+  box-sizing: border-box;
 }
 
 .caster-journal-toolbar .caster-dropdown-menu-root {
@@ -5514,15 +5522,20 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   flex-shrink: 0;
 }
 
-.caster-journal-severity {
-  flex: 0 0 auto;
+.caster-journal-toolbar .caster-titlebar-btn.caster-titlebar-icon-btn,
+.caster-journal-toolbar button.caster-titlebar-icon-btn {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
 }
 
-.caster-journal-severity .caster-segmented-btn {
-  height: 22px;
-  min-height: 22px;
-  padding: 0 7px;
-  font-size: 10.5px;
+.caster-journal-toolbar .caster-titlebar-btn.caster-titlebar-icon-btn:hover:not(:disabled),
+.caster-journal-toolbar button.caster-titlebar-icon-btn:hover:not(:disabled),
+.caster-journal-toolbar .caster-titlebar-btn.caster-titlebar-icon-btn.active:not(:disabled) {
+  background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
+  border: none;
+  box-shadow: none;
 }
 
 .caster-journal-kind-btn {
@@ -5539,14 +5552,17 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   color: var(--caster-text-muted);
 }
 
-.caster-journal-search {
-  width: 140px;
-  min-width: 96px;
-  max-width: 200px;
-  flex: 1 1 120px;
-  height: 22px;
-  padding: 0 8px;
-  font-size: 11px;
+/* Même champ que la barre d’actions macro */
+.caster-journal-toolbar .caster-journal-search.action-insert-search {
+  flex: 0 1 11rem;
+  min-width: 7rem;
+  max-width: 14rem;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 0 0 6px;
+  border: none;
+  border-left: 1px solid color-mix(in srgb, var(--caster-border-subtle) 70%, transparent);
+  background: transparent;
 }
 
 .caster-journal-toolbar-spacer {
@@ -5556,19 +5572,43 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 
 .caster-journal-empty {
   margin: 0;
-  padding: 12px 8px;
-  color: var(--caster-text-muted);
-  font-size: 11px;
+  padding: 4px 0;
+  color: #767676;
+  font: inherit;
+  white-space: pre-wrap;
 }
 
+.caster-journal-empty-link {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #3b78ff;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.caster-journal-empty-link:hover {
+  color: #6cb6ff;
+}
+
+/* Sortie type Terminal Windows (console) */
 .caster-journal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 2px 8px 6px;
-  font-family: var(--caster-font-mono);
-  font-size: 11px;
-  line-height: 18px;
+  padding: 6px 10px 8px;
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  background: #0c0c0c;
+  color: #cccccc;
+  /* Pas de scrollbar-color ici — ça force la barre OS et casse ::-webkit-scrollbar */
+  --caster-scrollbar-track: #0c0c0c;
+  --caster-scrollbar-thumb: #333333;
+  --caster-scrollbar-thumb-hover: #4a4a4a;
 }
 
 .caster-journal-dock.is-collapsed .caster-journal-footer {
@@ -5576,60 +5616,29 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 }
 
 .caster-journal-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-height: 18px;
-  padding: 1px 0;
-  color: var(--caster-text-secondary);
-}
-
-.caster-journal-level-dot {
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  margin-top: 5px;
-  border-radius: 50%;
-  background: var(--caster-text-muted);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--caster-bg-app) 40%, transparent);
-}
-
-.caster-journal-level-dot.is-error {
-  background: var(--caster-status-failed);
-}
-
-.caster-journal-level-dot.is-warn {
-  background: var(--caster-status-attention, #c9a227);
-}
-
-.caster-journal-level-dot.is-info {
-  background: color-mix(in srgb, var(--caster-text-muted) 70%, transparent);
-}
-
-.caster-journal-level-dot.is-debug {
-  background: color-mix(in srgb, var(--caster-text-muted) 40%, transparent);
-}
-
-.caster-journal-line-text {
-  min-width: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
   white-space: pre-wrap;
   word-break: break-word;
+  color: #cccccc;
 }
 
 .caster-journal-line--error {
-  color: var(--caster-status-failed);
+  color: #f14c4c;
 }
 
 .caster-journal-line--warn {
-  color: var(--caster-status-attention, #c9a227);
+  color: #f5f543;
 }
 
 .caster-journal-line--info {
-  color: var(--caster-text-secondary);
+  color: #cccccc;
 }
 
 .caster-journal-line--debug {
-  color: var(--caster-text-muted);
+  color: #767676;
 }
 
 .caster-card {
@@ -5812,12 +5821,13 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  /* Continuous stage plane — no pad / no frame vs inspector ton. */
-  padding: 0;
+  /* Inset from library / chrome — table as a card, not flush to the pane */
+  padding: var(--caster-space-2) var(--caster-space-3) var(--caster-space-3);
   background: var(--caster-bg-canvas);
   display: flex;
   flex-direction: column;
   gap: 0;
+  box-sizing: border-box;
 }
 
 .caster-seq-scroll {
@@ -5831,9 +5841,12 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 
 .caster-seq-scroll > .action-list,
 .caster-seq-scroll > .action-list-shell,
+.caster-seq-scroll > .action-list-workspace,
 .caster-seq-scroll > .caster-seq-loading {
-  /* Edge-to-edge rows; no bottom pad — sticky « + Ajouter » stays aligned */
-  padding: var(--caster-space-2) 0 0;
+  /* Workspace card fills the padded stage */
+  padding: 0;
+  min-height: 100%;
+  box-sizing: border-box;
 }
 
 .caster-seq-loading {
@@ -5966,8 +5979,8 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 }
 
 .caster-journal-line.is-highlight {
-  background: color-mix(in srgb, var(--caster-accent) 14%, transparent);
-  box-shadow: inset 2px 0 0 var(--caster-accent);
+  background: transparent;
+  box-shadow: none;
 }
 
 .caster-macro-meta-row {
@@ -6478,7 +6491,7 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   --alv-pad-x: 8px;
   --alv-gap: 8px;
   --alv-idx: 28px;
-  --alv-row-h: 40px;
+  --alv-row-h: 28px;
   --nest-step: 16px;
   display: grid;
   grid-template-columns:
@@ -8270,52 +8283,164 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   pointer-events: none;
 }
 
-/* Panneau bas diagnostic (Phase B). */
+/* Panneau bas diagnostic — barre status discrète, pleine largeur. */
 .caster-root .macro-editor-bottom-panel {
   flex: 0 0 auto;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-top: 1px solid var(--caster-border-subtle);
-  background: color-mix(in srgb, var(--caster-bg-secondary) 88%, var(--caster-bg-elevated));
+  margin: 0;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--caster-bg-secondary) 88%, var(--caster-bg-canvas));
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
 }
 
 .caster-root .macro-editor-bottom-panel.is-collapsed {
   height: auto;
+  min-height: 28px;
 }
 
 .caster-root .macro-editor-bottom-panel-bar {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: 0 0 28px;
   min-height: 28px;
-  padding: 0 6px 0 8px;
+  height: 28px;
+  padding: 0 12px 0 8px;
+  box-sizing: border-box;
+  font-size: var(--caster-text-xs);
+  color: var(--caster-text-muted);
+  overflow: hidden;
+  border: none;
+}
+
+.caster-root .macro-editor-bottom-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 8px 0 2px;
+  min-width: 0;
+  max-width: 10rem;
+  border: none;
+  background: transparent;
+  color: var(--caster-text-secondary);
+  font: inherit;
+  font-size: inherit;
+  flex: 0 0 auto;
+}
+
+.caster-root .macro-editor-bottom-tab:focus,
+.caster-root .macro-editor-bottom-tab:focus-visible,
+.caster-root .macro-editor-bottom-toggle:focus,
+.caster-root .macro-editor-bottom-toggle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.caster-root .macro-editor-bottom-status-chevron {
+  flex-shrink: 0;
+  transition: transform 120ms ease;
+}
+
+.caster-root .macro-editor-bottom-status-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.caster-root .macro-editor-bottom-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .caster-root .macro-editor-bottom-panel-tabs {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   gap: 2px;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
+  padding-left: 4px;
+  border-left: 1px solid var(--caster-border-subtle);
 }
 
+.caster-root .macro-editor-bottom-spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+.caster-root .macro-editor-bottom-meta-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding-left: 8px;
+}
+
+.caster-root .macro-editor-bottom-meta,
+.caster-root .macro-editor-bottom-timer {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--caster-text-muted);
+  white-space: nowrap;
+}
+
+.caster-seq-panel--list-first {
+  /* Inset only the table; status bar spans full editor width */
+  padding: 0;
+  overflow: hidden;
+}
+
+.caster-seq-panel--list-first > .caster-seq-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Equal L/R inset — no stable gutter (it skewed the right margin) */
+  padding: var(--caster-space-2) var(--caster-space-3);
+  box-sizing: border-box;
+  scrollbar-gutter: auto;
+}
+
+.caster-seq-panel--list-first > .macro-editor-bottom-panel {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.caster-root button.macro-editor-bottom-tab,
 .caster-root .macro-editor-bottom-tab {
   appearance: none;
-  border: 0;
+  border: none;
+  outline: none;
   background: transparent;
   color: var(--caster-text-muted);
   font-size: 11px;
-  font-weight: 600;
-  padding: 6px 8px;
+  font-weight: 500;
+  padding: 0 8px;
+  height: 22px;
+  line-height: 22px;
   cursor: pointer;
   white-space: nowrap;
-  border-radius: 4px;
+  border-radius: 0;
+  box-sizing: border-box;
+  box-shadow: none;
+}
+
+.caster-root .macro-editor-bottom-tab:hover {
+  color: var(--caster-text-secondary);
 }
 
 .caster-root .macro-editor-bottom-tab.is-active {
-  color: var(--caster-accent);
-  background: color-mix(in srgb, var(--caster-accent) 12%, transparent);
+  color: var(--caster-text-primary);
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--caster-border-strong);
 }
 
 .caster-root .macro-editor-bottom-tab-badge {
@@ -8326,11 +8451,27 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   font-size: 10px;
 }
 
+.caster-root button.macro-editor-bottom-toggle,
 .caster-root .macro-editor-bottom-toggle {
+  appearance: none;
   flex: 0 0 auto;
-  width: 28px;
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
   padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--caster-text-muted);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.caster-root .macro-editor-bottom-toggle:hover {
+  color: var(--caster-text-primary);
 }
 
 .caster-root .macro-editor-bottom-resize {
@@ -8343,25 +8484,43 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   background: color-mix(in srgb, var(--caster-accent) 35%, transparent);
 }
 
+.caster-root .macro-editor-bottom-panel.is-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.caster-root .macro-editor-bottom-panel.is-open .macro-editor-bottom-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.caster-root .macro-editor-bottom-panel.is-open .macro-editor-bottom-panel-bar {
+  border-top: none;
+}
+
 .caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
+  background: var(--caster-bg-canvas);
 }
 
 .caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar {
   flex: 0 0 auto;
-  padding: 4px 8px;
+  padding: 0 10px;
+  border: none;
   border-bottom: 1px solid var(--caster-border-subtle);
-  background: color-mix(in srgb, var(--caster-bg-active) 70%, var(--caster-bg-elevated));
+  background: var(--caster-bg-canvas);
 }
 
 .caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  background: #0c0c0c;
 }
 
 .caster-root .macro-editor-bottom-panel-body {
@@ -8370,7 +8529,14 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
+  padding: 0;
+  background: var(--caster-bg-canvas);
+}
+
+/* Autres onglets du panneau bas : léger inset, sans carte colorée */
+.caster-root .macro-editor-bottom-panel-body > :not(.caster-journal-log-view) {
   padding: 8px 10px 10px;
+  box-sizing: border-box;
 }
 
 .caster-root .macro-editor-bottom-stub {
@@ -13733,6 +13899,60 @@ button.caster-segmented-btn.active,
   color: var(--caster-text-primary);
   border: none;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--caster-accent) 35%, transparent);
+}
+
+/* Journal — boutons plats (après .caster-segmented pour gagner la cascade) */
+.caster-journal-toolbar .caster-segmented.caster-journal-severity {
+  flex: 0 0 auto;
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.caster-journal-toolbar .caster-journal-severity .caster-segmented-btn,
+.caster-journal-toolbar .caster-journal-severity button.caster-segmented-btn {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--caster-text-muted);
+}
+
+.caster-journal-toolbar
+  .caster-journal-severity
+  .caster-segmented-btn:hover:not(:disabled):not(.active),
+.caster-journal-toolbar
+  .caster-journal-severity
+  button.caster-segmented-btn:hover:not(:disabled):not(.active) {
+  background: transparent;
+  color: var(--caster-text-secondary);
+  box-shadow: none;
+}
+
+.caster-journal-toolbar .caster-journal-severity .caster-segmented-btn.active,
+.caster-journal-toolbar
+  .caster-journal-severity
+  button.caster-segmented-btn.active {
+  background: transparent;
+  color: var(--caster-text-primary);
+  border: none;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.caster-journal-toolbar .caster-titlebar-btn,
+.caster-journal-toolbar button.caster-titlebar-btn,
+.caster-journal-toolbar .caster-titlebar-icon-btn,
+.caster-journal-toolbar button.caster-titlebar-icon-btn {
+  border: none;
+  box-shadow: none;
 }
 
 .caster-switch {
