@@ -54,7 +54,6 @@ import {
 } from "../ui/shell";
 import {
   BoundLibItem,
-  KindIcon,
   LibDraftFolderRow,
   LibDraftItemRow,
   LibTreeFolder,
@@ -1665,9 +1664,7 @@ export function WorkspaceLibrary({
             >
               {dragGhost.type === "folder" ? (
                 <Folder size={14} aria-hidden />
-              ) : (
-                <KindIcon kind={dragGhost.kind} />
-              )}
+              ) : null}
             </div>,
             document.body,
           )

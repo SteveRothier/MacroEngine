@@ -8,8 +8,6 @@ import {
 import {
   Folder,
   FolderOpen,
-  Link2,
-  MousePointer2,
   Star,
 } from "lucide-react";
 import type {
@@ -22,33 +20,6 @@ import {
   rowDomKey,
   type LibTreeNode,
 } from "./libTree";
-import {
-  libIconAccentClass,
-  parseLibIconAccent,
-} from "./libIconAccent";
-
-export function KindIcon({
-  kind,
-  icon,
-}: {
-  kind: AutomationRow["kind"];
-  icon?: string | null;
-}) {
-  const Icon = kind === "macro" ? Link2 : MousePointer2;
-  const accent = parseLibIconAccent(icon);
-  return (
-    <span
-      className={cx(
-        "caster-lib-kind",
-        `caster-lib-kind--${kind}`,
-        libIconAccentClass(accent),
-      )}
-      aria-hidden
-    >
-      <Icon size={14} strokeWidth={2} />
-    </span>
-  );
-}
 
 /** In-place rename: same DOM/CSS as `.caster-lib-nav-label` (no input chrome). */
 export function LibRenameInput({
@@ -174,7 +145,7 @@ export function LibDraftFolderRow({
 
 /** Temporary item row while naming a new automation (no DnD / context menu). */
 export function LibDraftItemRow({
-  kind,
+  kind: _kind,
   navKey,
   focused,
   ariaLabel,
@@ -211,7 +182,6 @@ export function LibDraftItemRow({
         e.stopPropagation();
       }}
     >
-      <KindIcon kind={kind} />
       <LibRenameInput
         key={remountKey}
         initial={initialName}
@@ -308,7 +278,6 @@ export function LibItem({
       }}
       onContextMenu={onContextMenu}
     >
-      <KindIcon kind={row.kind} icon={row.icon} />
       {editing && onCommitRename && onCancelRename ? (
         <LibRenameInput
           initial={row.name}
