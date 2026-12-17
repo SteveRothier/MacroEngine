@@ -54,11 +54,11 @@ import {
   activeDocTab,
   closeAllDocTabs,
   closeDocTab,
-  docTabId,
   loadWorkspace,
   openDocTab,
   openSettings,
   persistWorkspace,
+  previewOpenDocEviction,
   renameDocTab,
   selectEmpty,
   setTabDirty,
@@ -67,6 +67,8 @@ import {
   type DocTabKind,
   type WorkspaceState,
 } from "./workspaces";
+import { flushMacroEditor } from "../macros/macroEditorFlush";
+import { dropEditorSession } from "../macros/macroEditorSessionCache";
 
 const MacroEditorView = lazy(async () => {
   const m = await loadMacroEditor();
@@ -84,7 +86,6 @@ function EditorSuspenseFallback() {
 const JOURNAL_OPEN_KEY = "caster-journal-open";
 const LEGACY_JOURNAL_OPEN_KEY = "v2-journal-open";
 const LIBRARY_WIDTH_KEY = "caster-library-width";
-const EMPTY_JOURNAL_LINES: import("../runs/useEngineLog").JournalLine[] = [];
 const IDLE_TIMER_LABEL = "00:00:00";
 
 function readJournalOpen(): boolean {
@@ -432,21 +433,17 @@ function MainAppInner({
       // Fusion: clicker presets open as macros (migrated / click.loop).
       const resolvedKind: DocTabKind = kind === "clicker" ? "macro" : kind;
       prefetchEditor(resolvedKind);
-      const nextId = docTabId(resolvedKind, resourceId);
-      const active = activeDocTab(workspaceRef.current);
-      if (
-        active &&
-        active.id !== nextId &&
-        active.dirty &&
-        confirmationsPrefs.closeDirtyTab
-      ) {
-        const ok = await confirmAction({
-          title: t("shell.closeTitle"),
-          message: t("shell.closeDirty", { label: active.label }),
-          confirmLabel: t("shell.closeConfirm"),
-          danger: true,
-        });
-        if (!ok) return;
+      // Switch keeps dirty panes mounted — only flush when LRU eviction unmounts one.
+      const evicted = previewOpenDocEviction(
+        workspaceRef.current,
+        resolvedKind,
+        resourceId,
+      );
+      if (evicted?.dirty) {
+        await flushMacroEditor(evicted.resourceId);
+      }
+      if (evicted) {
+        dropEditorSession(evicted.resourceId);
       }
       setWorkspace((ws) => {
         const next = openDocTab(
@@ -467,7 +464,7 @@ function MainAppInner({
         return next;
       });
     },
-    [confirmationsPrefs.closeDirtyTab, rememberLastRun, t],
+    [rememberLastRun],
   );
 
   const goSettings = useCallback((section: SettingsSection = "application") => {
@@ -650,64 +647,46 @@ function MainAppInner({
       </div>
     ) : null;
 
-    const docPanes = workspace.tabs.map((tab) => {
-      const isVisible =
-        workspace.shellView.type === "doc" &&
-        workspace.shellView.tabId === tab.id;
-      const editor = (
+    // One stable editor instance — macro switches update props + session cache
+    // so ActionInsertRail / titlebar / layout never remount.
+    const showDoc =
+      workspace.shellView.type === "doc" && activeDoc != null;
+    const docPane = showDoc && activeDoc ? (
+      <div className="caster-stage-doc is-visible" key="macro-editor-host">
         <MacroEditorView
-          key={tab.id}
-          active={isVisible}
-          macroId={tab.resourceId}
+          key="macro-editor-singleton"
+          active
+          macroId={activeDoc.resourceId}
           onDirtyChange={onActiveDocDirtyChange}
           automationPrefs={automationPrefs}
           confirmationsPrefs={confirmationsPrefs}
           onRenamed={(_from, to) => {
-            setWorkspace((ws) => renameDocTab(ws, tab.id, to, to));
+            setWorkspace((ws) => renameDocTab(ws, activeDoc.id, to, to));
             bumpRefresh();
           }}
           onOpenMacro={(id, label) => void openDoc("macro", id, label ?? id)}
           engineState={status.state}
           onStatus={setStatus}
           onOpenProcessSettings={() => goSettings("security")}
-          journalLines={isVisible ? journalLines : EMPTY_JOURNAL_LINES}
+          journalLines={journalLines}
           onClearJournal={clearJournal}
-          statusState={isVisible ? statusBarState : "idle"}
-          statusLabel={
-            isVisible ? (status.sessionName ?? status.message ?? null) : null
-          }
+          statusState={statusBarState}
+          statusLabel={status.sessionName ?? status.message ?? null}
           hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
           timerLabel={
-            isVisible && (running || sessionElapsedMs > 0)
+            running || sessionElapsedMs > 0
               ? formatSessionTimer(sessionElapsedMs)
               : IDLE_TIMER_LABEL
           }
         />
-      );
-
-      return (
-        <div
-          key={tab.id}
-          className="caster-stage-doc"
-          hidden={!isVisible}
-          style={isVisible ? { height: "100%" } : { display: "none" }}
-          aria-hidden={!isVisible}
-          ref={(el) => {
-            if (!el) return;
-            if (!isVisible) el.setAttribute("inert", "");
-            else el.removeAttribute("inert");
-          }}
-        >
-          {editor}
-        </div>
-      );
-    });
+      </div>
+    ) : null;
 
     return (
       <>
         {emptyPane}
         {settingsPane}
-        {docPanes}
+        {docPane}
       </>
     );
   })();

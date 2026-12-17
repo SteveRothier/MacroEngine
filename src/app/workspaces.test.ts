@@ -7,9 +7,11 @@ import {
   docTabId,
   initialWorkspace,
   nextDocTabId,
+  MAX_MOUNTED_DOCS,
   openDocTab,
   openSettings,
   normalizeSettingsSection,
+  previewOpenDocEviction,
   prevDocTabId,
   reorderDocTabs,
   renameDocTab,
@@ -67,11 +69,50 @@ describe("workspaces", () => {
     expect(ws.shellView).toEqual({ type: "empty" });
   });
 
-  it("openDocTab replaces any previous document", () => {
+  it("openDocTab keeps previous tabs and selects existing (LRU)", () => {
     let ws = openDocTab(initialWorkspace(), "macro", "A", "A");
     ws = openDocTab(ws, "macro", "B", "B");
-    expect(ws.tabs.map((t) => t.resourceId)).toEqual(["B"]);
+    expect(ws.tabs.map((t) => t.resourceId)).toEqual(["A", "B"]);
     expect(ws.shellView).toEqual({ type: "doc", tabId: docTabId("macro", "B") });
+    ws = openDocTab(ws, "macro", "A", "A");
+    expect(ws.tabs.map((t) => t.resourceId)).toEqual(["B", "A"]);
+    expect(ws.shellView).toEqual({ type: "doc", tabId: docTabId("macro", "A") });
+  });
+
+  it("openDocTab evicts oldest when over MAX_MOUNTED_DOCS", () => {
+    let ws = initialWorkspace();
+    for (let i = 1; i <= MAX_MOUNTED_DOCS; i++) {
+      ws = openDocTab(ws, "macro", `M${i}`, `M${i}`);
+    }
+    expect(ws.tabs).toHaveLength(MAX_MOUNTED_DOCS);
+    expect(previewOpenDocEviction(ws, "macro", "M-new")?.resourceId).toBe("M1");
+    ws = openDocTab(ws, "macro", "M-new", "M-new");
+    expect(ws.tabs).toHaveLength(MAX_MOUNTED_DOCS);
+    expect(ws.tabs.map((t) => t.resourceId)).toEqual([
+      "M2",
+      "M3",
+      "M4",
+      "M5",
+      "M-new",
+    ]);
+    expect(ws.shellView).toEqual({
+      type: "doc",
+      tabId: docTabId("macro", "M-new"),
+    });
+  });
+
+  it("openDocTab prefers evicting non-dirty over dirty", () => {
+    let ws = openDocTab(initialWorkspace(), "macro", "A", "A");
+    ws = setTabDirty(ws, docTabId("macro", "A"), true);
+    ws = openDocTab(ws, "macro", "B", "B");
+    ws = openDocTab(ws, "macro", "C", "C");
+    ws = openDocTab(ws, "macro", "D", "D");
+    ws = openDocTab(ws, "macro", "E", "E");
+    expect(ws.tabs).toHaveLength(MAX_MOUNTED_DOCS);
+    // A is oldest but dirty — B is oldest clean
+    expect(previewOpenDocEviction(ws, "macro", "F")?.resourceId).toBe("B");
+    ws = openDocTab(ws, "macro", "F", "F");
+    expect(ws.tabs.map((t) => t.resourceId)).toEqual(["A", "C", "D", "E", "F"]);
   });
 
   it("titleBarActiveTabId is null on empty view", () => {

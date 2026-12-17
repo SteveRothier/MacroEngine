@@ -1496,6 +1496,7 @@ button.caster-sidebar-item,
 }
 
 .caster-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -1504,6 +1505,27 @@ button.caster-sidebar-item,
 
 .caster-stage > * {
   animation: caster-stage-in var(--caster-dur-med) var(--caster-ease);
+}
+
+/* Keep-alive doc panes: no enter anim (would replay on every LRU show). */
+.caster-stage > .caster-stage-doc {
+  animation: none;
+  position: absolute;
+  inset: 0;
+  height: auto;
+  min-height: 0;
+}
+
+.caster-stage > .caster-stage-doc.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.caster-stage > .caster-stage-doc.is-visible {
+  visibility: visible;
+  pointer-events: auto;
+  z-index: 1;
 }
 
 @keyframes caster-stage-in {

@@ -43,6 +43,12 @@ import {
 import { MacroSettingsPanel } from "../MacroSettingsPanel";
 import { MacroValidationBanner } from "../MacroValidationBanner";
 import { RuntimeVarsPanel } from "../RuntimeVarsPanel";
+import { registerMacroEditorFlush } from "../macroEditorFlush";
+import {
+  stashEditorSession,
+  takeEditorSession,
+  type EditorSessionSnapshot,
+} from "../macroEditorSessionCache";
 import {
   finishRunRecord,
   noteStepEnd,
@@ -278,6 +284,8 @@ export function MacroEditorView({
   const pastRef = useRef<HistoryEntry[]>([]);
   const futureRef = useRef<HistoryEntry[]>([]);
   const loadGenRef = useRef(0);
+  /** Last macroId whose session is live in this instance (for soft-switch stash). */
+  const sessionMacroIdRef = useRef<string | null>(null);
 
   const activeRef = useRef(active);
   docRef.current = doc;
@@ -335,7 +343,7 @@ export function MacroEditorView({
         setGlobalProcessFilter(DEFAULT_PROCESS_FILTER);
         setProcessFilterPresets([]);
       });
-  }, [macroId, active, automationPrefsProp, confirmationsPrefsProp]);
+  }, [macroId, automationPrefsProp, confirmationsPrefsProp]);
 
   const persistGlobalProcessFilter = useCallback(async (next: ProcessFilter) => {
     setGlobalProcessFilter(next);
@@ -369,12 +377,77 @@ export function MacroEditorView({
     setCanRedo(futureRef.current.length > 0);
   }, []);
 
+  const applySessionSnapshot = useCallback(
+    (snap: EditorSessionSnapshot) => {
+      setDoc(snap.doc);
+      docRef.current = snap.doc;
+      setDirty(snap.dirty);
+      dirtyRef.current = snap.dirty;
+      baselineRef.current = snap.baseline;
+      setSelectedPath(snap.selectedPath);
+      setActivePath(null);
+      setLocked(snap.locked);
+      lockedRef.current = snap.locked;
+      setListFilter(snap.listFilter);
+      setStepMode(snap.stepMode);
+      setDryRun(snap.dryRun);
+      pastRef.current = snap.past;
+      futureRef.current = snap.future;
+      loadFailedRef.current = snap.loadFailed;
+      hydratedRef.current = true;
+      setHydrated(true);
+      setLoading(false);
+      syncHistoryFlags();
+    },
+    [syncHistoryFlags],
+  );
+
+  const listFilterRef = useRef("");
+  const dryRunRef = useRef(dryRun);
+  dryRunRef.current = dryRun;
+
+  const captureSessionSnapshot = useCallback((): EditorSessionSnapshot => {
+    return {
+      doc: docRef.current,
+      dirty: dirtyRef.current,
+      baseline: baselineRef.current,
+      selectedPath: selectedPathRef.current,
+      locked: lockedRef.current,
+      listFilter: listFilterRef.current,
+      stepMode: stepModeRef.current,
+      dryRun: dryRunRef.current,
+      past: pastRef.current,
+      future: futureRef.current,
+      loadFailed: loadFailedRef.current,
+    };
+  }, []);
+
+  // Soft macro switch: stash/restore session so chrome (rail, titlebar) never unmounts.
   useEffect(() => {
     let cancelled = false;
     const loadId = ++loadGenRef.current;
-    hydratedRef.current = false;
+    const prevId = sessionMacroIdRef.current;
+    if (prevId && prevId !== macroId && hydratedRef.current) {
+      stashEditorSession(prevId, captureSessionSnapshot());
+    }
+    sessionMacroIdRef.current = macroId;
+
+    const cached = takeEditorSession(macroId);
+    if (cached) {
+      applySessionSnapshot(cached);
+      if (activeRef.current && !cached.loadFailed && !cached.locked) {
+        void invoke("set_macro", { doc: cached.doc }).catch(() => {});
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+
     loadFailedRef.current = false;
-    setHydrated(false);
+    // Keep chrome mounted after first hydrate — only blank on cold first open.
+    if (!hydratedRef.current) {
+      setHydrated(false);
+    }
     setLoading(true);
     void (async () => {
       try {
@@ -395,6 +468,7 @@ export function MacroEditorView({
         futureRef.current = [];
         setCanUndo(false);
         setCanRedo(false);
+        setListFilter("");
       } catch {
         if (!cancelled && loadId === loadGenRef.current) {
           loadFailedRef.current = true;
@@ -407,7 +481,6 @@ export function MacroEditorView({
           toast.error(t("macros.toast.loadFailed"));
         }
       } finally {
-        // Always clear loading for this generation — do not wait on lock lookup.
         if (loadId === loadGenRef.current) setLoading(false);
       }
       if (cancelled || loadId !== loadGenRef.current) return;
@@ -425,6 +498,9 @@ export function MacroEditorView({
     return () => {
       cancelled = true;
     };
+    // captureSessionSnapshot / applySessionSnapshot intentionally omitted —
+    // switch is driven only by macroId; refs hold latest editor state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- soft switch on macroId
   }, [macroId, toast, t]);
 
   useEffect(() => {
@@ -436,6 +512,8 @@ export function MacroEditorView({
       window.clearTimeout(setMacroTimer.current);
       setMacroTimer.current = null;
     }
+    // Only the visible editor may own the engine's live macro.
+    if (!activeRef.current) return;
     if (!hydratedRef.current || loadFailedRef.current || lockedRef.current) {
       return;
     }
@@ -443,7 +521,7 @@ export function MacroEditorView({
   }, []);
 
   const scheduleSetMacro = useCallback(() => {
-    if (lockedRef.current) return;
+    if (lockedRef.current || !activeRef.current) return;
     if (setMacroTimer.current != null) {
       window.clearTimeout(setMacroTimer.current);
     }
@@ -483,6 +561,16 @@ export function MacroEditorView({
       await persistNow(docRef.current, macroIdRef.current);
     }
   }, [persistNow]);
+
+  useEffect(() => {
+    return registerMacroEditorFlush(macroId, flushAutosave);
+  }, [macroId, flushAutosave]);
+
+  // Regain visibility → push this doc into the engine (background panes stay silent).
+  useEffect(() => {
+    if (!active) return;
+    flushSetMacro();
+  }, [active, flushSetMacro]);
 
   useEffect(() => {
     if (!hydratedRef.current || loadFailedRef.current) return;
@@ -1420,6 +1508,7 @@ export function MacroEditorView({
   const [settingsTab, setSettingsTab] =
     useState<MacroSettingsTabId>("activation");
   const [listFilter, setListFilter] = useState("");
+  listFilterRef.current = listFilter;
   const editorTab: MacroEditorTabId = settingsOpen ? settingsTab : "macro";
 
   useEffect(() => {
@@ -1666,7 +1755,7 @@ export function MacroEditorView({
       settingsOpen={settingsOpen}
       onOpenSettings={() => setSettingsOpen((v) => !v)}
     />,
-    { active },
+    { active, slotId: "macro-editor" },
   );
 
   return (

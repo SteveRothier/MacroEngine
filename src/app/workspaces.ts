@@ -50,6 +50,9 @@ export type WorkspaceState = {
 const STORAGE_KEY = "caster-workspace-tabs";
 const LEGACY_STORAGE_KEY = "v2-workspace-tabs";
 
+/** Session keep-alive cap for mounted MacroEditorView panes (no tab bar UX). */
+export const MAX_MOUNTED_DOCS = 5;
+
 function readStorageRaw(): string | null {
   try {
     const raw =
@@ -171,20 +174,22 @@ function isValidTab(t: DocTab): t is DocTab {
 
 export function persistWorkspace(state: WorkspaceState): void {
   try {
+    // LRU keep-alive is session-only — persist the active doc only (single-doc UX).
+    const active = activeDocTab(state);
+    const tabs = active
+      ? [
+          {
+            id: active.id,
+            kind: active.kind,
+            resourceId: active.resourceId,
+            label: active.label,
+            pinned: active.pinned || undefined,
+          },
+        ]
+      : [];
     const payload: Persisted = {
-      tabs: state.tabs.map(({ id, kind, resourceId, label, pinned }) => ({
-        id,
-        kind,
-        resourceId,
-        label,
-        pinned: pinned || undefined,
-      })),
-      activeTabId:
-        state.shellView.type === "doc"
-          ? state.shellView.tabId
-          : state.shellView.type === "settings"
-            ? (state.shellView.returnTabId ?? null)
-            : null,
+      tabs,
+      activeTabId: active?.id ?? null,
       shellView: state.shellView.type,
       settingsSection:
         state.shellView.type === "settings"
@@ -197,7 +202,36 @@ export function persistWorkspace(state: WorkspaceState): void {
   }
 }
 
-/** Single-document workspace: opening a doc replaces any other open tab. */
+/**
+ * Pick a tab to evict when opening a new doc would exceed MAX_MOUNTED_DOCS.
+ * Prefers oldest non-dirty, non-kept tab (tabs ordered oldest → MRU).
+ */
+export function pickLruEviction(
+  tabs: DocTab[],
+  keepId: string,
+): DocTab | null {
+  const candidates = tabs.filter((t) => t.id !== keepId && !t.pinned);
+  if (candidates.length === 0) return null;
+  const clean = candidates.find((t) => !t.dirty);
+  return clean ?? candidates[0] ?? null;
+}
+
+/** Tab that would be unmounted when opening a doc not already in the LRU. */
+export function previewOpenDocEviction(
+  state: WorkspaceState,
+  kind: DocTabKind,
+  resourceId: string,
+): DocTab | null {
+  const id = docTabId(kind, resourceId);
+  if (state.tabs.some((t) => t.id === id)) return null;
+  if (state.tabs.length < MAX_MOUNTED_DOCS) return null;
+  return pickLruEviction(state.tabs, id);
+}
+
+/**
+ * Session LRU keep-alive: keep up to MAX_MOUNTED_DOCS editors mounted.
+ * Tabs ordered oldest → MRU (active moved to end). No visible tab bar.
+ */
 export function openDocTab(
   state: WorkspaceState,
   kind: DocTabKind,
@@ -209,8 +243,19 @@ export function openDocTab(
   const tab: DocTab = exists
     ? { ...exists, label, pinned: undefined }
     : { id, kind, resourceId, label, dirty: false };
+
+  let tabs = exists
+    ? [...state.tabs.filter((t) => t.id !== id), tab]
+    : [...state.tabs, tab];
+
+  while (tabs.length > MAX_MOUNTED_DOCS) {
+    const victim = pickLruEviction(tabs, id);
+    if (!victim) break;
+    tabs = tabs.filter((t) => t.id !== victim.id);
+  }
+
   return {
-    tabs: [tab],
+    tabs,
     shellView: { type: "doc", tabId: id },
   };
 }

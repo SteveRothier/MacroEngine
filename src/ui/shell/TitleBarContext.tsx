@@ -119,38 +119,40 @@ let slotSeq = 0;
 
 /**
  * Titre page + chrome (nom) + toolbar éditeur via outlets titlebar.
- * Pass `active: false` when the editor is keep-mounted but hidden.
+ * Pass `active: false` when the editor is keep-mounted but hidden —
+ * inactive panes do NOT clear the slot (avoids titlebar unmount flash).
+ * Use a shared `slotId` (e.g. "macro-editor") so the active pane overwrites
+ * the same entry without a null gap.
  */
 export function useTitleBarSlot(
   pageTitle: string | undefined,
   toolbar: ReactNode,
-  opts?: { active?: boolean; chrome?: ReactNode },
+  opts?: { active?: boolean; chrome?: ReactNode; slotId?: string },
 ) {
   const active = opts?.active !== false;
   const chrome = opts?.chrome;
   const dispatch = useContext(TitleBarDispatchContext);
   const slotKeyRef = useRef<string | null>(null);
   if (slotKeyRef.current == null) {
-    slotKeyRef.current = `tb-${++slotSeq}`;
+    slotKeyRef.current = opts?.slotId ?? `tb-${++slotSeq}`;
   }
   const slotKey = slotKeyRef.current;
 
   useEffect(() => {
     if (!dispatch || !active) return;
     dispatch.setPageTitle(pageTitle);
-    return () => dispatch.setPageTitle(undefined);
   }, [dispatch, pageTitle, active]);
 
   useLayoutEffect(() => {
-    if (!active) {
-      toolbarStore.clear(slotKey);
-      return;
-    }
+    // Sticky: hidden keep-alive panes leave the outlet populated;
+    // the newly active pane overwrites the same slotKey.
+    if (!active) return;
     toolbarStore.set(slotKey, toolbar);
   });
 
   useLayoutEffect(() => {
-    if (!active || chrome == null) {
+    if (!active) return;
+    if (chrome == null) {
       chromeStore.clear(slotKey);
       return;
     }
@@ -161,8 +163,9 @@ export function useTitleBarSlot(
     return () => {
       toolbarStore.clear(slotKey);
       chromeStore.clear(slotKey);
+      dispatch?.setPageTitle(undefined);
     };
-  }, [slotKey]);
+  }, [slotKey, dispatch]);
 
   return null;
 }
