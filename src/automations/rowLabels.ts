@@ -2,10 +2,8 @@ import type { TFunction } from "../i18n";
 import type { AutomationRow, AutomationStatus } from "./types";
 
 export function kindTooltip(row: AutomationRow, t: TFunction): string {
-  const kind =
-    row.kind === "macro"
-      ? t("automations.row.kindTipMacro")
-      : t("automations.row.kindTipClicker");
+  // Clicker presets were folded into macros — same tip for both kinds.
+  const kind = t("automations.row.kindTipMacro");
   if (row.folderLabel && row.folderLabel !== t("common.empty")) {
     return t("automations.row.kindTipWithFolder", {
       kind,

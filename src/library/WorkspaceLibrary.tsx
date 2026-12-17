@@ -21,7 +21,6 @@ import {
   Layers,
   Link2,
   ListTree,
-  MousePointer2,
   Package,
   PackagePlus,
   PenLine,
@@ -97,15 +96,10 @@ import {
 import { RevisionCompareDialog } from "./RevisionCompareDialog";
 import { confirmAction } from "../ui";
 import { libraryItemMatchesTag } from "./libraryItemTags";
-import { MacroClickerGuide } from "../automations/MacroClickerGuide";
 import {
   MACRO_TEMPLATE_IDS,
   templateLabelKey,
 } from "../macros/macroTemplates";
-import {
-  CLICKER_TEMPLATE_IDS,
-  clickerTemplateLabel,
-} from "../clicker/clickerTemplates";
 
 export type LibraryCreateRequest = {
   kind: AutomationRow["kind"] | "folder";
@@ -134,7 +128,6 @@ export type WorkspaceLibraryProps = {
   createRequest?: LibraryCreateRequest | null;
   onOpen: (row: AutomationRow) => void;
   onCreateMacro?: () => void;
-  onCreateClicker?: () => void;
   onRefresh?: () => void;
   onItemRenamed?: (
     kind: AutomationRow["kind"],
@@ -543,7 +536,6 @@ export function WorkspaceLibrary({
     commitCreateFolder,
     commitCreateItem,
     createMacroFromTemplate,
-    createClickerFromTemplate,
     startFolderRename,
     applyFolderRename,
     renameFolder,
@@ -561,7 +553,6 @@ export function WorkspaceLibrary({
     moveFolder,
     launchRow,
     revealRow,
-    convertRow,
   } = useLibraryMutations({
     t,
     toast,
@@ -940,14 +931,8 @@ export function WorkspaceLibrary({
 
   const draftAriaLabel = t("automations.confirm.createFolderTitle");
   const draftFolderInitialName = t("automations.folder.create");
-  const draftItemAriaLabel =
-    draftItem?.kind === "clicker"
-      ? t("automations.create.clicker")
-      : t("automations.create.macro");
-  const draftItemInitialName =
-    draftItem?.kind === "clicker"
-      ? t("shell.newClicker")
-      : t("shell.newMacro");
+  const draftItemAriaLabel = t("automations.create.macro");
+  const draftItemInitialName = t("shell.newMacro");
 
   const createMenuItems: MenuItemDef[] = [
     {
@@ -970,22 +955,13 @@ export function WorkspaceLibrary({
       id: "from-template",
       label: t("macros.menu.empty.fromTemplate"),
       icon: <LayoutTemplate size={14} aria-hidden />,
-      submenu: [
-        ...MACRO_TEMPLATE_IDS.map((tid) => ({
-          id: `tpl-${tid}`,
-          label: t(templateLabelKey(tid)),
-          icon: <LayoutTemplate size={14} aria-hidden />,
-          onSelect: () =>
-            void createMacroFromTemplate(tid, focusedFolder?.id ?? null),
-        })),
-        ...CLICKER_TEMPLATE_IDS.map((tid) => ({
-          id: `ctpl-${tid}`,
-          label: clickerTemplateLabel(t, tid),
-          icon: <MousePointer2 size={14} aria-hidden />,
-          onSelect: () =>
-            void createClickerFromTemplate(tid, focusedFolder?.id ?? null),
-        })),
-      ],
+      submenu: MACRO_TEMPLATE_IDS.map((tid) => ({
+        id: `tpl-${tid}`,
+        label: t(templateLabelKey(tid)),
+        icon: <LayoutTemplate size={14} aria-hidden />,
+        onSelect: () =>
+          void createMacroFromTemplate(tid, focusedFolder?.id ?? null),
+      })),
     },
     { id: "sep-pack", label: "", separator: true },
     {
@@ -1082,7 +1058,6 @@ export function WorkspaceLibrary({
         },
         moveFolders: folders,
         onMoveToFolder: (folder) => void moveRow(row, folder),
-        onConvertTo: (toKind) => void convertRow(row, toKind),
         onDelete: () => void deleteRow(row),
         icons: automationRowMenuIcons(),
       });
@@ -1320,7 +1295,6 @@ export function WorkspaceLibrary({
       onContextMenu={openEmptyMenu}
       onPointerDown={onLibraryPointerDown}
     >
-      <MacroClickerGuide />
       <div className="caster-lib-chrome">
         <div className="caster-lib-chrome-head">
           {searchVisible ? (

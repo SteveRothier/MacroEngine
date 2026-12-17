@@ -342,7 +342,7 @@
   width: 100%;
   min-height: 26px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 10px;
   margin: 0;
   border: none;
   border-radius: var(--caster-radius-sm);
@@ -467,6 +467,12 @@ body.is-lib-dragging .caster-lib-nav-row.is-selected:hover:not(.is-drop-target) 
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Macros have no kind glyph — slightly tighter label start. */
+.caster-lib-item.caster-lib-nav-row {
+  gap: 6px;
+  padding-left: 12px;
 }
 
 .caster-workspace-library.is-lib-dragging {

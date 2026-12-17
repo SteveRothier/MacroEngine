@@ -9,7 +9,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { pickScreenPointDetailed } from "../pick";
 import {
   Copy,
-  Database,
   Filter,
   Keyboard,
   SlidersHorizontal,
@@ -713,6 +712,7 @@ export function ActionProps({
   }
 
   if (action.type === "delay") {
+    const delayPresets = [50, 100, 250, 500] as const;
     return (
       <InlineActionForm
         className="inline-action-form--dense"
@@ -741,6 +741,20 @@ export function ActionProps({
               </span>
             </span>
           </label>
+          <Segmented
+            ariaLabel={t("macros.params.durationMs")}
+            value={
+              delayPresets.includes(action.ms as (typeof delayPresets)[number])
+                ? String(action.ms)
+                : ""
+            }
+            disabled={disabled}
+            options={delayPresets.map((ms) => ({
+              value: String(ms),
+              label: String(ms),
+            }))}
+            onChange={(v) => onChange({ ...action, ms: Number(v) })}
+          />
         </div>
       </InlineActionForm>
     );
@@ -1500,12 +1514,20 @@ export function ActionProps({
 
   if (action.type === "var.set") {
     return (
-      <InspectorSection
-        title={t("macros.inspector.data")}
-        icon={<Database size={15} />}
+      <InlineActionForm
+        className="inline-action-form--dense"
+        footer={
+          <DisclosureFooter
+            disabled={disabled}
+            onCommit={onCommit}
+            onCancel={onCancel}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        }
       >
-        <div className="props-grid">
-          <label className="caster-field">
+        <div className="inline-click-row">
+          <label className="caster-field inline-click-opt">
             <span>{t("macros.params.varName")}</span>
             <input
               type="text"
@@ -1514,7 +1536,7 @@ export function ActionProps({
               onChange={(e) => onChange({ ...action, name: e.target.value })}
             />
           </label>
-          <label className="caster-field">
+          <label className="caster-field inline-click-opt">
             <span>{t("macros.params.varValue")}</span>
             <input
               type="text"
@@ -1530,7 +1552,7 @@ export function ActionProps({
             />
           </label>
         </div>
-      </InspectorSection>
+      </InlineActionForm>
     );
   }
 

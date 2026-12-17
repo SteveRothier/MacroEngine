@@ -14,7 +14,6 @@ import {
   FolderOpen,
   ListMinus,
   ListX,
-  MousePointer2,
   PanelRightClose,
   PenLine,
   Pin,
@@ -55,10 +54,7 @@ export type TabContextAction =
   | "rename"
   | "reveal";
 
-export type BarContextAction =
-  | "createMacro"
-  | "createClicker"
-  | "closeAll";
+export type BarContextAction = "createMacro" | "closeAll";
 
 type Props = {
   tabs: DocumentTabItem[];
@@ -66,7 +62,6 @@ type Props = {
   onSelect: (id: string) => void;
   onClose?: (id: string) => void;
   onCreateMacro?: () => void;
-  onCreateClicker?: () => void;
   /** Open an existing automation (macro / clicker) in a document tab. */
   onOpenExisting?: (
     kind: "macro" | "clicker",
@@ -82,8 +77,7 @@ type Props = {
 
 function TabKindIcon({ kind }: { kind: DocumentTabItem["kind"] }) {
   if (kind === "home") return <CasterLogo size={14} variant="glyph" />;
-  if (kind === "macro") return <Workflow size={14} aria-hidden />;
-  return <MousePointer2 size={14} aria-hidden />;
+  return <Workflow size={14} aria-hidden />;
 }
 
 function TabFace({
@@ -190,11 +184,6 @@ export function buildBarContextItems(t: TFunction): ContextMenuItem[] {
       label: t("shell.newMacro"),
       icon: <Workflow size={MENU_ICON} aria-hidden />,
     },
-    {
-      id: "createClicker",
-      label: t("shell.newClickerPreset"),
-      icon: <MousePointer2 size={MENU_ICON} aria-hidden />,
-    },
     { id: "sep1", label: "", separator: true },
     {
       id: "closeAll",
@@ -217,9 +206,8 @@ type OpenableItem = {
   folderId: string | null;
 };
 
-function kindIcon(kind: OpenableKind) {
-  if (kind === "macro") return <Workflow size={MENU_ICON} aria-hidden />;
-  return <MousePointer2 size={MENU_ICON} aria-hidden />;
+function kindIcon(_kind: OpenableKind) {
+  return <Workflow size={MENU_ICON} aria-hidden />;
 }
 
 function openLeafItem(item: OpenableItem): ContextMenuItem {
@@ -419,7 +407,6 @@ export function DocumentTabBar({
   onSelect,
   onClose,
   onCreateMacro,
-  onCreateClicker,
   onOpenExisting,
   onPrefetchEditor,
   onTabContextAction,
@@ -636,7 +623,6 @@ export function DocumentTabBar({
     if (!menu) return;
     if (menu.kind === "home") {
       if (id === "createMacro") onCreateMacro?.();
-      if (id === "createClicker") onCreateClicker?.();
       return;
     }
     if (menu.kind === "tab" && menu.tabId && onTabContextAction) {
@@ -646,11 +632,7 @@ export function DocumentTabBar({
       return;
     }
     if (menu.kind === "bar" && onBarContextAction) {
-      if (
-        id === "createMacro" ||
-        id === "createClicker" ||
-        id === "closeAll"
-      ) {
+      if (id === "createMacro" || id === "closeAll") {
         onBarContextAction(id);
       }
     }

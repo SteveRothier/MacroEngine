@@ -64,9 +64,7 @@ export function WindowTitleBar({ onBarContextAction }: Props) {
         onSelect={(id) => {
           if (
             onBarContextAction &&
-            (id === "createMacro" ||
-              id === "createClicker" ||
-              id === "closeAll")
+            (id === "createMacro" || id === "closeAll")
           ) {
             onBarContextAction(id);
           }

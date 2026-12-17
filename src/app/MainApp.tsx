@@ -546,7 +546,6 @@ function MainAppInner({
     async (action: BarContextAction) => {
       switch (action) {
         case "createMacro":
-        case "createClicker":
           await onCreateMacro();
           return;
         case "closeAll":

@@ -5867,8 +5867,9 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   scrollbar-gutter: stable;
 }
 
-.caster-seq-scroll.is-soft-loading {
-  opacity: 0.72;
+/* Soft load: dim list body only — keep insert rail / chrome crisp. */
+.caster-seq-scroll.is-soft-loading .action-list-workspace-main {
+  opacity: 0.55;
   transition: opacity 120ms ease;
   pointer-events: none;
 }

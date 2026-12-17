@@ -189,10 +189,7 @@ export function libraryEmptyForBrowse({
     return (
       <LibraryEmpty
         title={t("automations.empty.noAutomationsTitle")}
-        lead={[
-          t("automations.empty.noAutomationsLead"),
-          t("automations.guide.macro"),
-        ].join(" ")}
+        lead={t("automations.empty.noAutomationsLead")}
         actions={actions}
       />
     );

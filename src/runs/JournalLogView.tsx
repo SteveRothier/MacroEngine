@@ -95,7 +95,7 @@ export function JournalLogView({
   const kindLabels: Record<KindFilter, string> = {
     any: t("runs.filterAll"),
     macro: t("runs.filterMacros"),
-    clicker: t("runs.filterClicker"),
+    clicker: t("runs.filterMacros"),
     system: t("runs.filterSystem"),
   };
 
@@ -134,7 +134,7 @@ export function JournalLogView({
   };
 
   const kindMenuItems: DropdownEntry[] = (
-    ["any", "macro", "clicker", "system"] as KindFilter[]
+    ["any", "macro", "system"] as KindFilter[]
   ).map((k) => ({
     id: k,
     label: kind === k ? `✓ ${kindLabels[k]}` : kindLabels[k],
