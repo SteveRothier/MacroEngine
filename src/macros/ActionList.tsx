@@ -2807,7 +2807,33 @@ export function ActionList({
                       />
                     ) : null}
                   </span>
-                  <div className="act-col act-col--value">
+                  <div
+                    className={[
+                      "act-col",
+                      "act-col--value",
+                      canDisclose && canEdit && !isControlFlow
+                        ? "act-col--value-editable"
+                        : "",
+                      propsExpanded ? "is-open" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={(e) => {
+                      if (!canEdit || !canDisclose || isControlFlow) return;
+                      e.stopPropagation();
+                      if (suppressClickRef.current || marqueeGuardRef.current) {
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      selectRow(row.path, e);
+                      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                      if (disclosureKey === rowKey) {
+                        closeDisclosure();
+                      } else {
+                        forceOpenDisclosure(rowKey, row.path);
+                      }
+                    }}
+                  >
                     {row.action.type === "meta.group" ? (
                       <span className="act-group-value">
                         <span

@@ -9,6 +9,22 @@
   align-items: center !important;
 }
 
+.caster-root .action-list--listview .act-col--value-editable {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.caster-root .action-list--listview .act-col--value-editable:hover {
+  background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
+}
+
+.caster-root
+  .action-list--listview
+  .action-list-item.is-props-open
+  .act-col--value-editable {
+  background: color-mix(in srgb, var(--caster-accent) 12%, transparent);
+}
+
 .caster-root .action-list--listview .act-col--value > .act-params-summary,
 .caster-root .action-list--listview .act-col--value > .act-group-value {
   flex: 0 1 auto !important;

@@ -343,7 +343,7 @@ export function MacroEditorView({
         setGlobalProcessFilter(DEFAULT_PROCESS_FILTER);
         setProcessFilterPresets([]);
       });
-  }, [macroId, automationPrefsProp, confirmationsPrefsProp]);
+  }, [automationPrefsProp, confirmationsPrefsProp]);
 
   const persistGlobalProcessFilter = useCallback(async (next: ProcessFilter) => {
     setGlobalProcessFilter(next);
@@ -377,6 +377,11 @@ export function MacroEditorView({
     setCanRedo(futureRef.current.length > 0);
   }, []);
 
+  const seqScrollRef = useRef<HTMLDivElement | null>(null);
+  const listFilterRef = useRef("");
+  const dryRunRef = useRef(dryRun);
+  dryRunRef.current = dryRun;
+
   const applySessionSnapshot = useCallback(
     (snap: EditorSessionSnapshot) => {
       setDoc(snap.doc);
@@ -398,13 +403,13 @@ export function MacroEditorView({
       setHydrated(true);
       setLoading(false);
       syncHistoryFlags();
+      requestAnimationFrame(() => {
+        const el = seqScrollRef.current;
+        if (el) el.scrollTop = snap.listScrollTop ?? 0;
+      });
     },
     [syncHistoryFlags],
   );
-
-  const listFilterRef = useRef("");
-  const dryRunRef = useRef(dryRun);
-  dryRunRef.current = dryRun;
 
   const captureSessionSnapshot = useCallback((): EditorSessionSnapshot => {
     return {
@@ -414,6 +419,7 @@ export function MacroEditorView({
       selectedPath: selectedPathRef.current,
       locked: lockedRef.current,
       listFilter: listFilterRef.current,
+      listScrollTop: seqScrollRef.current?.scrollTop ?? 0,
       stepMode: stepModeRef.current,
       dryRun: dryRunRef.current,
       past: pastRef.current,
@@ -469,6 +475,9 @@ export function MacroEditorView({
         setCanUndo(false);
         setCanRedo(false);
         setListFilter("");
+        requestAnimationFrame(() => {
+          if (seqScrollRef.current) seqScrollRef.current.scrollTop = 0;
+        });
       } catch {
         if (!cancelled && loadId === loadGenRef.current) {
           loadFailedRef.current = true;
@@ -1767,7 +1776,13 @@ export function MacroEditorView({
       <div className="caster-editor-layout caster-editor-layout--full">
         <div className="caster-seq-panel caster-seq-panel--list-first">
           <div
-            className="caster-seq-scroll"
+            ref={seqScrollRef}
+            className={[
+              "caster-seq-scroll",
+              loading && hydrated ? "is-soft-loading" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             onClick={(e) => {
               const el = e.target as HTMLElement;
               if (

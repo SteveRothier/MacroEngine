@@ -20,6 +20,7 @@ import {
   LayoutTemplate,
   Layers,
   Link2,
+  ListTree,
   MousePointer2,
   Package,
   PackagePlus,
@@ -95,7 +96,6 @@ import {
 } from "./revisionIo";
 import { RevisionCompareDialog } from "./RevisionCompareDialog";
 import { confirmAction } from "../ui";
-import { LIB_ICON_ACCENTS } from "./libIconAccent";
 import { libraryItemMatchesTag } from "./libraryItemTags";
 import { MacroClickerGuide } from "../automations/MacroClickerGuide";
 import {
@@ -184,7 +184,7 @@ function buildFolderMenuItems(
     {
       id: "new-macro-in",
       label: t("automations.create.macro"),
-      icon: <Link2 size={14} aria-hidden />,
+      icon: <ListTree size={14} aria-hidden />,
       onSelect: () => void actions.createItem("macro", folder.id),
     },
     { id: "sep-f", label: "", separator: true },
@@ -554,7 +554,6 @@ export function WorkspaceLibrary({
     renameRow,
     duplicateRow,
     toggleFavorite,
-    setItemIcon,
     setLocked,
     deleteRow,
     deleteRows,
@@ -963,7 +962,7 @@ export function WorkspaceLibrary({
     {
       id: "macro",
       label: t("automations.create.macro"),
-      icon: <Link2 size={14} aria-hidden />,
+      icon: <ListTree size={14} aria-hidden />,
       onSelect: () =>
         startCreateItem("macro", focusedFolder?.id ?? null),
     },
@@ -1008,12 +1007,6 @@ export function WorkspaceLibrary({
           onSelect: () => selectKind("all"),
         },
         {
-          id: "show-macro",
-          label: t("automations.filter.kindMacro"),
-          icon: <Link2 size={14} aria-hidden />,
-          onSelect: () => selectKind("macro"),
-        },
-        {
           id: "show-favorites",
           label: t("automations.filter.favorites"),
           icon: <Star size={14} aria-hidden />,
@@ -1039,19 +1032,6 @@ export function WorkspaceLibrary({
     },
   ];
 
-  const iconAccentLabelKeys = {
-    amber: "automations.menu.row.iconColorAmber",
-    coral: "automations.menu.row.iconColorCoral",
-    mint: "automations.menu.row.iconColorMint",
-    sky: "automations.menu.row.iconColorSky",
-    violet: "automations.menu.row.iconColorViolet",
-    rose: "automations.menu.row.iconColorRose",
-  } as const;
-  const iconAccentOptions = LIB_ICON_ACCENTS.map((id) => ({
-    id,
-    label: t(iconAccentLabelKeys[id]),
-  }));
-
   function openItemMenu(e: MouseEvent, row: AutomationRow) {
     e.preventDefault();
     e.stopPropagation();
@@ -1074,8 +1054,6 @@ export function WorkspaceLibrary({
         onRename: () => void renameRow(row),
         onDuplicate: () => void duplicateRow(row),
         onToggleFavorite: () => void toggleFavorite(row),
-        onSetIconAccent: (accent) => void setItemIcon(row, accent),
-        iconAccentOptions,
         onLock: () => void setLocked(row, true),
         onUnlock: () => void setLocked(row, false),
         onReveal: () => void revealRow(row),

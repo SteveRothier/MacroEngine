@@ -14,6 +14,7 @@ export type EditorSessionSnapshot = {
   selectedPath: ActionPath | null;
   locked: boolean;
   listFilter: string;
+  listScrollTop: number;
   stepMode: boolean;
   dryRun: boolean;
   past: EditorHistoryEntry[];

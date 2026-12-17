@@ -5867,6 +5867,12 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   scrollbar-gutter: stable;
 }
 
+.caster-seq-scroll.is-soft-loading {
+  opacity: 0.72;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+
 .caster-seq-scroll > .action-list,
 .caster-seq-scroll > .action-list-shell,
 .caster-seq-scroll > .action-list-workspace,
