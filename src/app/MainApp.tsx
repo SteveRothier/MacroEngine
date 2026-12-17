@@ -84,6 +84,8 @@ function EditorSuspenseFallback() {
 const JOURNAL_OPEN_KEY = "caster-journal-open";
 const LEGACY_JOURNAL_OPEN_KEY = "v2-journal-open";
 const LIBRARY_WIDTH_KEY = "caster-library-width";
+const EMPTY_JOURNAL_LINES: import("../runs/useEngineLog").JournalLine[] = [];
+const IDLE_TIMER_LABEL = "00:00:00";
 
 function readJournalOpen(): boolean {
   try {
@@ -281,7 +283,8 @@ function MainAppInner({
     void listen("engine://status", () => void refresh()).then((fn) => {
       un = fn;
     });
-    const t = window.setInterval(() => void refresh(), 400);
+    // Event-driven status; slow poll only as a safety net (was 400ms → all editors re-render).
+    const t = window.setInterval(() => void refresh(), 3000);
     return () => {
       un?.();
       window.clearInterval(t);
@@ -667,15 +670,17 @@ function MainAppInner({
           engineState={status.state}
           onStatus={setStatus}
           onOpenProcessSettings={() => goSettings("security")}
-          journalLines={journalLines}
+          journalLines={isVisible ? journalLines : EMPTY_JOURNAL_LINES}
           onClearJournal={clearJournal}
-          statusState={statusBarState}
-          statusLabel={status.sessionName ?? status.message ?? null}
+          statusState={isVisible ? statusBarState : "idle"}
+          statusLabel={
+            isVisible ? (status.sessionName ?? status.message ?? null) : null
+          }
           hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
           timerLabel={
-            running || sessionElapsedMs > 0
+            isVisible && (running || sessionElapsedMs > 0)
               ? formatSessionTimer(sessionElapsedMs)
-              : "00:00:00"
+              : IDLE_TIMER_LABEL
           }
         />
       );
@@ -776,7 +781,6 @@ function MainAppInner({
               workspace.tabs.find((t) => t.kind === "macro" && t.dirty)
                 ?.resourceId ?? null
             }
-            dirtyClickerId={null}
             recentListMax={shellPrefs.recentListMax}
             confirmTrash={accueilPrefs.confirmTrash}
             confirmDeleteFolder={accueilPrefs.confirmDeleteFolder}

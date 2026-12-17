@@ -1,7 +1,8 @@
 /* UI primitives */
 
-/* Native selects — closed control (popup list = OS/WebView) */
-select {
+/* Native selects — closed control (popup list = OS/WebView).
+   Listview cells opt out via .action-list-cell-select (compact, no 7.5rem min). */
+select:not(.action-list-cell-select) {
   appearance: none;
   -webkit-appearance: none;
   box-sizing: border-box;
@@ -28,19 +29,19 @@ select {
     color var(--dur-fast) var(--ease-out);
 }
 
-select:hover:not(:disabled) {
+select:not(.action-list-cell-select):hover:not(:disabled) {
   border-color: var(--accent-border);
   background-color: var(--bg-card);
 }
 
-select:focus,
-select:focus-visible {
+select:not(.action-list-cell-select):focus,
+select:not(.action-list-cell-select):focus-visible {
   outline: none;
   box-shadow: none;
   border-color: var(--accent-border);
 }
 
-select:disabled {
+select:not(.action-list-cell-select):disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

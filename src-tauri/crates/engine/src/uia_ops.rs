@@ -42,9 +42,10 @@ mod win {
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
     };
-    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::System::Variant::{VariantToStringAlloc, VARIANT};
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
         IUIAutomationValuePattern, TreeScope_Descendants, UIA_AutomationIdPropertyId,
@@ -82,7 +83,12 @@ mod win {
     fn bstr_prop(el: &IUIAutomationElement, prop: UIA_PROPERTY_ID) -> Option<String> {
         unsafe {
             let v = el.GetCurrentPropertyValue(prop).ok()?;
-            let s = v.to_string();
+            let pw = VariantToStringAlloc(&v).ok()?;
+            if pw.is_null() {
+                return None;
+            }
+            let s = pw.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pw.as_ptr() as *const _));
             let t = s.trim();
             if t.is_empty() {
                 None

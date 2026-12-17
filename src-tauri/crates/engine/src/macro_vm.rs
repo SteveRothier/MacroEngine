@@ -270,16 +270,25 @@ impl MacroVm {
             None | Some([]) => None,
             Some(path) => Some(actions_from_path(&doc.actions, path).map_err(ActionError::Message)?),
         };
-        let mut run_doc = doc.clone();
-        if let Some(actions) = sliced {
-            run_doc.actions = actions;
-        }
+        // Avoid cloning the whole document when running from the start.
+        let owned;
+        let run_doc: &MacroDocument = match sliced {
+            Some(actions) => {
+                owned = {
+                    let mut d = doc.clone();
+                    d.actions = actions;
+                    d
+                };
+                &owned
+            }
+            None => doc,
+        };
         let mut trace = Vec::new();
         let mut env = MacroEnv::new();
         env.set_probe(Some(Arc::new(
             crate::condition_probe::InjectorConditionProbe::new(Arc::clone(&self.injector)),
         )));
-        let effective_filter = effective_process_filter(&run_doc, process_filter);
+        let effective_filter = effective_process_filter(run_doc, process_filter);
         let mut iteration = 0u32;
         loop {
             if run_doc.repeat_count > 0 && iteration >= run_doc.repeat_count {
@@ -419,13 +428,24 @@ impl MacroVm {
                 path: path.clone(),
                 repeat: display_repeat,
             });
+            // Throttle EnvSnapshot — FE var panel does not need every step.
             {
-                let vars: Vec<(String, String)> = env
-                    .snapshot()
-                    .into_iter()
-                    .map(|(k, v)| (k, crate::env::value_to_string_pub(&v)))
-                    .collect();
-                bus.publish(EngineEvent::EnvSnapshot { vars });
+                use std::sync::atomic::{AtomicU64, Ordering};
+                static LAST_ENV_SNAP_MS: AtomicU64 = AtomicU64::new(0);
+                let wall = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let prev = LAST_ENV_SNAP_MS.load(Ordering::Relaxed);
+                if wall.saturating_sub(prev) >= 120 || prev == 0 {
+                    LAST_ENV_SNAP_MS.store(wall, Ordering::Relaxed);
+                    let vars: Vec<(String, String)> = env
+                        .snapshot()
+                        .into_iter()
+                        .map(|(k, v)| (k, crate::env::value_to_string_pub(&v)))
+                        .collect();
+                    bus.publish(EngineEvent::EnvSnapshot { vars });
+                }
             }
             bus.publish(EngineEvent::Log {
                 level: LogLevel::Info,
@@ -991,8 +1011,7 @@ impl MacroVm {
                         (Some(x2), Some(y2)) if *x2 != *x || *y2 != *y => Some((*x, *y, *x2, *y2)),
                         _ => None,
                     };
-                    let mut hit = (*x, *y);
-                    loop {
+                    let hit = loop {
                         if cancel.is_cancelled() {
                             return Err(ActionError::Cancelled);
                         }
@@ -1017,10 +1036,7 @@ impl MacroVm {
                             .map(|ok| if ok { Some((*x, *y)) } else { None })
                         };
                         match found {
-                            Ok(Some(p)) => {
-                                hit = p;
-                                break;
-                            }
+                            Ok(Some(p)) => break p,
                             Ok(None) => {
                                 if deadline.map(|d| Instant::now() >= d).unwrap_or(true) {
                                     return Err(ActionError::Message(format!(
@@ -1036,7 +1052,7 @@ impl MacroVm {
                             }
                             Err(e) => return Err(ActionError::Message(e.to_string())),
                         }
-                    }
+                    };
                     if let Some(v) = dest_x {
                         if !v.trim().is_empty() {
                             env.set(v.clone(), MacroValue::Number(hit.0 as f64));

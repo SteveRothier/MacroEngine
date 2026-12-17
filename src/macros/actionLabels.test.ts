@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tStatic } from "../i18n";
 import {
+  actionListValueLabel,
   actionTitleInList,
   actionTone,
   dragGestureEndIndex,
@@ -41,6 +42,29 @@ describe("drag gesture labels", () => {
   it("ignores click without moves", () => {
     const list = [down("a"), up("b")];
     expect(dragGestureEndIndex(list, 0)).toBeNull();
+  });
+});
+
+describe("actionListValueLabel", () => {
+  it("packs mouse button + coords (fr)", () => {
+    const click: MacroAction = {
+      type: "mouse.click",
+      id: "c1",
+      button: "right",
+      x: 1667,
+      y: 244,
+    };
+    expect(actionListValueLabel(click, tFr)).toBe("Clic droit 1667 / 244");
+  });
+
+  it("packs var name · value", () => {
+    const v: MacroAction = {
+      type: "var.set",
+      id: "v1",
+      name: "n",
+      value: 1,
+    };
+    expect(actionListValueLabel(v, tFr)).toBe("n · 1");
   });
 });
 

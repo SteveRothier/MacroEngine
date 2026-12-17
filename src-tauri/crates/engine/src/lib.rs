@@ -124,7 +124,7 @@ pub use uia_ops::{
     UiaElementInfo, WindowControlInfo,
 };
 pub use schema::{
-    macro_to_json, parse_macro_json, ActionNode, CompareOp, Condition, HttpHeader, KeyMods,
+    macro_to_json, macro_to_json_pretty, parse_macro_json, ActionNode, CompareOp, Condition, HttpHeader, KeyMods,
     MacroDocument, MacroProcessFilterMode, MacroValue, Operand, SchemaError, Trigger,
     SCHEMA_VERSION_CURRENT,
     SCHEMA_VERSION_V1, SCHEMA_VERSION_V4, SCHEMA_VERSION_V5,

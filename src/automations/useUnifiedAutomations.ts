@@ -171,7 +171,6 @@ let lastHomeSnapshot: HomeSnapshot | null = null;
 
 export function useUnifiedAutomations(options: {
   dirtyMacroId?: string | null;
-  dirtyClickerId?: string | null;
   refreshKey?: number;
   query?: string;
   filter?: AutomationFilter;
@@ -436,21 +435,14 @@ export function useUnifiedAutomations(options: {
   // Overlay dirty flags locally — do not refetch home IPC on every tab dirty flip.
   const rowsWithDirty = useMemo(() => {
     const dm = options.dirtyMacroId ?? null;
-    const dc = options.dirtyClickerId ?? null;
-    if (!dm && !dc) return rows;
+    if (!dm) return rows;
     return rows.map((r) => {
-      const dirty =
-        (r.kind === "macro" && r.id === dm) ||
-        (r.kind === "clicker" && r.id === dc);
+      const dirty = r.kind === "macro" && r.id === dm;
       if (!dirty) return r;
       if (r.locked) return { ...r, dirty: true };
       return { ...r, dirty: true, status: "attention" as const };
     });
-  }, [
-    rows,
-    options.dirtyMacroId,
-    options.dirtyClickerId,
-  ]);
+  }, [rows, options.dirtyMacroId]);
 
   const counts: FilterCounts = useMemo(() => {
     const recentSet = new Set(cappedRecentOrder);

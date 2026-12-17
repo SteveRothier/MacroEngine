@@ -1,0 +1,27 @@
+/**
+ * VALEUR column — text summary only (same locked / unlocked).
+ * Loaded last (after shell + editor-jitbit).
+ */
+
+.caster-root .action-list--listview .act-col--value {
+  display: flex !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+}
+
+.caster-root .action-list--listview .act-col--value > .act-params-summary,
+.caster-root .action-list--listview .act-col--value > .act-group-value {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  justify-self: start !important;
+}
+
+.caster-root .action-list--listview .act-col--value .act-params-summary {
+  display: block !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  text-align: left !important;
+  line-height: 16px !important;
+}

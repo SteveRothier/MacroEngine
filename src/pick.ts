@@ -21,7 +21,7 @@ export type PixelPickPreview = {
 } | null;
 
 /** Poll cadence for cursor preview + capture state (no native marker). */
-const POLL_MS = 32;
+const POLL_MS = 64;
 const PREVIEW_MS = 100;
 const TIMEOUT_MS = 30_000;
 

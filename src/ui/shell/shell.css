@@ -6586,6 +6586,15 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 }
 
 /* ListView: flush grid — no card margins / old 6-col tracks */
+.caster-root .action-list > li.action-list-virtual-spacer {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  pointer-events: none;
+  display: block;
+}
+
 .caster-root .action-list.action-list--listview {
   /* Nest rails/stem are on <li>, outside .action-list-item-main — tokens live here. */
   --alv-pad-left: 28px;
@@ -6727,39 +6736,47 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   height: 100%;
   overflow: hidden;
 }
-.caster-root .action-list.action-list--listview .act-value-stack {
-  display: flex;
+.caster-root .action-list.action-list--listview .act-value-stack,
+.caster-root .action-list.action-list--listview .act-xy-pair {
+  display: inline-flex;
   flex-direction: row;
   flex-wrap: nowrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
-  width: 100%;
+  width: max-content;
+  max-width: 100%;
   min-width: 0;
   height: 22px;
 }
 .caster-root .action-list.action-list--listview .act-value-stack > .action-list-cell-select {
-  flex: 0 0 auto;
-  width: auto;
-  max-width: 5.5rem;
-}
-.caster-root .action-list.action-list--listview .act-value-stack > .act-xy-pair,
-.caster-root .action-list.action-list--listview .act-value-stack > .action-list-cell-input {
-  flex: 1 1 0;
+  flex: 0 0 4.25rem;
+  width: 4.25rem;
   min-width: 0;
+  max-width: 4.25rem;
 }
-.caster-root .action-list.action-list--listview .act-xy-pair {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
+.caster-root .action-list.action-list--listview .act-value-stack > .action-list-cell-input--xy,
+.caster-root .action-list.action-list--listview .act-xy-pair > .action-list-cell-input--xy {
+  flex: 0 0 3.25rem;
+  width: 3.25rem;
   min-width: 0;
-  height: 22px;
+  max-width: 3.25rem;
+}
+.caster-root .action-list.action-list--listview .act-value-stack--var > .action-list-cell-input--var-name {
+  flex: 0 0 2.75rem;
+  width: 2.75rem;
+  min-width: 0;
+  max-width: 2.75rem;
+}
+.caster-root .action-list.action-list--listview .act-value-stack--var > .action-list-cell-input--var-value {
+  flex: 0 0 3.25rem;
+  width: 3.25rem;
+  min-width: 0;
+  max-width: 3.25rem;
 }
 .caster-root .action-list.action-list--listview .act-xy-sep {
-  flex: 0 0 auto;
-  width: 1rem;
+  flex: 0 0 0.75rem;
+  width: 0.75rem;
   text-align: center;
   line-height: 22px;
   font-size: 11px;
@@ -6800,11 +6817,15 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 }
 .caster-root .action-list.action-list--listview select.action-list-cell-select {
   display: block;
+  flex: 0 0 4.25rem;
+  width: 4.25rem;
+  min-width: 0;
+  max-width: 4.25rem;
   height: 22px;
   min-height: 22px;
   max-height: 22px;
   margin: 0;
-  padding: 0 4px;
+  padding: 0 2px 0 4px;
   border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
@@ -6812,10 +6833,13 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   font-size: 12px;
   line-height: 20px;
   box-sizing: border-box;
+  appearance: none;
+  -webkit-appearance: none;
 }
 .caster-root .action-list.action-list--listview input.action-list-cell-input {
   display: block;
-  width: 100%;
+  width: auto;
+  min-width: 0;
   max-width: 100%;
   height: 22px;
   min-height: 22px;
@@ -6834,9 +6858,12 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   -moz-appearance: textfield;
 }
 .caster-root .action-list.action-list--listview input.action-list-cell-input--xy {
-  flex: 1 1 0;
-  width: 0; /* force equal flex share, prevent 100% width stack */
+  flex: 0 0 3.25rem;
+  width: 3.25rem;
   min-width: 0;
+  max-width: 3.25rem;
+  text-align: right;
+  padding: 0 2px;
 }
 .caster-root .action-list.action-list--listview input.action-list-cell-input::-webkit-outer-spin-button,
 .caster-root .action-list.action-list--listview input.action-list-cell-input::-webkit-inner-spin-button {
@@ -8013,6 +8040,7 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
   color: var(--caster-text-primary);
 }
+
 
 /* Input Lab (Phase E) — preview trajectoire in-app. */
 .caster-root .action-list-workspace-split {
@@ -10075,13 +10103,14 @@ body.action-list-is-dragging .caster-root .action-list-item .act-drag-handle {
   color: var(--caster-text-secondary);
 }
 
-/* Shared form control chrome — macro action-cell look app-wide */
-.caster-root input[type="text"],
-.caster-root input[type="number"],
-.caster-root input[type="search"],
-.caster-root input[type="password"],
-.caster-root input:not([type]),
-.caster-root select,
+/* Shared form control chrome — macro action-cell look app-wide.
+   Exclude listview inline cells (they keep the 22px compact chrome). */
+.caster-root input[type="text"]:not(.action-list-cell-input),
+.caster-root input[type="number"]:not(.action-list-cell-input),
+.caster-root input[type="search"]:not(.action-list-cell-input),
+.caster-root input[type="password"]:not(.action-list-cell-input),
+.caster-root input:not([type]):not(.action-list-cell-input),
+.caster-root select:not(.action-list-cell-select),
 .caster-root textarea,
 .caster-root .action-cell-input,
 .caster-root .action-cell-select,
@@ -10117,18 +10146,18 @@ body.action-list-is-dragging .caster-root .action-list-item .act-drag-handle {
   resize: vertical;
 }
 
-.caster-root input[type="text"]:focus,
-.caster-root input[type="text"]:focus-visible,
-.caster-root input[type="number"]:focus,
-.caster-root input[type="number"]:focus-visible,
-.caster-root input[type="search"]:focus,
-.caster-root input[type="search"]:focus-visible,
-.caster-root input[type="password"]:focus,
-.caster-root input[type="password"]:focus-visible,
-.caster-root input:not([type]):focus,
-.caster-root input:not([type]):focus-visible,
-.caster-root select:focus,
-.caster-root select:focus-visible,
+.caster-root input[type="text"]:not(.action-list-cell-input):focus,
+.caster-root input[type="text"]:not(.action-list-cell-input):focus-visible,
+.caster-root input[type="number"]:not(.action-list-cell-input):focus,
+.caster-root input[type="number"]:not(.action-list-cell-input):focus-visible,
+.caster-root input[type="search"]:not(.action-list-cell-input):focus,
+.caster-root input[type="search"]:not(.action-list-cell-input):focus-visible,
+.caster-root input[type="password"]:not(.action-list-cell-input):focus,
+.caster-root input[type="password"]:not(.action-list-cell-input):focus-visible,
+.caster-root input:not([type]):not(.action-list-cell-input):focus,
+.caster-root input:not([type]):not(.action-list-cell-input):focus-visible,
+.caster-root select:not(.action-list-cell-select):focus,
+.caster-root select:not(.action-list-cell-select):focus-visible,
 .caster-root textarea:focus,
 .caster-root textarea:focus-visible,
 .caster-root .action-cell-input:focus,
@@ -14735,6 +14764,7 @@ body,
 
 .caster-root button.caster-action-picker-rail-btn,
 .caster-action-picker-rail-btn {
+  appearance: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -14742,6 +14772,7 @@ body,
   min-height: 30px;
   height: auto;
   margin: 0;
+  box-shadow: none;
   padding: 5px 8px;
   border: none;
   border-radius: var(--caster-radius-sm, 4px);

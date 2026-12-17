@@ -17,7 +17,7 @@ use crate::input::{default_injector, foreground_window_title, local_clock, Mouse
 use crate::macro_vm::MacroVm;
 use crate::metrics::{ClickerMetrics, MetricsCollector};
 use crate::pause::PauseGate;
-use crate::record::{postprocess_actions, RecordOptions, RecordPostProcess, RecordSession};
+use crate::record::{postprocess_actions, RecordOptions, RecordSession};
 use crate::schema::{
     ActionNode, ExeMatchMode, MacroDocument, Trigger, SCHEMA_VERSION_CURRENT,
 };
@@ -109,7 +109,7 @@ pub struct AppState {
     metrics: MetricsCollector,
     injector: Arc<dyn MouseInjector>,
     config: Arc<Mutex<ClickerConfig>>,
-    loaded_macro: Arc<Mutex<Option<MacroDocument>>>,
+    loaded_macro: Arc<Mutex<Option<Arc<MacroDocument>>>>,
     active: Arc<Mutex<ActiveKind>>,
     worker: Arc<Mutex<Option<JoinHandle<()>>>>,
     /// Serializes start/stop so concurrent hotkey + UI calls share one join.
@@ -181,7 +181,7 @@ impl AppState {
             metrics: MetricsCollector::new(),
             injector,
             config: Arc::new(Mutex::new(ClickerConfig::default())),
-            loaded_macro: Arc::new(Mutex::new(None)),
+            loaded_macro: Arc::new(Mutex::new(None)), // Option<Arc<MacroDocument>>
             active: Arc::new(Mutex::new(ActiveKind::None)),
             worker: Arc::new(Mutex::new(None)),
             lifecycle: Arc::new(Mutex::new(())),
@@ -394,12 +394,20 @@ impl AppState {
         *self.config.lock().expect("config lock") = config;
     }
 
+    pub fn loaded_macro_arc(&self) -> Option<Arc<MacroDocument>> {
+        self.loaded_macro
+            .lock()
+            .expect("macro lock")
+            .as_ref()
+            .map(Arc::clone)
+    }
+
     pub fn loaded_macro(&self) -> Option<MacroDocument> {
-        self.loaded_macro.lock().expect("macro lock").clone()
+        self.loaded_macro_arc().map(|d| (*d).clone())
     }
 
     pub fn set_macro(&self, doc: MacroDocument) {
-        *self.loaded_macro.lock().expect("macro lock") = Some(doc);
+        *self.loaded_macro.lock().expect("macro lock") = Some(Arc::new(doc));
     }
 
     pub fn clear_macro(&self) {
@@ -672,7 +680,7 @@ impl AppState {
     ) -> Result<EngineState, String> {
         self.ensure_idle_ready()?;
         let doc = self
-            .loaded_macro()
+            .loaded_macro_arc()
             .ok_or_else(|| "no macro loaded".to_string())?;
         if doc.actions.is_empty() {
             return Err("macro has no actions".into());
@@ -1424,6 +1432,7 @@ impl AppState {
         let mut last_edge: HashMap<String, bool> = HashMap::new();
         let mut last_file_sig: HashMap<String, Option<(u64, u64)>> = HashMap::new();
         let mut last_clip_seq: Option<u32> = None;
+        let mut last_fg = String::new();
         loop {
             std::thread::sleep(Duration::from_millis(400));
             let entries = self
@@ -1443,10 +1452,12 @@ impl AppState {
             let title = foreground_window_title().unwrap_or_default();
             let clip_seq = clipboard_sequence();
 
-            if !fg.is_empty() {
+            // Only re-apply linked profiles when the foreground exe changes.
+            if !fg.is_empty() && fg != last_fg {
                 let dir = crate::macro_library::config_dir_default();
                 let _ = crate::library_index::apply_linked_exe_profiles(&dir, &fg);
             }
+            last_fg = fg.clone();
 
             for entry in entries {
                 match entry {
@@ -1650,6 +1661,19 @@ impl AppState {
             .expect("mouse triggers")
             .clone();
         let names = list_presets(&dir).map_err(|e| e.to_string())?;
+        // Post-fusion: most installs have zero clicker presets — skip the
+        // full load/parse loop and clear live maps cheaply.
+        if names.is_empty() {
+            *self.clicker_triggers.lock().expect("clicker triggers") = Default::default();
+            *self
+                .clicker_mouse_triggers
+                .lock()
+                .expect("clicker mouse triggers") = Default::default();
+            retain_context_except(self, ContextTarget::Clicker);
+            update_live_clicker_triggers(Default::default());
+            update_live_clicker_mouse_triggers(Default::default());
+            return Ok(());
+        }
         let index = crate::library_index::load_index(&dir).ok();
         let mut map = std::collections::HashMap::new();
         let mut mouse_map = std::collections::HashMap::new();
@@ -1815,6 +1839,7 @@ impl AppState {
         let mut guard = self.loaded_macro.lock().expect("macro lock");
         let mut doc = guard
             .take()
+            .map(|a| (*a).clone())
             .unwrap_or_else(|| MacroDocument::new_empty("Recorded"));
         doc.schema_version = SCHEMA_VERSION_CURRENT;
         if replace {
@@ -1822,7 +1847,7 @@ impl AppState {
         } else {
             doc.actions.extend(recorded);
         }
-        *guard = Some(doc.clone());
+        *guard = Some(Arc::new(doc.clone()));
         *self.active.lock().expect("active lock") = ActiveKind::None;
         self.bus.publish(EngineEvent::Log {
             level: LogLevel::Info,
@@ -1997,23 +2022,27 @@ impl AppState {
                 self.detach_or_join_worker(handle, true);
                 // Prefer in-memory doc when it is already the named macro (open
                 // editor draft / pre-autosave), otherwise reload from disk.
-                let doc = match self.loaded_macro() {
-                    Some(d) if d.name == name => d,
-                    _ => load_macro(config_dir, name).map_err(|e| e.to_string())?,
-                };
-                let _lifecycle = self.lifecycle.lock().expect("lifecycle");
-                self.set_macro(doc);
+                if self
+                    .loaded_macro_arc()
+                    .is_none_or(|d| d.name != name)
+                {
+                    let doc = load_macro(config_dir, name).map_err(|e| e.to_string())?;
+                    let _lifecycle = self.lifecycle.lock().expect("lifecycle");
+                    self.set_macro(doc);
+                }
                 self.start_macro_inner(&via, None, dry_run)
             }
             (ActiveKind::Clicker, _) => Err("clicker is active".into()),
             (ActiveKind::Record, _) => Ok(self.state()),
             _ => {
-                let doc = match self.loaded_macro() {
-                    Some(d) if d.name == name => d,
-                    _ => load_macro(config_dir, name).map_err(|e| e.to_string())?,
-                };
-                let _lifecycle = self.lifecycle.lock().expect("lifecycle");
-                self.set_macro(doc);
+                if self
+                    .loaded_macro_arc()
+                    .is_none_or(|d| d.name != name)
+                {
+                    let doc = load_macro(config_dir, name).map_err(|e| e.to_string())?;
+                    let _lifecycle = self.lifecycle.lock().expect("lifecycle");
+                    self.set_macro(doc);
+                }
                 self.start_macro_inner(&via, None, dry_run)
             }
         }
@@ -2054,17 +2083,19 @@ impl AppState {
             };
             self.detach_or_join_worker(handle, true);
         }
-        let doc = match self.loaded_macro() {
-            Some(d) if d.name == name => d,
-            _ => load_macro(config_dir, name).map_err(|e| e.to_string())?,
-        };
+        if self
+            .loaded_macro_arc()
+            .is_none_or(|d| d.name != name)
+        {
+            let doc = load_macro(config_dir, name).map_err(|e| e.to_string())?;
+            let _lifecycle = self.lifecycle.lock().expect("lifecycle");
+            self.set_macro(doc);
+        }
         let via = format!("Tester depuis étape {}", from_path
             .iter()
             .map(|i| (i + 1).to_string())
             .collect::<Vec<_>>()
             .join("."));
-        let _lifecycle = self.lifecycle.lock().expect("lifecycle");
-        self.set_macro(doc);
         self.start_macro_inner(&via, Some(from_path), dry_run)
     }
 

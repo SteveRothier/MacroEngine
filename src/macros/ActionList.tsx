@@ -1,9 +1,13 @@
 import {
+  lazy,
+  memo,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -88,11 +92,10 @@ import {
 } from "./types";
 import {
   actionColumnSummaries,
-  actionDetail,
   actionHasDisclosure,
   actionListCode,
   actionListDetail,
-  actionListXy,
+  actionListValueLabel,
   actionTitle,
   actionTitleInList,
   actionTone,
@@ -108,13 +111,20 @@ import {
   parsePathKey,
   remapCollapsedAfterReorder,
 } from "./collapseRemap";
-import { ActionDetailCard } from "./ActionDetailCard";
-import { WheelNumberInput } from "../ui/WheelNumberInput";
 import {
   getActionListScroller,
   hitTestDropContentY,
   type DropHit,
 } from "./actionListDnD";
+import { buildActionFilterIndex } from "./actionListPerf";
+
+const ActionDetailCard = lazy(() =>
+  import("./ActionDetailCard").then((m) => ({ default: m.ActionDetailCard })),
+);
+
+/** ListView row height (`--alv-row-h`). */
+const ACTION_LIST_ROW_H = 28;
+const ACTION_LIST_OVERSCAN = 14;
 
 const ACTION_TYPE_ICONS: Partial<Record<MacroAction["type"], LucideIcon>> = {
   "mouse.click": MousePointerClick,
@@ -404,6 +414,90 @@ type ActionDisplayItem = {
 };
 
 type DisplayItem = ActionDisplayItem | BranchSlotItem;
+
+const MemoBranchSlot = memo(function MemoBranchSlot({
+  item,
+  branchClass,
+  label,
+  addAria,
+  locked,
+  readOnly,
+  disabled,
+  t,
+  onOpenBranchCtx,
+  onAddToBranch,
+}: {
+  item: BranchSlotItem;
+  branchClass: string;
+  label: string;
+  addAria: string;
+  locked: boolean;
+  readOnly: boolean;
+  disabled: boolean;
+  t: TFunction;
+  onOpenBranchCtx: (e: ReactMouseEvent) => void;
+  onAddToBranch?: (
+    parent: ActionPath,
+    branch: BranchKey,
+    kind: MacroAction["type"],
+  ) => void;
+}) {
+  return (
+    <li
+      className={[
+        "action-list-item",
+        "action-list-branch-slot",
+        "nested",
+        branchClass,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={{ ["--nest-depth" as string]: item.depth }}
+      data-nest-depth={item.depth > 0 ? Math.min(item.depth, 8) : undefined}
+      data-branch-parent={pathKey(item.parentPath)}
+      data-branch-key={item.branch}
+      onContextMenu={
+        !disabled
+          ? (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenBranchCtx(e);
+            }
+          : undefined
+      }
+    >
+      <NestRails depth={item.depth} />
+      <span className="action-list-branch-header">
+        <span className="branch-dot" aria-hidden />
+        <em className="branch-tag">{label}</em>
+        {item.count > 0 ? (
+          <span className="action-list-branch-count">{item.count}</span>
+        ) : null}
+        {onAddToBranch ? (
+          <span
+            className={
+              readOnly
+                ? "action-list-branch-slot-add-wrap is-inert"
+                : "action-list-branch-slot-add-wrap"
+            }
+            aria-hidden={readOnly ? true : undefined}
+          >
+            <ActionPickerMenu
+              label={addAria}
+              disabled={locked || readOnly}
+              items={buildActionAddMenu(
+                (kind) => onAddToBranch(item.parentPath, item.branch, kind),
+                t,
+              )}
+              triggerContent={<Plus size={14} aria-hidden />}
+              triggerClassName="caster-btn caster-btn-ghost action-list-branch-slot-add"
+            />
+          </span>
+        ) : null}
+      </span>
+    </li>
+  );
+});
 
 /** True if `path` is strictly under a collapsed control.if / while. */
 function isDescendantOfCollapsed(
@@ -741,19 +835,21 @@ export function ActionList({
     }
     return map;
   }, [issues]);
+  const filterHaystackByPath = useMemo(
+    () => buildActionFilterIndex(rows, t),
+    [rows, t],
+  );
   const displayItems = useMemo(() => {
     const items = buildDisplayItems(actions, rows);
     const needle = filterQuery.trim().toLowerCase();
     if (!needle) return items;
     return items.filter((item) => {
       if (item.kind !== "action") return true;
-      const a = item.row.action;
-      const hay = [a.type, a.note ?? "", actionDetail(a, t), actionTitle(a.type, t)]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(needle);
+      return (filterHaystackByPath.get(pathKey(item.row.path)) ?? "").includes(
+        needle,
+      );
     });
-  }, [actions, rows, filterQuery, t]);
+  }, [actions, rows, filterQuery, filterHaystackByPath]);
   const locked = disabled || readOnly;
   const reducedMotion = usePrefersReducedMotion();
   /** Mounted detail card (may be closing for exit animation). */
@@ -874,6 +970,19 @@ export function ActionList({
   const [collapsedControls, setCollapsedControls] = useState<Set<string>>(
     () => new Set(),
   );
+  const visibleItems = useMemo(() => {
+    if (collapsedControls.size === 0) return displayItems;
+    return displayItems.filter((item) => {
+      if (item.kind === "branch-slot") {
+        return (
+          !collapsedControls.has(pathKey(item.parentPath)) &&
+          !isDescendantOfCollapsed(item.parentPath, collapsedControls)
+        );
+      }
+      return !isDescendantOfCollapsed(item.row.path, collapsedControls);
+    });
+  }, [displayItems, collapsedControls]);
+  const [virtualRange, setVirtualRange] = useState({ start: 0, end: 80 });
   const multiAnchorRef = useRef<string | null>(null);
 
   const toggleControlCollapse = (controlPath: ActionPath) => {
@@ -897,6 +1006,53 @@ export function ActionList({
   const sessionRef = useRef<DragSession | null>(null);
   const rowsRef = useRef(rows);
   const listRef = useRef<HTMLUListElement>(null);
+  // Disable windowing while dragging so DnD hit-tests see every row band.
+  const virtualizeList = dragFrom == null && visibleItems.length > 80;
+  useLayoutEffect(() => {
+    if (!virtualizeList) {
+      setVirtualRange((prev) =>
+        prev.start === 0 && prev.end >= visibleItems.length
+          ? prev
+          : { start: 0, end: visibleItems.length },
+      );
+      return;
+    }
+    const list = listRef.current;
+    const scroller = getActionListScroller(list);
+    if (!list || !scroller) return;
+
+    const update = () => {
+      const head = list.querySelector(".action-list-head");
+      const headH =
+        head instanceof HTMLElement ? head.getBoundingClientRect().height : 28;
+      const scrollerRect = scroller.getBoundingClientRect();
+      const listTop =
+        list.getBoundingClientRect().top -
+        scrollerRect.top +
+        scroller.scrollTop;
+      const relTop = scroller.scrollTop - listTop - headH;
+      const start = Math.max(
+        0,
+        Math.floor(relTop / ACTION_LIST_ROW_H) - ACTION_LIST_OVERSCAN,
+      );
+      const end = Math.min(
+        visibleItems.length,
+        Math.ceil((relTop + scroller.clientHeight) / ACTION_LIST_ROW_H) +
+          ACTION_LIST_OVERSCAN,
+      );
+      setVirtualRange((prev) =>
+        prev.start === start && prev.end === end ? prev : { start, end },
+      );
+    };
+
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [virtualizeList, visibleItems.length]);
   const suppressClickRef = useRef(false);
   const onReorderRef = useRef(onReorder);
   const onRemoveRef = useRef(onRemove);
@@ -2237,7 +2393,18 @@ export function ActionList({
     onClearSelection();
   };
 
-  const actionRowCount = displayItems.filter((i) => i.kind === "action").length;
+  const actionRowCount = visibleItems.filter((i) => i.kind === "action").length;
+  const windowStart = virtualizeList ? virtualRange.start : 0;
+  const windowEnd = virtualizeList
+    ? Math.min(visibleItems.length, virtualRange.end)
+    : visibleItems.length;
+  const windowedItems = virtualizeList
+    ? visibleItems.slice(windowStart, windowEnd)
+    : visibleItems;
+  const topSpacerH = virtualizeList ? windowStart * ACTION_LIST_ROW_H : 0;
+  const bottomSpacerH = virtualizeList
+    ? Math.max(0, visibleItems.length - windowEnd) * ACTION_LIST_ROW_H
+    : 0;
 
   const scaleSelectedDelays = () => {
     if (!onChangeAction) return;
@@ -2297,29 +2464,31 @@ export function ActionList({
           listRef.current?.closest(".caster-root") ?? document.body;
         const gap = 6;
         return createPortal(
-          <ActionDetailCard
-            action={action}
-            open={disclosureOpen}
-            disabled={locked || readOnly}
-            onChange={(next) => onChangeAction(path, next)}
-            onApply={commitDisclosure}
-            onReset={resetDisclosure}
-            onCancel={cancelDisclosure}
-            style={{
-              position: "fixed",
-              left: detailCardPos.left,
-              width: detailCardPos.width,
-              maxHeight: detailCardPos.maxHeight,
-              zIndex: 12100,
-              ...(detailCardPos.placeAbove
-                ? {
-                    top: "auto",
-                    bottom:
-                      window.innerHeight - detailCardPos.anchorTop + gap,
-                  }
-                : { top: detailCardPos.anchorBottom + gap, bottom: "auto" }),
-            }}
-          />,
+          <Suspense fallback={null}>
+            <ActionDetailCard
+              action={action}
+              open={disclosureOpen}
+              disabled={locked || readOnly}
+              onChange={(next) => onChangeAction(path, next)}
+              onApply={commitDisclosure}
+              onReset={resetDisclosure}
+              onCancel={cancelDisclosure}
+              style={{
+                position: "fixed",
+                left: detailCardPos.left,
+                width: detailCardPos.width,
+                maxHeight: detailCardPos.maxHeight,
+                zIndex: 12100,
+                ...(detailCardPos.placeAbove
+                  ? {
+                      top: "auto",
+                      bottom:
+                        window.innerHeight - detailCardPos.anchorTop + gap,
+                    }
+                  : { top: detailCardPos.anchorBottom + gap, bottom: "auto" }),
+              }}
+            />
+          </Suspense>,
           portalParent,
         );
       })()}
@@ -2342,7 +2511,7 @@ export function ActionList({
         onKeyDown={(e) => {
           if (isEditableTarget(e.target)) return;
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          const actionRows = displayItems.filter(
+          const actionRows = visibleItems.filter(
             (i): i is Extract<typeof i, { kind: "action" }> =>
               i.kind === "action",
           );
@@ -2387,14 +2556,15 @@ export function ActionList({
           </span>
           <span className="act-col-head act-col-head--ops" />
         </li>
-        {displayItems.map((item) => {
+        {topSpacerH > 0 ? (
+          <li
+            className="action-list-virtual-spacer"
+            aria-hidden
+            style={{ height: topSpacerH }}
+          />
+        ) : null}
+        {windowedItems.map((item) => {
           if (item.kind === "branch-slot") {
-            if (
-              collapsedControls.has(pathKey(item.parentPath)) ||
-              isDescendantOfCollapsed(item.parentPath, collapsedControls)
-            ) {
-              return null;
-            }
             const branchClass =
               item.branch === "else" ? "branch-else" : "branch-then";
             const label = branchLabel(item.branch, t);
@@ -2402,75 +2572,30 @@ export function ActionList({
               branch: label,
             });
             return (
-              <li
+              <MemoBranchSlot
                 key={item.key}
-                className={[
-                  "action-list-item",
-                  "action-list-branch-slot",
-                  "nested",
-                  branchClass,
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                style={{ ["--nest-depth" as string]: item.depth }}
-                data-nest-depth={
-                  item.depth > 0 ? Math.min(item.depth, 8) : undefined
-                }
-                data-branch-parent={pathKey(item.parentPath)}
-                data-branch-key={item.branch}
-                onContextMenu={
-                  !disabled
-                    ? (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setCtxBranch({
-                          parentPath: item.parentPath,
-                          branch: item.branch,
-                          count: item.count,
-                        });
-                        branchCtx.openFromEvent(e);
-                      }
-                    : undefined
-                }
-              >
-                <NestRails depth={item.depth} />
-                <span className="action-list-branch-header">
-                  <span className="branch-dot" aria-hidden />
-                  <em className="branch-tag">{label}</em>
-                  {item.count > 0 ? (
-                    <span className="action-list-branch-count">{item.count}</span>
-                  ) : null}
-                  {onAddToBranch ? (
-                    <span
-                      className={
-                        readOnly
-                          ? "action-list-branch-slot-add-wrap is-inert"
-                          : "action-list-branch-slot-add-wrap"
-                      }
-                      aria-hidden={readOnly ? true : undefined}
-                    >
-                      <ActionPickerMenu
-                        label={addAria}
-                        disabled={locked || readOnly}
-                        items={buildActionAddMenu(
-                          (kind) =>
-                            onAddToBranch(item.parentPath, item.branch, kind),
-                          t,
-                        )}
-                        triggerContent={<Plus size={14} aria-hidden />}
-                        triggerClassName="caster-btn caster-btn-ghost action-list-branch-slot-add"
-                      />
-                    </span>
-                  ) : null}
-                </span>
-              </li>
+                item={item}
+                branchClass={branchClass}
+                label={label}
+                addAria={addAria}
+                locked={Boolean(locked)}
+                readOnly={Boolean(readOnly)}
+                disabled={Boolean(disabled)}
+                t={t}
+                onOpenBranchCtx={(e) => {
+                  setCtxBranch({
+                    parentPath: item.parentPath,
+                    branch: item.branch,
+                    count: item.count,
+                  });
+                  branchCtx.openFromEvent(e);
+                }}
+                onAddToBranch={onAddToBranch}
+              />
             );
           }
 
           const { row, flatIndex } = item;
-          if (isDescendantOfCollapsed(row.path, collapsedControls)) {
-            return null;
-          }
           const isControlFlow =
             row.action.type === "control.if" ||
             row.action.type === "control.while" ||
@@ -2491,9 +2616,7 @@ export function ActionList({
           const tone = actionTone(row.action.type);
           const typeLabel = actionTitleInList(siblings, siblingIdx, t);
           const rowKey = pathKey(row.path);
-          const xy = actionListXy(row.action);
-          const hasXy = xy.x != null || xy.y != null;
-          const xyLabel = hasXy ? `${xy.x ?? "—"} / ${xy.y ?? "—"}` : "";
+          const valueLabel = actionListValueLabel(row.action, t);
           const rowIssues = issuesByPath.get(rowKey) ?? issuesForPath(issues, rowKey);
           const rowErrors = rowIssues.filter((i) => i.severity === "error");
           const canDisclose = actionHasDisclosure(row.action.type);
@@ -2723,239 +2846,9 @@ export function ActionList({
                           {actionListDetail(row.action, t) || "—"}
                         </span>
                       </span>
-                    ) : row.action.type === "delay" && canEdit ? (
-                      <WheelNumberInput
-                        className="action-list-cell-input"
-                        disabled={locked || readOnly}
-                        value={row.action.ms}
-                        min={0}
-                        step={1}
-                        aria-label={t("macros.menu.list.headValue")}
-                        onValueChange={(ms) => {
-                          if (row.action.type !== "delay") return;
-                          onChangeAction!(row.path, { ...row.action, ms });
-                        }}
-                      />
-                    ) : row.action.type === "mouse.click" ||
-                      row.action.type === "mouse.down" ||
-                      row.action.type === "mouse.up" ? (
-                      <span className="act-value-stack">
-                        {canEdit ? (
-                          <select
-                            className="action-list-cell-input action-list-cell-select"
-                            disabled={locked || readOnly}
-                            value={row.action.button ?? "left"}
-                            aria-label={t("macros.params.button")}
-                            onChange={(e) => {
-                              const a = row.action;
-                              if (
-                                a.type !== "mouse.click" &&
-                                a.type !== "mouse.down" &&
-                                a.type !== "mouse.up"
-                              ) {
-                                return;
-                              }
-                              const button = e.target.value as
-                                | "left"
-                                | "right"
-                                | "middle";
-                              onChangeAction!(row.path, { ...a, button });
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <option value="left">
-                              {t("macros.action.button.left")}
-                            </option>
-                            <option value="middle">
-                              {t("macros.action.button.middle")}
-                            </option>
-                            <option value="right">
-                              {t("macros.action.button.right")}
-                            </option>
-                          </select>
-                        ) : null}
-                        {hasXy &&
-                        canEdit &&
-                        "x" in row.action &&
-                        "y" in row.action ? (
-                          <span className="act-xy-pair">
-                            <WheelNumberInput
-                              className="action-list-cell-input action-list-cell-input--xy"
-                              disabled={locked || readOnly}
-                              value={xy.x ?? 0}
-                              step={1}
-                              aria-label={t("macros.menu.list.headX")}
-                              onValueChange={(x) => {
-                                if (!("x" in row.action) || !("y" in row.action))
-                                  return;
-                                onChangeAction!(row.path, {
-                                  ...row.action,
-                                  x,
-                                });
-                              }}
-                            />
-                            <span className="act-xy-sep" aria-hidden>
-                              /
-                            </span>
-                            <WheelNumberInput
-                              className="action-list-cell-input action-list-cell-input--xy"
-                              disabled={locked || readOnly}
-                              value={xy.y ?? 0}
-                              step={1}
-                              aria-label={t("macros.menu.list.headY")}
-                              onValueChange={(y) => {
-                                if (!("x" in row.action) || !("y" in row.action))
-                                  return;
-                                onChangeAction!(row.path, {
-                                  ...row.action,
-                                  y,
-                                });
-                              }}
-                            />
-                          </span>
-                        ) : hasXy ? (
-                          <span className="act-params-summary" title={xyLabel}>
-                            {xyLabel}
-                          </span>
-                        ) : !canEdit ? (
-                          <span className="act-params-summary">
-                            {actionListDetail(row.action, t) || "—"}
-                          </span>
-                        ) : null}
-                      </span>
-                    ) : hasXy &&
-                      canEdit &&
-                      "x" in row.action &&
-                      "y" in row.action ? (
-                      <span className="act-xy-pair">
-                        <WheelNumberInput
-                          className="action-list-cell-input action-list-cell-input--xy"
-                          disabled={locked || readOnly}
-                          value={xy.x ?? 0}
-                          step={1}
-                          aria-label={t("macros.menu.list.headX")}
-                          onValueChange={(x) => {
-                            if (!("x" in row.action) || !("y" in row.action))
-                              return;
-                            onChangeAction!(row.path, {
-                              ...row.action,
-                              x,
-                            });
-                          }}
-                        />
-                        <span className="act-xy-sep" aria-hidden>
-                          /
-                        </span>
-                        <WheelNumberInput
-                          className="action-list-cell-input action-list-cell-input--xy"
-                          disabled={locked || readOnly}
-                          value={xy.y ?? 0}
-                          step={1}
-                          aria-label={t("macros.menu.list.headY")}
-                          onValueChange={(y) => {
-                            if (!("x" in row.action) || !("y" in row.action))
-                              return;
-                            onChangeAction!(row.path, {
-                              ...row.action,
-                              y,
-                            });
-                          }}
-                        />
-                      </span>
-                    ) : hasXy ? (
-                      <span className="act-params-summary" title={xyLabel}>
-                        {xyLabel}
-                      </span>
-                    ) : (row.action.type === "key.tap" ||
-                        row.action.type === "key.down" ||
-                        row.action.type === "key.up") &&
-                      canEdit ? (
-                      <input
-                        className="action-list-cell-input"
-                        disabled={locked || readOnly}
-                        value={row.action.key}
-                        aria-label={t("macros.menu.list.headValue")}
-                        onChange={(e) => {
-                          const a = row.action;
-                          if (
-                            a.type !== "key.tap" &&
-                            a.type !== "key.down" &&
-                            a.type !== "key.up"
-                          ) {
-                            return;
-                          }
-                          onChangeAction!(row.path, {
-                            ...a,
-                            key: e.target.value,
-                          });
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    ) : row.action.type === "text.type" && canEdit ? (
-                      <input
-                        className="action-list-cell-input"
-                        disabled={locked || readOnly}
-                        value={row.action.text}
-                        aria-label={t("macros.menu.list.headValue")}
-                        onChange={(e) => {
-                          const a = row.action;
-                          if (a.type !== "text.type") return;
-                          onChangeAction!(row.path, {
-                            ...a,
-                            text: e.target.value,
-                          });
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    ) : row.action.type === "var.set" && canEdit ? (
-                      <span className="act-value-stack">
-                        <input
-                          className="action-list-cell-input"
-                          disabled={locked || readOnly}
-                          value={row.action.name}
-                          aria-label={t("macros.menu.list.headValue")}
-                          onChange={(e) => {
-                            const a = row.action;
-                            if (a.type !== "var.set") return;
-                            onChangeAction!(row.path, {
-                              ...a,
-                              name: e.target.value,
-                            });
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                        <input
-                          className="action-list-cell-input"
-                          disabled={locked || readOnly}
-                          value={String(row.action.value)}
-                          aria-label={t("macros.menu.list.headValue")}
-                          onChange={(e) => {
-                            const a = row.action;
-                            if (a.type !== "var.set") return;
-                            const raw = e.target.value;
-                            const asNum = Number(raw);
-                            const value =
-                              raw === "true"
-                                ? true
-                                : raw === "false"
-                                  ? false
-                                  : Number.isFinite(asNum) && raw.trim() !== ""
-                                    ? asNum
-                                    : raw;
-                            onChangeAction!(row.path, {
-                              ...a,
-                              value,
-                            });
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </span>
                     ) : (
-                      <span
-                        className="act-params-summary"
-                        title={actionListDetail(row.action, t) || undefined}
-                      >
-                        {actionListDetail(row.action, t) || "—"}
+                      <span className="act-params-summary" title={valueLabel}>
+                        {valueLabel}
                       </span>
                     )}
                   </div>
@@ -3046,6 +2939,13 @@ export function ActionList({
               </li>
           );
         })}
+        {bottomSpacerH > 0 ? (
+          <li
+            className="action-list-virtual-spacer"
+            aria-hidden
+            style={{ height: bottomSpacerH }}
+          />
+        ) : null}
         {rows.length === 0 ? (
           <li className="action-list-empty">
             <div className="caster-motion-empty action-list-empty-state">

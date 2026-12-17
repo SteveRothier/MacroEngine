@@ -1,15 +1,14 @@
 //! Local revision snapshots for macros / clickers (max N per item).
 
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::clicker_presets::{load_preset, save_preset_with_trigger};
-use crate::macro_library::{load_macro, save_macro};
+use crate::clicker_presets::{load_preset, presets_dir, save_preset_with_trigger};
+use crate::macro_library::{load_macro, macro_path, save_macro};
 use crate::library_index::LibraryKind;
 
 const MAX_REVISIONS: usize = 10;
@@ -69,23 +68,32 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn on_disk_item_path(config_dir: &Path, kind: LibraryKind, id: &str) -> Option<PathBuf> {
+    match kind {
+        LibraryKind::Macro => macro_path(config_dir, id).ok(),
+        LibraryKind::Clicker => {
+            let stem = sanitize_stem(id);
+            Some(presets_dir(config_dir).join(format!("{stem}.json")))
+        }
+    }
+}
+
 /// Snapshot current on-disk item before overwrite (no-op if missing).
+/// Copies raw file bytes — avoids load + re-serialize on every autosave.
 pub fn snapshot_before_save(
     config_dir: &Path,
     kind: LibraryKind,
     id: &str,
 ) -> Result<Option<RevisionMeta>, RevisionError> {
-    let buf = match kind {
-        LibraryKind::Macro => match load_macro(config_dir, id) {
-            Ok(doc) => serde_json::to_vec_pretty(&doc)?,
-            Err(_) => return Ok(None),
-        },
-        LibraryKind::Clicker => match load_preset(config_dir, id) {
-            Ok(preset) => serde_json::to_vec_pretty(&preset)?,
-            Err(_) => return Ok(None),
-        },
+    let Some(src) = on_disk_item_path(config_dir, kind, id) else {
+        return Ok(None);
     };
-    if buf.is_empty() {
+    if !src.is_file() {
+        return Ok(None);
+    }
+    let meta = fs::metadata(&src)?;
+    let bytes = meta.len();
+    if bytes == 0 {
         return Ok(None);
     }
 
@@ -94,17 +102,14 @@ pub fn snapshot_before_save(
     let ts = now_ms();
     let rev_id = format!("{ts}");
     let dest = dir.join(format!("{rev_id}.json"));
-    {
-        let mut out = File::create(&dest)?;
-        out.write_all(&buf)?;
-    }
+    fs::copy(&src, &dest)?;
 
     prune_old(config_dir, kind, id)?;
 
     Ok(Some(RevisionMeta {
         id: rev_id,
         saved_at: ts,
-        bytes: buf.len() as u64,
+        bytes,
     }))
 }
 

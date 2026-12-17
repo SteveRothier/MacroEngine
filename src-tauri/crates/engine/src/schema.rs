@@ -2187,7 +2187,13 @@ pub fn parse_macro_json(json: &str) -> Result<MacroDocument, SchemaError> {
     }
 }
 
+/// Compact JSON for hot-path saves (autosave / library).
 pub fn macro_to_json(doc: &MacroDocument) -> Result<String, SchemaError> {
+    Ok(serde_json::to_string(doc)?)
+}
+
+/// Pretty JSON for export / human-readable backups.
+pub fn macro_to_json_pretty(doc: &MacroDocument) -> Result<String, SchemaError> {
     Ok(serde_json::to_string_pretty(doc)?)
 }
 
@@ -2356,5 +2362,46 @@ mod tests {
             ActionNode::HttpRequest { status_var: Some(v), headers, .. }
                 if v == "st" && headers.len() == 1
         ));
+    }
+
+    #[test]
+    fn compact_json_smaller_than_pretty_and_fast() {
+        let mut actions = Vec::new();
+        for i in 0..200 {
+            actions.push(ActionNode::KeyTap {
+                id: format!("k{i}"),
+                key: "A".into(),
+                mods: KeyMods::default(),
+                enabled: None,
+                note: Some(format!("step {i}")),
+                breakpoint: None,
+                repeat: None,
+            });
+        }
+        let doc = MacroDocument {
+            schema_version: SCHEMA_VERSION_CURRENT,
+            name: "Bench".into(),
+            description: String::new(),
+            trigger: Trigger::Manual,
+            repeat_count: 1,
+            process_filter: MacroProcessFilterMode::default(),
+            local_process_filter: ProcessFilter::default(),
+            allow_network: false,
+            allow_process: false,
+            delay_scale: 1.0,
+            on_error: MacroOnError::default(),
+            tags: Vec::new(),
+            kind: None,
+            params: Vec::new(),
+            actions,
+        };
+        let t0 = std::time::Instant::now();
+        let compact = macro_to_json(&doc).unwrap();
+        let pretty = macro_to_json_pretty(&doc).unwrap();
+        let elapsed = t0.elapsed();
+        assert!(compact.len() < pretty.len());
+        assert!(elapsed.as_millis() < 200, "serialize too slow: {elapsed:?}");
+        let back = parse_macro_json(&compact).unwrap();
+        assert_eq!(back.actions.len(), 200);
     }
 }

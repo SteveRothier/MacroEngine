@@ -2043,12 +2043,20 @@ fn save_saved_macro(
     doc: MacroDocument,
 ) -> Result<MacroDocument, String> {
     assert_not_locked(&dir.0, LibraryKind::Macro, &id).map_err(|e| e.to_string())?;
+    let prev_trigger = engine
+        .loaded_macro()
+        .filter(|d| d.name == id || d.name == doc.name)
+        .map(|d| d.trigger.clone());
     let _ = caster_engine::snapshot_before_save(&dir.0, LibraryKind::Macro, &id);
     let reserved = reserved_vks(&engine);
     let saved =
         save_macro_checked(&dir.0, &id, &doc, &reserved).map_err(|e| e.to_string())?;
+    let trigger_changed = prev_trigger.as_ref() != Some(&saved.trigger);
     engine.set_macro(saved.clone());
-    rebuild_triggers(&engine);
+    // Full disk scan only when the hotkey/schedule trigger actually changed.
+    if trigger_changed || prev_trigger.is_none() {
+        rebuild_triggers(&engine);
+    }
     Ok(saved)
 }
 

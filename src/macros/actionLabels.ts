@@ -812,7 +812,7 @@ export function actionListXy(action: MacroAction): {
 
 /**
  * Non-XY detail for ListView (ms, key, button, condition…).
- * Coords live in value editors — never duplicate them here.
+ * Prefer `actionListValueLabel` for the VALEUR column (detail + coords packed).
  */
 export function actionListDetail(action: MacroAction, t: TFunction): string {
   const xy = actionListXy(action);
@@ -849,6 +849,32 @@ export function actionListDetail(action: MacroAction, t: TFunction): string {
       return parts.join(" · ");
     }
   }
+}
+
+/**
+ * Full VALEUR cell label — same locked/unlocked (text only, left-packed).
+ * Inline editors lived here before and broke column alignment when unlocked.
+ */
+export function actionListValueLabel(action: MacroAction, t: TFunction): string {
+  const detail = actionListDetail(action, t).trim();
+  const xy = actionListXy(action);
+  const hasXy = xy.x != null || xy.y != null;
+  const xyPart = hasXy ? `${xy.x ?? "—"} / ${xy.y ?? "—"}` : "";
+
+  if (
+    action.type === "mouse.click" ||
+    action.type === "mouse.down" ||
+    action.type === "mouse.up"
+  ) {
+    if (detail && xyPart) return `${detail} ${xyPart}`;
+    return detail || xyPart || "—";
+  }
+
+  if (xyPart) {
+    if (detail) return `${detail} · ${xyPart}`;
+    return xyPart;
+  }
+  return detail || "—";
 }
 
 function detailLooksLikeCoords(detail: string): boolean {

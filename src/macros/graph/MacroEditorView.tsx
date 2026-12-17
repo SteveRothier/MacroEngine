@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -34,7 +36,6 @@ import {
 import { MacroMetaBar } from "../MacroMetaBar";
 import { MacroJournalPreview } from "../MacroJournalPreview";
 import { MacroEditorBottomPanel } from "../MacroEditorBottomPanel";
-import { MacroLabPanel } from "../lab/MacroLabPanel";
 import {
   AhkImportPreviewDialog,
   type AhkImportPreview,
@@ -111,7 +112,12 @@ import {
   withLocalEnabled,
 } from "../../process";
 
-const AUTOSAVE_MS = 200;
+const MacroLabPanel = lazy(() =>
+  import("../lab/MacroLabPanel").then((m) => ({ default: m.MacroLabPanel })),
+);
+
+const AUTOSAVE_MS = 600;
+const SET_MACRO_MS = 100;
 const HISTORY_MAX = 50;
 
 type HistoryEntry = {
@@ -256,6 +262,7 @@ export function MacroEditorView({
   const hydratedRef = useRef(false);
   const loadFailedRef = useRef(false);
   const autosaveTimer = useRef<number | null>(null);
+  const setMacroTimer = useRef<number | null>(null);
   const docRef = useRef(doc);
   const macroIdRef = useRef(macroId);
   const lockedRef = useRef(locked);
@@ -272,12 +279,14 @@ export function MacroEditorView({
   const futureRef = useRef<HistoryEntry[]>([]);
   const loadGenRef = useRef(0);
 
+  const activeRef = useRef(active);
   docRef.current = doc;
   macroIdRef.current = macroId;
   lockedRef.current = locked;
   dirtyRef.current = dirty;
   recordingRef.current = recording;
   selectedPathRef.current = selectedPath;
+  activeRef.current = active;
 
   const editorLocked = locked || recording;
   const [screenGeom, setScreenGeom] =
@@ -422,10 +431,33 @@ export function MacroEditorView({
     onDirtyChange?.(macroId, dirty);
   }, [dirty, macroId, onDirtyChange]);
 
+  const flushSetMacro = useCallback(() => {
+    if (setMacroTimer.current != null) {
+      window.clearTimeout(setMacroTimer.current);
+      setMacroTimer.current = null;
+    }
+    if (!hydratedRef.current || loadFailedRef.current || lockedRef.current) {
+      return;
+    }
+    void invoke("set_macro", { doc: docRef.current }).catch(() => {});
+  }, []);
+
+  const scheduleSetMacro = useCallback(() => {
+    if (lockedRef.current) return;
+    if (setMacroTimer.current != null) {
+      window.clearTimeout(setMacroTimer.current);
+    }
+    setMacroTimer.current = window.setTimeout(() => {
+      setMacroTimer.current = null;
+      flushSetMacro();
+    }, SET_MACRO_MS);
+  }, [flushSetMacro]);
+
   const persistNow = useCallback(
     async (nextDoc: MacroDocument, id: string) => {
       if (!hydratedRef.current || loadFailedRef.current) return;
       try {
+        flushSetMacro();
         await invoke("save_saved_macro", { id, doc: nextDoc });
         baselineRef.current = JSON.stringify(nextDoc);
         setDirty(false);
@@ -434,7 +466,7 @@ export function MacroEditorView({
         throw e;
       }
     },
-    [toast, t],
+    [flushSetMacro, toast, t],
   );
 
   const flushAutosave = useCallback(async () => {
@@ -481,6 +513,7 @@ export function MacroEditorView({
   // Flush to disk when the window loses focus — named hotkeys reload from file.
   useEffect(() => {
     const flush = () => {
+      flushSetMacro();
       if (
         !hydratedRef.current ||
         loadFailedRef.current ||
@@ -500,13 +533,17 @@ export function MacroEditorView({
       window.removeEventListener("blur", flush);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [flushAutosave]);
+  }, [flushAutosave, flushSetMacro]);
 
   useEffect(() => {
     return () => {
       if (autosaveTimer.current != null) {
         window.clearTimeout(autosaveTimer.current);
         autosaveTimer.current = null;
+      }
+      if (setMacroTimer.current != null) {
+        window.clearTimeout(setMacroTimer.current);
+        setMacroTimer.current = null;
       }
       if (
         !hydratedRef.current ||
@@ -578,13 +615,17 @@ export function MacroEditorView({
   }, [applyLiveRecordPreview]);
 
   useEffect(() => {
+    if (!active) return;
     void syncRecordState();
-  }, [engineState, syncRecordState]);
+  }, [active, engineState, syncRecordState]);
 
+  // Poll only while this tab is focused and a capture is live — idle multi-tabs
+  // previously burned N×2 IPC/s via get_record_state.
   useEffect(() => {
+    if (!active || !recording) return;
     const id = window.setInterval(() => void syncRecordState(), 500);
     return () => window.clearInterval(id);
-  }, [syncRecordState]);
+  }, [active, recording, syncRecordState]);
 
   useEffect(() => {
     let cancelled = false;
@@ -598,6 +639,7 @@ export function MacroEditorView({
         path?: number[];
         repeat: number;
       }>("engine://action", (e) => {
+        if (!activeRef.current) return;
         const path = e.payload.path ?? [e.payload.index];
         setActivePath(path);
         const runId = activeRunIdRef.current;
@@ -618,6 +660,7 @@ export function MacroEditorView({
         ok?: boolean;
         durationMs?: number;
       }>("engine://action-finished", (e) => {
+        if (!activeRef.current) return;
         const path = e.payload.path ?? [e.payload.index];
         setActivePath(path);
         const runId = activeRunIdRef.current;
@@ -641,6 +684,7 @@ export function MacroEditorView({
       unFinished = finishedUn;
 
       const recordUn = await listen<{ count: number }>("engine://record", (e) => {
+        if (!activeRef.current) return;
         setRecordCount(e.payload.count);
         setRecording(true);
         recordingRef.current = true;
@@ -673,7 +717,10 @@ export function MacroEditorView({
   }, [engineState, bumpHistory]);
 
   const updateDoc = useCallback(
-    (next: MacroDocument, opts?: { skipHistory?: boolean }) => {
+    (
+      next: MacroDocument,
+      opts?: { skipHistory?: boolean; compareBaseline?: boolean },
+    ) => {
       // Ignore edits while the first load is in flight — emptyMacro is not dirty.
       if (!hydratedRef.current) return;
       if (!opts?.skipHistory && !lockedRef.current) {
@@ -690,15 +737,15 @@ export function MacroEditorView({
         syncHistoryFlags();
       }
       setDoc(next);
-      const isDirty = JSON.stringify(next) !== baselineRef.current;
-      setDirty(isDirty);
-      // Keep engine memory in sync so named hotkeys run the open draft
-      // even before the debounced disk autosave lands.
-      if (isDirty && !lockedRef.current) {
-        void invoke("set_macro", { doc: next }).catch(() => {});
+      // Incremental dirty on edits; stringify only on undo/redo (rare).
+      if (opts?.compareBaseline) {
+        setDirty(JSON.stringify(next) !== baselineRef.current);
+      } else {
+        setDirty(true);
       }
+      scheduleSetMacro();
     },
-    [syncHistoryFlags],
+    [scheduleSetMacro, syncHistoryFlags],
   );
   updateDocRef.current = updateDoc;
 
@@ -718,7 +765,7 @@ export function MacroEditorView({
     syncHistoryFlags();
     setSelectedPath(prev.selectedPath);
     selectedPathRef.current = prev.selectedPath;
-    updateDoc(prev.doc, { skipHistory: true });
+    updateDoc(prev.doc, { skipHistory: true, compareBaseline: true });
   }, [syncHistoryFlags, updateDoc]);
 
   const redo = useCallback(() => {
@@ -737,7 +784,7 @@ export function MacroEditorView({
     syncHistoryFlags();
     setSelectedPath(next.selectedPath);
     selectedPathRef.current = next.selectedPath;
-    updateDoc(next.doc, { skipHistory: true });
+    updateDoc(next.doc, { skipHistory: true, compareBaseline: true });
   }, [syncHistoryFlags, updateDoc]);
 
   useEffect(() => {
@@ -1806,29 +1853,38 @@ export function MacroEditorView({
                         onAddToBranch={addToBranchAt}
                       />
                     </div>
-                    <MacroLabPanel
-                      actions={doc.actions}
-                      geom={screenGeom}
-                      macroId={macroId}
-                      activePath={activePath}
-                      selectedPath={selectedPath}
-                      running={
-                        engineState === "running" || engineState === "paused"
-                      }
-                      dryRun={dryRun}
-                      open={labOpen}
-                      onOpenChange={setLabOpen}
-                      onSelectPath={(path) => setSelectedPath(path)}
-                      onChangeAction={
-                        editorLocked
-                          ? undefined
-                          : (path, a) =>
-                              updateDoc({
-                                ...doc,
-                                actions: updateAtPath(doc.actions, path, a),
-                              })
-                      }
-                    />
+                    {labOpen ? (
+                      <Suspense fallback={null}>
+                        <MacroLabPanel
+                          actions={doc.actions}
+                          geom={screenGeom}
+                          macroId={macroId}
+                          activePath={activePath}
+                          selectedPath={selectedPath}
+                          running={
+                            engineState === "running" ||
+                            engineState === "paused"
+                          }
+                          dryRun={dryRun}
+                          open={labOpen}
+                          onOpenChange={setLabOpen}
+                          onSelectPath={(path) => setSelectedPath(path)}
+                          onChangeAction={
+                            editorLocked
+                              ? undefined
+                              : (path, a) =>
+                                  updateDoc({
+                                    ...doc,
+                                    actions: updateAtPath(
+                                      doc.actions,
+                                      path,
+                                      a,
+                                    ),
+                                  })
+                          }
+                        />
+                      </Suspense>
+                    ) : null}
                   </div>
                 </div>
               </div>

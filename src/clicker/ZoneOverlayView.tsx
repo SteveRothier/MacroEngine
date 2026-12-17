@@ -131,6 +131,7 @@ export function ZoneOverlayView() {
       }
     })();
 
+    // Event-driven updates are primary; slow backup poll while idle.
     const poll = window.setInterval(() => {
       void invoke<OverlaySnap>("get_zone_overlay_snapshot")
         .then((snap) => {
@@ -138,7 +139,7 @@ export function ZoneOverlayView() {
           onState(snap);
         })
         .catch(() => {});
-    }, 150);
+    }, 750);
 
     return () => {
       cancelled = true;

@@ -126,7 +126,6 @@ export type WorkspaceLibraryProps = {
   runningSession?: LibraryRunningSession | null;
   refreshKey?: number;
   dirtyMacroId?: string | null;
-  dirtyClickerId?: string | null;
   recentListMax?: number;
   confirmTrash?: boolean;
   confirmDeleteFolder?: boolean;
@@ -205,7 +204,6 @@ export function WorkspaceLibrary({
   runningSession = null,
   refreshKey,
   dirtyMacroId,
-  dirtyClickerId,
   recentListMax = 12,
   confirmTrash = true,
   confirmDeleteFolder = true,
@@ -331,7 +329,6 @@ export function WorkspaceLibrary({
     recentOrder,
   } = useUnifiedAutomations({
     dirtyMacroId,
-    dirtyClickerId,
     refreshKey,
     query,
     filter: "all",
@@ -436,11 +433,10 @@ export function WorkspaceLibrary({
     [allRows, kindFilter],
   );
 
-  const favorites = useMemo(
-    () => activeBrowse.filter((r) => r.favorite),
-    [activeBrowse],
+  const matchedBrowse = useMemo(
+    () => (q ? activeBrowse.filter(matchQuery) : activeBrowse),
+    [activeBrowse, matchQuery, q],
   );
-
 
   const { folders: folderTree, unfiled: unfiledRows } = useMemo(
     () =>
@@ -464,19 +460,19 @@ export function WorkspaceLibrary({
   );
 
   const favVisible = useMemo(
-    () => favorites.filter(matchQuery),
-    [favorites, matchQuery],
+    () => matchedBrowse.filter((r) => r.favorite),
+    [matchedBrowse],
   );
   const recentVisible = useMemo(
-    () => sortRowsByRecentOrder(activeBrowse, recentOrder).filter(matchQuery),
-    [activeBrowse, matchQuery, recentOrder],
+    () => sortRowsByRecentOrder(matchedBrowse, recentOrder),
+    [matchedBrowse, recentOrder],
   );
   const profileVisible = useMemo(
     () =>
-      activeBrowse
-        .filter((r) => profileOwnsItem(activeProfile, r.kind, r.id))
-        .filter(matchQuery),
-    [activeBrowse, activeProfile, matchQuery],
+      matchedBrowse.filter((r) =>
+        profileOwnsItem(activeProfile, r.kind, r.id),
+      ),
+    [matchedBrowse, activeProfile],
   );
   const navEntries = useMemo(
     () =>

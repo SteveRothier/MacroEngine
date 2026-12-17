@@ -264,7 +264,7 @@ pub fn ensure_macros_dir(config_dir: &Path) -> Result<PathBuf, MacroLibraryError
     Ok(dir)
 }
 
-fn macro_path(config_dir: &Path, name: &str) -> Result<PathBuf, MacroLibraryError> {
+pub fn macro_path(config_dir: &Path, name: &str) -> Result<PathBuf, MacroLibraryError> {
     let safe = sanitize_name(name)?;
     Ok(macros_dir(config_dir).join(format!("{safe}.json")))
 }

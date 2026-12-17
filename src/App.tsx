@@ -16,6 +16,8 @@ import "./ui/shell/shell.css";
 import "./ui/shell/motion.css";
 /* Must load after shell.css — App re-imports shell and would otherwise crush overrides. */
 import "./styles/v2/editor-jitbit.css";
+/* VALEUR column packing — after jitbit so list cells stay compact. */
+import "./macros/actionListValueAlign.css";
 
 function OverlayView() {
   const prefs = mergeShellPrefs();
