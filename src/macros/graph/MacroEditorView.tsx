@@ -1506,7 +1506,6 @@ function MacroEditorViewImpl({
     updateDoc,
   ]);
 
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(() => {
@@ -1933,11 +1932,12 @@ function MacroEditorViewImpl({
                         onInsertAfter={onInsertAfter}
                         onPasteAfter={onPasteAfter}
                         onAddKind={addAction}
-                        onOpenAddMenu={() => setAddMenuOpen(true)}
+                        onOpenAddMenu={() => {
+                          if (editorLocked) return;
+                          setPaletteOpen(true);
+                        }}
                         onEmptyAdd={() => addAction("mouse.click")}
                         addMenuItems={buildActionAddMenu(addAction, t)}
-                        addMenuOpen={addMenuOpen}
-                        onAddMenuOpenChange={setAddMenuOpen}
                         onStartRecord={
                           recording ? undefined : () => void onStartRecord()
                         }

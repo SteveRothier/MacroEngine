@@ -213,8 +213,6 @@ type Props = {
   canUndo?: boolean;
   canRedo?: boolean;
   addMenuItems?: ActionPickerEntry[];
-  addMenuOpen?: boolean;
-  onAddMenuOpenChange?: (open: boolean) => void;
   /** Authoring validation issues keyed by path. */
   issues?: ActionIssue[];
   onFixIssue?: (
@@ -1232,7 +1230,6 @@ export function ActionList({
   canUndo = false,
   canRedo = false,
   addMenuItems,
-  onAddMenuOpenChange,
   issues = [],
   onFixIssue: _onFixIssue,
   pulsePathKey = null,
@@ -2440,14 +2437,13 @@ export function ActionList({
       if (isEditableTarget(e.target)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key !== "a" && e.key !== "A") return;
-      if (!onOpenAddMenu && !onAddMenuOpenChange) return;
+      if (!onOpenAddMenu) return;
       e.preventDefault();
-      onOpenAddMenu?.();
-      onAddMenuOpenChange?.(true);
+      onOpenAddMenu();
     }
     window.addEventListener("keydown", onAddHotkey);
     return () => window.removeEventListener("keydown", onAddHotkey);
-  }, [locked, onAddMenuOpenChange, onOpenAddMenu, readOnly]);
+  }, [locked, onOpenAddMenu, readOnly]);
 
   useEffect(() => {
     function onDragEsc(e: KeyboardEvent) {
