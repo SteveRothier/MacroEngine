@@ -12,6 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { confirmAction } from "../../ui";
+import { OverlayScrollY } from "../../ui/OverlayScrollY";
 import { useToast } from "../../ui/shell";
 import {
   ActionList,
@@ -1784,7 +1785,6 @@ function MacroEditorViewImpl({
       <div className="caster-editor-layout caster-editor-layout--full">
         <div className="caster-seq-panel caster-seq-panel--list-first">
           <div
-            ref={seqScrollRef}
             className={[
               "caster-seq-scroll",
               loading && hydrated ? "is-soft-loading" : "",
@@ -1892,7 +1892,10 @@ function MacroEditorViewImpl({
                     onFilterChange: setListFilter,
                   }}
                 />
-                <div className="action-list-workspace-main">
+                <OverlayScrollY
+                  scrollRef={seqScrollRef}
+                  className="action-list-workspace-main"
+                >
                   <MacroValidationBanner
                     issues={validationIssues}
                     onSelectIssue={focusIssueRow}
@@ -1998,7 +2001,7 @@ function MacroEditorViewImpl({
                       </Suspense>
                     ) : null}
                   </div>
-                </div>
+                </OverlayScrollY>
               </div>
             )}
           </div>

@@ -9,21 +9,23 @@ export type DropHit = {
   intoBranch?: "then" | "else" | "body";
 };
 
-/** Real scrollport for the action list (not the `<ul>`). */
+/** Real scrollport for the action list (not the `<ul>` / overlay host). */
 export function getActionListScroller(
   list: HTMLElement | null,
 ): HTMLElement | null {
   if (!list) return null;
-  const main = list.closest(".action-list-workspace-main");
-  if (main instanceof HTMLElement) return main;
+  const overlay = list.closest(".caster-overlay-scroll");
+  if (overlay instanceof HTMLElement) return overlay;
   let el: HTMLElement | null = list.parentElement;
   while (el) {
+    if (el.classList.contains("caster-overlay-scroll-host")) {
+      el = el.parentElement;
+      continue;
+    }
     const style = window.getComputedStyle(el);
+    const oy = style.overflowY;
     if (
-      (style.overflowY === "auto" ||
-        style.overflowY === "scroll" ||
-        style.overflow === "auto" ||
-        style.overflow === "scroll") &&
+      (oy === "auto" || oy === "scroll" || style.overflow === "auto" || style.overflow === "scroll") &&
       el.scrollHeight > el.clientHeight + 1
     ) {
       return el;
@@ -31,6 +33,18 @@ export function getActionListScroller(
     el = el.parentElement;
   }
   return null;
+}
+
+/** Card that clips drag chrome (overlay host, else workspace). */
+export function getActionListDragClipHost(
+  list: HTMLElement | null,
+): HTMLElement | null {
+  if (!list) return null;
+  const host = list.closest(".caster-overlay-scroll-host");
+  if (host instanceof HTMLElement) return host;
+  const main = list.closest(".action-list-workspace-main");
+  if (main instanceof HTMLElement) return main;
+  return list.closest(".action-list-workspace");
 }
 
 function contentTopInScroller(

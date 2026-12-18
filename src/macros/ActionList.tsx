@@ -114,6 +114,7 @@ import {
   remapCollapsedAfterReorder,
 } from "./collapseRemap";
 import {
+  getActionListDragClipHost,
   getActionListScroller,
   hitTestDropContentY,
   type DropHit,
@@ -227,8 +228,9 @@ type Props = {
 };
 
 const DRAG_THRESHOLD_PX = 6;
-const AUTO_SCROLL_EDGE_PX = 48;
-const AUTO_SCROLL_MAX_PX = 18;
+const AUTO_SCROLL_EDGE_PX = 64;
+const AUTO_SCROLL_MIN_PX_S = 140;
+const AUTO_SCROLL_MAX_PX_S = 880;
 
 /** In-memory step clipboard (not OS clipboard). Multi when copying a selection. */
 let actionClipboard: MacroAction[] | null = null;
@@ -1155,23 +1157,43 @@ function resolveDropHit(
   return hit;
 }
 
-/** @returns true if scrollTop changed (caller should rebuild rect cache). */
-function autoScrollNearEdges(list: HTMLElement | null, clientY: number): boolean {
+/** Time-based edge scroll (px/s) so drag auto-scroll stays smooth. */
+function autoScrollNearEdges(
+  list: HTMLElement | null,
+  clientY: number,
+  dtMs: number,
+): boolean {
   if (!list) return false;
-  // Scroll the workspace pane — the `<ul>` itself is not the scrollport.
-  const scroller = getActionListScroller(list) ?? list;
+  const scroller = getActionListScroller(list);
+  if (!scroller) return false;
   const before = scroller.scrollTop;
   const rect = scroller.getBoundingClientRect();
+  const dt = Math.min(32, Math.max(0, dtMs)) / 1000;
+  if (dt <= 0) return false;
+
+  const speedFor = (t: number) => {
+    const eased = t * t;
+    return (
+      AUTO_SCROLL_MIN_PX_S +
+      (AUTO_SCROLL_MAX_PX_S - AUTO_SCROLL_MIN_PX_S) * eased
+    );
+  };
+
   if (clientY < rect.top + AUTO_SCROLL_EDGE_PX) {
-    const t = 1 - (clientY - rect.top) / AUTO_SCROLL_EDGE_PX;
-    scroller.scrollTop -= Math.ceil(
-      AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)),
+    const t = Math.min(
+      1,
+      Math.max(0, (rect.top + AUTO_SCROLL_EDGE_PX - clientY) / AUTO_SCROLL_EDGE_PX),
     );
+    if (t > 0) scroller.scrollTop -= speedFor(t) * dt;
   } else if (clientY > rect.bottom - AUTO_SCROLL_EDGE_PX) {
-    const t = 1 - (rect.bottom - clientY) / AUTO_SCROLL_EDGE_PX;
-    scroller.scrollTop += Math.ceil(
-      AUTO_SCROLL_MAX_PX * Math.min(1, Math.max(0, t)),
+    const t = Math.min(
+      1,
+      Math.max(
+        0,
+        (clientY - (rect.bottom - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX,
+      ),
     );
+    if (t > 0) scroller.scrollTop += speedFor(t) * dt;
   }
   return scroller.scrollTop !== before;
 }
@@ -1210,7 +1232,6 @@ export function ActionList({
   canUndo = false,
   canRedo = false,
   addMenuItems,
-  addMenuOpen,
   onAddMenuOpenChange,
   issues = [],
   onFixIssue: _onFixIssue,
@@ -1282,7 +1303,23 @@ export function ActionList({
     pos.y = clientY;
     const el = ghostElRef.current;
     if (!el) return;
-    el.style.transform = `translate3d(${clientX - pos.offsetX}px, ${clientY - pos.offsetY}px, 0)`;
+    // Host-relative coords + overflow:hidden on the drag layer → cannot
+    // escape above the grid into the insert rail / titlebar.
+    const host = getActionListDragClipHost(listRef.current);
+    const origin = host?.getBoundingClientRect();
+    const ox = origin?.left ?? 0;
+    const oy = origin?.top ?? 0;
+    let left = clientX - ox - pos.offsetX;
+    let top = clientY - oy - pos.offsetY;
+    if (host) {
+      const pad = 2;
+      const gw = Math.max(1, el.offsetWidth || 220);
+      const gh = Math.max(1, el.offsetHeight || 28);
+      left = Math.min(host.clientWidth - gw - pad, Math.max(pad, left));
+      top = Math.min(host.clientHeight - gh - pad, Math.max(pad, top));
+    }
+    el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    el.style.visibility = "visible";
   }
 
   /** Paint drop bar via DOM (no React re-render → no lag vs pointer). */
@@ -1301,6 +1338,10 @@ export function ActionList({
       `.action-list-item[data-list-index="${hit.index}"]`,
     ) as HTMLElement | null;
     if (!list || !rowEl) {
+      // During drag start the row can remount; keep the last painted seam.
+      if (sessionRef.current?.active && line.style.visibility === "visible") {
+        return;
+      }
       line.style.visibility = "hidden";
       pill.style.visibility = "hidden";
       return;
@@ -1309,11 +1350,39 @@ export function ActionList({
     const siblingIdx = row?.path[row.path.length - 1] ?? 0;
     const slotN = hit.edge === "before" ? siblingIdx + 1 : siblingIdx + 2;
     const depth = row?.depth ?? 0;
+    const host = getActionListDragClipHost(list);
+    const origin = host?.getBoundingClientRect();
+    const ox = origin?.left ?? 0;
+    const oy = origin?.top ?? 0;
     const listRect = list.getBoundingClientRect();
+    const scroller = getActionListScroller(list);
+    const sRect = (scroller ?? host ?? list).getBoundingClientRect();
+    const head = list.querySelector(".action-list-head");
+    const headBottom =
+      head instanceof HTMLElement
+        ? head.getBoundingClientRect().bottom
+        : sRect.top;
+    // Never paint in the sticky header / empty band above the first row.
+    const minY = Math.max(sRect.top + 2, headBottom + 1);
+    const maxY = sRect.bottom - 2;
+    if (maxY <= minY) {
+      line.style.visibility = "hidden";
+      pill.style.visibility = "hidden";
+      return;
+    }
     const r = rowEl.getBoundingClientRect();
-    const y = hit.edge === "before" ? r.top : r.bottom;
-    const left = Math.round(listRect.left + 10 + depth * 12);
-    const width = Math.round(Math.max(40, listRect.right - 10 - left));
+    const rawY = hit.edge === "before" ? r.top : r.bottom;
+    if (rawY > maxY + 4) {
+      line.style.visibility = "hidden";
+      pill.style.visibility = "hidden";
+      return;
+    }
+    const y = Math.min(maxY, Math.max(minY, rawY)) - oy;
+    const left = Math.round(
+      Math.max(sRect.left + 10, listRect.left + 10 + depth * 12) - ox,
+    );
+    const rightLimit = Math.min(listRect.right - 10, sRect.right - 10) - ox;
+    const width = Math.round(Math.max(40, rightLimit - left));
     line.style.visibility = "visible";
     pill.style.visibility = "visible";
     line.style.left = `${left}px`;
@@ -1399,6 +1468,9 @@ export function ActionList({
     count: number;
   } | null>(null);
   const sessionRef = useRef<DragSession | null>(null);
+  const dragPtrRef = useRef({ x: 0, y: 0 });
+  const dragScrollRafRef = useRef(0);
+  const dragScrollLastTsRef = useRef(0);
   const rowsRef = useRef(rows);
   const listRef = useRef<HTMLUListElement>(null);
   // Disable windowing while dragging so DnD hit-tests see every row band.
@@ -2530,7 +2602,45 @@ export function ActionList({
     t,
   ]);
 
+  function stopDragScrollLoop() {
+    if (dragScrollRafRef.current) {
+      cancelAnimationFrame(dragScrollRafRef.current);
+      dragScrollRafRef.current = 0;
+    }
+  }
+
+  function startDragScrollLoop() {
+    stopDragScrollLoop();
+    dragScrollLastTsRef.current = performance.now();
+    const tick = (now: number) => {
+      dragScrollRafRef.current = 0;
+      const session = sessionRef.current;
+      if (!session?.active) return;
+      const list = listRef.current;
+      const { x, y } = dragPtrRef.current;
+      const dt = now - dragScrollLastTsRef.current;
+      dragScrollLastTsRef.current = now;
+      if (list) {
+        autoScrollNearEdges(list, y, dt);
+        placeGhost(x, y);
+        commitDropEdge(
+          resolveDropHit(
+            x,
+            y,
+            session.from,
+            rowsRef.current,
+            dropEdgeRef.current,
+            list,
+          ) ?? dropEdgeRef.current,
+        );
+      }
+      dragScrollRafRef.current = requestAnimationFrame(tick);
+    };
+    dragScrollRafRef.current = requestAnimationFrame(tick);
+  }
+
   function clearDrag() {
+    stopDragScrollLoop();
     sessionRef.current = null;
     dropEdgeRef.current = null;
     paintDropIndicator(null);
@@ -2701,6 +2811,7 @@ export function ActionList({
       startY: e.clientY,
       active: false,
     };
+    dragPtrRef.current = { x: e.clientX, y: e.clientY };
 
     try {
       handleEl.setPointerCapture(pointerId);
@@ -2724,6 +2835,7 @@ export function ActionList({
     const onMove = (ev: PointerEvent) => {
       const session = sessionRef.current;
       if (!session || ev.pointerId !== session.pointerId) return;
+      dragPtrRef.current = { x: ev.clientX, y: ev.clientY };
       const dx = ev.clientX - session.startX;
       const dy = ev.clientY - session.startY;
       if (!session.active) {
@@ -2761,13 +2873,12 @@ export function ActionList({
           });
           requestAnimationFrame(() => placeGhost(ev.clientX, ev.clientY));
         }
+        startDragScrollLoop();
       } else {
         ev.preventDefault();
         placeGhost(ev.clientX, ev.clientY);
       }
-      if (listRef.current) {
-        autoScrollNearEdges(listRef.current, ev.clientY);
-      }
+      // Continuous edge scroll runs on rAF; still refresh hit on move.
       const hit = resolveDropHit(
         ev.clientX,
         ev.clientY,
@@ -2776,7 +2887,8 @@ export function ActionList({
         dropEdgeRef.current,
         listRef.current,
       );
-      commitDropEdge(hit);
+      // Keep the last seam if hit-testing briefly fails (reflow / header).
+      commitDropEdge(hit ?? dropEdgeRef.current);
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -2907,21 +3019,6 @@ export function ActionList({
   const bottomSpacerH = virtualizeList
     ? Math.max(0, visibleItems.length - windowEnd) * ACTION_LIST_ROW_H
     : 0;
-
-  const scaleSelectedDelays = () => {
-    if (!onChangeAction) return;
-    let n = 0;
-    for (const row of rows) {
-      if (!multiKeys.has(pathKey(row.path))) continue;
-      if (row.action.type !== "delay") continue;
-      onChangeAction(row.path, {
-        ...row.action,
-        ms: Math.max(0, Math.round(row.action.ms * 2)),
-      });
-      n += 1;
-    }
-    if (n > 0) setAnnounce(t("macros.bulk.scaleDelays"));
-  };
 
   return (
     <div
@@ -3304,143 +3401,7 @@ export function ActionList({
             </div>
           </li>
         ) : null}
-        {rows.length > 0 ? (
-          <li
-            className={[
-              "action-list-add-row",
-              readOnly || !addMenuItems ? "is-inert" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-hidden={readOnly || !addMenuItems ? true : undefined}
-          >
-            {addMenuItems ? (
-              <ActionPickerMenu
-                label={t("macros.menu.list.addAtPosition", {
-                  n: actions.length + 1,
-                })}
-                disabled={locked || readOnly}
-                items={addMenuItems}
-                open={readOnly ? false : addMenuOpen}
-                onOpenChange={readOnly ? undefined : onAddMenuOpenChange}
-                triggerClassName="caster-btn caster-action-list-add-btn"
-              />
-            ) : (
-              <span className="caster-action-list-add-btn-spacer" />
-            )}
-          </li>
-        ) : null}
       </ul>
-
-      {!readOnly && !locked && multiKeys.size > 1 ? (
-        <div className="action-list-bulk" role="toolbar" aria-label={t("macros.bulk.aria")}>
-          <span className="action-list-bulk-count">
-            {t("macros.bulk.selected", { n: multiKeys.size })}
-          </span>
-          <div className="action-list-bulk-actions">
-            {onMove || onMoveMany ? (
-              <>
-                <Tooltip content={t("macros.bulk.moveUp")} side="top">
-                  <button
-                    type="button"
-                    className="action-list-bulk-btn"
-                    aria-label={t("macros.bulk.moveUp")}
-                    onClick={() => {
-                      const paths = rows
-                        .filter((r) => multiKeys.has(pathKey(r.path)))
-                        .map((r) => r.path);
-                      if (onMoveMany) {
-                        onMoveMany(paths, -1);
-                        return;
-                      }
-                      for (const p of paths) onMove?.(p, -1);
-                    }}
-                  >
-                    <ArrowUp size={13} aria-hidden />
-                  </button>
-                </Tooltip>
-                <Tooltip content={t("macros.bulk.moveDown")} side="top">
-                  <button
-                    type="button"
-                    className="action-list-bulk-btn"
-                    aria-label={t("macros.bulk.moveDown")}
-                    onClick={() => {
-                      const paths = rows
-                        .filter((r) => multiKeys.has(pathKey(r.path)))
-                        .map((r) => r.path);
-                      if (onMoveMany) {
-                        onMoveMany(paths, 1);
-                        return;
-                      }
-                      for (const p of [...paths].reverse()) onMove?.(p, 1);
-                    }}
-                  >
-                    <ArrowDown size={13} aria-hidden />
-                  </button>
-                </Tooltip>
-              </>
-            ) : null}
-            {onDuplicate || onDuplicateMany ? (
-              <Tooltip content={t("macros.bulk.duplicate")} side="top">
-                <button
-                  type="button"
-                  className="action-list-bulk-btn"
-                  aria-label={t("macros.bulk.duplicate")}
-                  onClick={() => {
-                    const paths = rows
-                      .filter((r) => multiKeys.has(pathKey(r.path)))
-                      .map((r) => r.path);
-                    if (onDuplicateMany) {
-                      onDuplicateMany(paths);
-                    } else {
-                      for (const p of [...paths].reverse()) onDuplicate?.(p);
-                    }
-                    setMultiKeys(new Set());
-                  }}
-                >
-                  <Copy size={13} aria-hidden />
-                </button>
-              </Tooltip>
-            ) : null}
-            {onChangeAction ? (
-              <Tooltip content={t("macros.bulk.scaleDelaysTitle")} side="top">
-                <button
-                  type="button"
-                  className="action-list-bulk-btn"
-                  aria-label={t("macros.bulk.scaleDelays")}
-                  onClick={scaleSelectedDelays}
-                >
-                  <Clock size={13} aria-hidden />
-                  <Copy size={13} aria-hidden />
-                </button>
-              </Tooltip>
-            ) : null}
-            <Tooltip content={t("macros.bulk.delete")} side="top">
-              <button
-                type="button"
-                className="action-list-bulk-btn is-danger"
-                aria-label={t("macros.bulk.delete")}
-                onClick={() => void removeSelectedPaths()}
-              >
-                <Trash2 size={13} aria-hidden />
-              </button>
-            </Tooltip>
-            <Tooltip content={t("macros.bulk.clear")} side="top">
-              <button
-                type="button"
-                className="action-list-bulk-btn"
-                aria-label={t("macros.bulk.clear")}
-                onClick={() => {
-                  setMultiKeys(new Set());
-                  onClearSelection?.();
-                }}
-              >
-                <X size={14} aria-hidden />
-              </button>
-            </Tooltip>
-          </div>
-        </div>
-      ) : null}
 
       <ContextMenu
         open={rowCtx.open}
@@ -3483,11 +3444,14 @@ export function ActionList({
             <div
               className="action-list-drag-layer"
               style={{
-                position: "fixed",
+                position:
+                  getActionListDragClipHost(listRef.current) != null
+                    ? "absolute"
+                    : "fixed",
                 inset: 0,
-                zIndex: 2147483646,
+                zIndex: 40,
                 pointerEvents: "none",
-                overflow: "visible",
+                overflow: "hidden",
               }}
               aria-hidden
             >
@@ -3518,7 +3482,12 @@ export function ActionList({
                 <span ref={dropPillTextRef} />
               </div>
               <div
-                ref={ghostElRef}
+                ref={(node) => {
+                  ghostElRef.current = node;
+                  if (node) {
+                    placeGhost(ghostPosRef.current.x, ghostPosRef.current.y);
+                  }
+                }}
                 className="action-list-drag-ghost"
                 data-tone={ghost.tone}
                 style={{
@@ -3527,7 +3496,8 @@ export function ActionList({
                   left: 0,
                   zIndex: 2,
                   background: "#1b1b1e",
-                  transform: `translate3d(${ghostPosRef.current.x - ghost.offsetX}px, ${ghostPosRef.current.y - ghost.offsetY}px, 0)`,
+                  visibility: "hidden",
+                  transform: "translate3d(0, 0, 0)",
                 }}
               >
                 <span className="act-drag-dots" aria-hidden>
@@ -3550,7 +3520,7 @@ export function ActionList({
                 </span>
               </div>
             </div>,
-            document.body,
+            getActionListDragClipHost(listRef.current) ?? document.body,
           )
         : null}
     </div>

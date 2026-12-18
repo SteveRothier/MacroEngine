@@ -11,13 +11,13 @@ body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source)
   flex-direction: column;
 }
 
-/* Couche plein viewport : fantôme + barre de dépôt (DOM direct, sans setState). */
+/* Couche fantôme + barre de dépôt (DOM direct). Portée dans la carte liste. */
 .action-list-drag-layer {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 2147483646;
+  z-index: 40;
   pointer-events: none;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .action-list-drag-drop-line {

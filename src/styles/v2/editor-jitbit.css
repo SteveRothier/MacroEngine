@@ -8,38 +8,137 @@
   min-height: 0;
   flex: 1;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 100%;
+  margin-inline: auto;
   background: transparent;
   border: none;
   border-radius: 0;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .caster-root .action-list-workspace > .action-insert-palette,
 .caster-root .action-list-workspace > .action-insert-palette--categories,
 .caster-root .action-list-workspace > .action-insert-palette--toolstrip {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   background: var(--caster-bg-canvas);
   border: 1px solid var(--caster-border-subtle);
   border-radius: var(--caster-radius-md, 5px);
 }
 
-.caster-root .action-list-workspace-main {
+/*
+ * Overlay scroll host: chrome + full width. Native SB is clipped outside
+ * so COMMENTAIRE reaches the edge — no empty gutter, no column jump.
+ */
+.caster-root .caster-overlay-scroll-host,
+.caster-root .caster-overlay-scroll-host.action-list-workspace-main {
+  position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
   min-width: 0;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   background: var(--caster-bg-canvas);
   border: 1px solid var(--caster-border-subtle);
   border-radius: var(--caster-radius-md, 5px);
+  box-sizing: border-box;
+}
+
+.caster-root .caster-overlay-scroll-clip {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.caster-root .caster-overlay-scroll-clip > .caster-overlay-scroll.action-list-workspace-main {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Hide native lane (webkit only — never scrollbar-width on WebView2). */
+.caster-root .caster-overlay-scroll::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+.caster-root .caster-overlay-scroll::-webkit-scrollbar-track,
+.caster-root .caster-overlay-scroll::-webkit-scrollbar-thumb,
+.caster-root .caster-overlay-scroll::-webkit-scrollbar-button,
+.caster-root .caster-overlay-scroll::-webkit-scrollbar-corner {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+/* Match app scrollbar thumb; track stays transparent so rows reach the edge. */
+.caster-root .caster-overlay-scroll-track {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--caster-scrollbar-size, 8px);
+  z-index: 6;
+  pointer-events: none;
+  background: transparent;
+}
+
+.caster-root .caster-overlay-scroll-thumb {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  min-height: 24px;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: var(--caster-scrollbar-thumb, #3a3a3a);
+  pointer-events: auto;
+  cursor: default;
+  touch-action: none;
+}
+
+.caster-root .caster-overlay-scroll-thumb:hover,
+.caster-root .caster-overlay-scroll-thumb:active {
+  background: var(--caster-scrollbar-thumb-hover, #525252);
 }
 
 .caster-root .action-list-shell {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
   min-height: 100%;
   background: transparent;
+  box-sizing: border-box;
+}
+
+.caster-root .caster-overlay-scroll .action-list.action-list--listview,
+.caster-root .caster-overlay-scroll .action-list.action-list--listview > li {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .caster-root .action-list-marquee {
@@ -1053,12 +1152,6 @@ body.action-list-is-marquee {
   padding: 0 var(--alv-pad-x) 0 var(--alv-pad-left) !important;
 }
 
-.caster-root .action-list--listview .action-list-add-row {
-  padding-left: var(--alv-pad-left) !important;
-  padding-right: var(--alv-pad-x) !important;
-  margin: 0 !important;
-}
-
 .caster-root .action-list--listview input.action-list-cell-input:hover,
 .caster-root .action-list--listview input.action-list-cell-input:focus {
   border-color: transparent;
@@ -1210,7 +1303,6 @@ body.action-list-is-marquee {
 }
 
 .caster-root .action-list--listview > .action-list-item:hover > .act-drag-handle,
-.caster-root .action-list--listview > .action-list-item.selected > .act-drag-handle,
 .caster-root .action-list--listview > .action-list-item:focus-within > .act-drag-handle {
   opacity: 0.85;
   pointer-events: auto;
@@ -1340,16 +1432,22 @@ body.action-list-is-marquee {
   position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
   min-width: 0;
   min-height: 0;
   flex: 1;
   height: 100%;
 }
 
-.caster-seq-panel--list-first .caster-seq-scroll {
+.caster-seq-panel--list-first .caster-seq-scroll,
+.caster-seq-panel--list-first > .caster-seq-scroll {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  width: 100%;
+  max-width: 100%;
+  /* Stage only — scrolling lives on .action-list-workspace-main */
+  overflow: hidden;
+  scrollbar-gutter: auto;
   background: var(--caster-bg-canvas);
 }
 

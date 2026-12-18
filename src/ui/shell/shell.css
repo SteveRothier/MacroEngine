@@ -1498,9 +1498,15 @@ button.caster-sidebar-item,
 .caster-stage {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   background: var(--caster-bg-canvas);
+}
+
+.caster-stage:has(> .caster-macro-editor),
+.caster-stage:has(.caster-macro-editor) {
+  overflow: hidden;
 }
 
 .caster-stage > * {
@@ -5694,6 +5700,7 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 
 .caster-editor-layout--full > .caster-seq-panel {
   width: 100%;
+  max-width: 100%;
 }
 
 /* L2: macro property chips under titlebar */
@@ -5847,8 +5854,6 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  /* Reserve scrollbar track so expanding « Avancé » does not shift the list. */
-  scrollbar-gutter: stable;
 }
 
 /* Soft load: dim list body only — keep insert rail / chrome crisp. */
@@ -5864,6 +5869,8 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 .caster-seq-scroll > .caster-seq-loading {
   /* Workspace card fills the padded stage */
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
   box-sizing: border-box;
 }
@@ -6495,40 +6502,6 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   margin: auto;
 }
 
-.caster-root .action-list li.action-list-add-row {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  /* Extra bottom pad lifts the button; keeps stuck/unstuck aligned */
-  margin: 0;
-  padding: 8px 20px var(--caster-space-4);
-  background: transparent;
-  border-top: none;
-  box-shadow: none;
-  box-sizing: border-box;
-}
-
-.caster-root .action-list li.action-list-add-row .caster-action-list-add-btn {
-  width: 100%;
-  justify-content: center;
-  height: 28px;
-  font-weight: 550;
-  font-size: 12px;
-  border: 1px dashed color-mix(in srgb, var(--caster-accent) 40%, var(--caster-border-subtle));
-  background: transparent;
-  color: var(--caster-text-secondary);
-  border-radius: var(--caster-radius-md);
-}
-
-.caster-root .action-list li.action-list-add-row .caster-action-list-add-btn:hover:not(:disabled) {
-  background: var(--caster-accent-soft);
-  color: var(--caster-text-primary);
-  border-color: var(--caster-accent);
-}
-
 /* Sequence list - themed to caster (overrides legacy App.css / ui.css) */
 .caster-root .action-list {
   list-style: none;
@@ -6910,8 +6883,8 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   height: 10px;
   margin: 0;
 }
+/* Hover/focus only — not .selected (multi-select flooded the gutter with dots). */
 .caster-root .action-list.action-list--listview > li.action-list-item:hover > .act-drag-handle,
-.caster-root .action-list.action-list--listview > li.action-list-item.selected > .act-drag-handle,
 .caster-root .action-list.action-list--listview > li.action-list-item:focus-within > .act-drag-handle {
   opacity: 0.85;
   pointer-events: auto;
@@ -8534,10 +8507,16 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 .caster-seq-panel--list-first > .caster-seq-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  /* Equal L/R inset — no stable gutter (it skewed the right margin) */
+  width: 100%;
+  max-width: 100%;
+  /* Same inset left and right — card centered in the editor pane */
   padding: var(--caster-space-2) var(--caster-space-3);
   box-sizing: border-box;
+  overflow: hidden;
   scrollbar-gutter: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .caster-seq-panel--list-first > .macro-editor-bottom-panel {
@@ -9173,7 +9152,6 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
 }
 
 .caster-root .action-list-item:hover .act-drag-handle,
-.caster-root .action-list-item.selected .act-drag-handle,
 .caster-root .action-list-item:focus-within .act-drag-handle,
 body.action-list-is-dragging .caster-root .action-list-item .act-drag-handle {
   opacity: 0.72;
@@ -9203,17 +9181,6 @@ body.action-list-is-dragging .caster-root .action-list-item .act-drag-handle {
   visibility: hidden;
   pointer-events: none;
   cursor: default;
-}
-
-.caster-root .action-list li.action-list-add-row.is-inert {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.caster-root .action-list li.action-list-add-row .caster-action-list-add-btn-spacer {
-  display: block;
-  width: 100%;
-  height: 34px;
 }
 
 .caster-root .action-list-branch-slot-add-wrap {
@@ -9287,75 +9254,6 @@ body.action-list-is-dragging .caster-root .action-list-item .act-drag-handle {
   font-variant-numeric: tabular-nums;
   font-weight: 450;
   color: var(--caster-text-muted);
-}
-
-.action-list-bulk {
-  box-sizing: border-box;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin: 6px 10px 8px;
-  padding: 3px 4px 3px 8px;
-  min-width: 0;
-  min-height: 32px;
-  border: 1px solid color-mix(in srgb, var(--caster-accent) 28%, transparent);
-  border-radius: var(--caster-radius-md);
-  background: color-mix(in srgb, var(--caster-accent) 10%, var(--caster-bg-secondary));
-  color: var(--caster-text-secondary);
-}
-
-.action-list-bulk-count {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--caster-text-primary);
-}
-
-.action-list-bulk-actions {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 1px;
-  flex: 0 0 auto;
-}
-
-.action-list-bulk-btn {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  min-height: 26px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: var(--caster-radius-sm);
-  background: transparent;
-  color: var(--caster-text-secondary);
-  cursor: pointer;
-}
-
-.action-list-bulk-btn:hover {
-  background: color-mix(in srgb, var(--caster-text-primary) 9%, transparent);
-  color: var(--caster-text-primary);
-}
-
-.action-list-bulk-btn.is-danger:hover {
-  background: color-mix(in srgb, #e5484d 16%, transparent);
-  color: #e5484d;
-}
-
-.action-list-bulk-btn:focus-visible {
-  outline: 1px solid var(--caster-accent);
-  outline-offset: -1px;
 }
 
 .caster-root .action-list li.action-list-item.selected .act-params,
