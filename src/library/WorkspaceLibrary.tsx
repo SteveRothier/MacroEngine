@@ -1169,6 +1169,28 @@ export function WorkspaceLibrary({
     return activeKey;
   }
 
+  function onLibraryKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (editingKey) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      const t = e.target;
+      if (
+        t instanceof HTMLElement &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.tagName === "SELECT" ||
+          t.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const keys = visibleItemRows.map(rowDomKey);
+      if (keys.length === 0) return;
+      setSelectedKeys(new Set(keys));
+      selectionAnchorRef.current = keys[0] ?? null;
+    }
+  }
+
   function onTreeKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (editingKey) return;
     if (e.key === "Escape" && selectedKeys.size > 0) {
@@ -1294,6 +1316,7 @@ export function WorkspaceLibrary({
       )}
       onContextMenu={openEmptyMenu}
       onPointerDown={onLibraryPointerDown}
+      onKeyDown={onLibraryKeyDown}
     >
       <div className="caster-lib-chrome">
         <div className="caster-lib-chrome-head">

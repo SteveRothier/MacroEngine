@@ -2389,7 +2389,26 @@ export function ActionList({
   }, [dragFrom]);
 
   useEffect(() => {
-    if (locked || multiKeys.size < 1) return;
+    if (locked) return;
+    function eventInMacroEditor(e: Event): boolean {
+      const node =
+        e.target instanceof Node
+          ? e.target
+          : document.activeElement instanceof Node
+            ? document.activeElement
+            : null;
+      if (!node) return false;
+      if (node instanceof Element && node.closest(".caster-library-pane")) {
+        return false;
+      }
+      const list = listRef.current;
+      if (!list) return false;
+      const editor =
+        list.closest(".caster-macro-editor") ??
+        list.closest(".action-list-shell") ??
+        list.closest(".caster-stage");
+      return Boolean(editor?.contains(node));
+    }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape" && disclosureKey) {
         e.preventDefault();
@@ -2397,7 +2416,23 @@ export function ActionList({
         return;
       }
       if (isEditableTarget(e.target)) return;
+      if (!eventInMacroEditor(e)) return;
       const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && (e.key === "a" || e.key === "A")) {
+        e.preventDefault();
+        const visible = rows.filter(
+          (r) => !isDescendantOfCollapsed(r.path, collapsedControls),
+        );
+        if (visible.length === 0) return;
+        const keys = visible.map((r) => pathKey(r.path));
+        setMultiKeys(new Set(keys));
+        multiAnchorRef.current = keys[0] ?? null;
+        onSelectRef.current(visible[visible.length - 1]!.path);
+        return;
+      }
+
+      if (multiKeys.size < 1) return;
       const primary =
         selectedPath ??
         rows.find((r) => multiKeys.has(pathKey(r.path)))?.path ??
