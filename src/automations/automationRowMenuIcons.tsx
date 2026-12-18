@@ -1,15 +1,11 @@
 import {
-  ArrowRightLeft,
   Copy,
   Download,
   Folder,
   FolderOpen,
   History,
-  Link2,
   Lock,
   LockOpen,
-  MousePointer2,
-  Palette,
   PenLine,
   Play,
   Star,
@@ -33,11 +29,7 @@ export function automationRowMenuIcons(): NonNullable<
     reveal: <FolderOpen size={14} aria-hidden />,
     goToFolder: <Folder size={14} aria-hidden />,
     history: <History size={14} aria-hidden />,
-    convert: <ArrowRightLeft size={14} aria-hidden />,
-    convertMacro: <Link2 size={14} aria-hidden />,
-    convertClicker: <MousePointer2 size={14} aria-hidden />,
     export: <Download size={14} aria-hidden />,
     delete: <Trash2 size={14} aria-hidden />,
-    iconColor: <Palette size={14} aria-hidden />,
   };
 }

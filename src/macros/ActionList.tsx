@@ -2,12 +2,14 @@ import {
   lazy,
   memo,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -435,7 +437,7 @@ const MemoBranchSlot = memo(function MemoBranchSlot({
   readOnly: boolean;
   disabled: boolean;
   t: TFunction;
-  onOpenBranchCtx: (e: ReactMouseEvent) => void;
+  onOpenBranchCtx: (item: BranchSlotItem, e: ReactMouseEvent) => void;
   onAddToBranch?: (
     parent: ActionPath,
     branch: BranchKey,
@@ -461,7 +463,7 @@ const MemoBranchSlot = memo(function MemoBranchSlot({
           ? (e) => {
               e.preventDefault();
               e.stopPropagation();
-              onOpenBranchCtx(e);
+              onOpenBranchCtx(item, e);
             }
           : undefined
       }
@@ -496,6 +498,399 @@ const MemoBranchSlot = memo(function MemoBranchSlot({
         ) : null}
       </span>
     </li>
+  );
+});
+
+type ActionRowProps = {
+  row: FlatRow;
+  flatIndex: number;
+  selected: boolean;
+  active: boolean;
+  controlCollapsed: boolean;
+  propsMounted: boolean;
+  propsExpanded: boolean;
+  isControlFlow: boolean;
+  canDisclose: boolean;
+  canEdit: boolean;
+  tone: string;
+  typeLabel: string;
+  valueLabel: string;
+  noteValue: string;
+  siblingIdx: number;
+  locked: boolean;
+  readOnly: boolean;
+  disabled: boolean;
+  isDragSource: boolean;
+  inDragPath: boolean;
+  isPulsing: boolean;
+  hasError: boolean;
+  t: TFunction;
+  suppressClickRef: MutableRefObject<boolean>;
+  marqueeGuardRef: MutableRefObject<boolean>;
+  onSelectRow: (path: ActionPath, e: ReactMouseEvent) => void;
+  onOpenRowCtx: (path: ActionPath, e: ReactMouseEvent) => void;
+  onToggleCollapse: (path: ActionPath) => void;
+  onToggleDisclosure: (rowKey: string, path: ActionPath) => void;
+  onNoteChange: (path: ActionPath, action: MacroAction, note: string) => void;
+  onDragHandlePointerDown: (flatIndex: number, e: ReactPointerEvent) => void;
+  onAddToBranch?: (
+    parent: ActionPath,
+    branch: BranchKey,
+    kind: MacroAction["type"],
+  ) => void;
+};
+
+const ActionRow = memo(function ActionRow({
+  row,
+  flatIndex,
+  selected,
+  active,
+  controlCollapsed,
+  propsMounted,
+  propsExpanded,
+  isControlFlow,
+  canDisclose,
+  canEdit,
+  tone,
+  typeLabel,
+  valueLabel,
+  noteValue,
+  siblingIdx,
+  locked,
+  readOnly,
+  disabled,
+  isDragSource,
+  inDragPath,
+  isPulsing,
+  hasError,
+  t,
+  suppressClickRef,
+  marqueeGuardRef,
+  onSelectRow,
+  onOpenRowCtx,
+  onToggleCollapse,
+  onToggleDisclosure,
+  onNoteChange,
+  onDragHandlePointerDown,
+  onAddToBranch,
+}: ActionRowProps) {
+  const rowKey = pathKey(row.path);
+  return (
+      <li
+        data-action-path={rowKey}
+        className={[
+          "action-list-item",
+          "action-list-item--linear",
+          "action-list-item--listview",
+          "has-hover-reveal",
+          selected ? "selected" : "",
+          active ? "active" : "",
+          row.depth > 0 ? "nested" : "",
+          row.branchLabel === "then" || row.branchLabel === "body"
+            ? "branch-then"
+            : "",
+          row.branchLabel === "else" ? "branch-else" : "",
+          isControlFlow ? "action-list-control-row" : "",
+          controlCollapsed ? "is-collapsed" : "",
+          propsMounted ? "is-props-open" : "",
+          !actionIsEnabled(row.action) ? "is-step-disabled" : "",
+          row.action.breakpoint ? "has-breakpoint" : "",
+          isPulsing ? "caster-motion-pulse-once" : "",
+          hasError ? "has-error" : "",
+          isDragSource ? "is-drag-source" : "",
+          inDragPath ? "is-drag-gesture" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={{ ["--nest-depth" as string]: row.depth }}
+        data-nest-depth={
+          row.depth > 0 ? Math.min(row.depth, 8) : undefined
+        }
+        data-list-index={flatIndex}
+        data-list-path={rowKey}
+        data-action-id={row.action.id}
+        data-tone={tone}
+        role="row"
+        aria-rowindex={flatIndex + 1}
+        aria-selected={selected}
+        onClick={(e) => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          const el = e.target as HTMLElement;
+          if (el.closest(".row-ops")) return;
+          if (el.closest("input, select, textarea, button, label")) {
+            return;
+          }
+          onSelectRow(row.path, e);
+        }}
+        onContextMenu={
+          !disabled
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpenRowCtx(row.path, e);
+              }
+            : undefined
+        }
+        {...(isControlFlow
+          ? { "aria-expanded": !controlCollapsed }
+          : canDisclose
+            ? { "aria-expanded": propsExpanded }
+            : {})}
+      >
+        <span
+          className={[
+            "act-drag-handle",
+            locked || readOnly ? "is-inert" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          role="button"
+          tabIndex={-1}
+          aria-hidden={locked || readOnly ? true : undefined}
+          aria-label={
+            locked || readOnly
+              ? undefined
+              : t("macros.menu.list.dragHandle")
+          }
+          title={
+            locked || readOnly
+              ? undefined
+              : t("macros.menu.list.dragHandle")
+          }
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={
+            locked || readOnly
+              ? undefined
+              : (ev) => onDragHandlePointerDown(flatIndex, ev)
+          }
+        >
+          <span className="act-drag-dots" aria-hidden>
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
+          </span>
+        </span>
+        <div className="action-list-item-main">
+          <span className="idx">{padIndex(siblingIdx + 1)}</span>
+          <span
+            className={[
+              "lbl",
+              "act-type-cell",
+              "act-col--command",
+              canDisclose && canEdit && !isControlFlow
+                ? "act-col--command-editable"
+                : "",
+              propsExpanded ? "is-open" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (suppressClickRef.current || marqueeGuardRef.current) {
+                suppressClickRef.current = false;
+                return;
+              }
+              onSelectRow(row.path, e);
+              if (!canEdit || !canDisclose || isControlFlow) return;
+              if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+              onToggleDisclosure(rowKey, row.path);
+            }}
+          >
+            <NestRails depth={row.depth} />
+            {isControlFlow && !controlCollapsed ? (
+              <NestStem depth={row.depth} />
+            ) : null}
+            {isControlFlow ? (
+              <button
+                type="button"
+                className={[
+                  "act-icon",
+                  "act-nest-fold",
+                  controlCollapsed ? "is-collapsed" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                aria-label={
+                  controlCollapsed
+                    ? t("macros.params.expandBlock")
+                    : t("macros.params.collapseBlock")
+                }
+                aria-expanded={!controlCollapsed}
+                disabled={locked || readOnly}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCollapse(row.path);
+                }}
+              >
+                <ActionTypeIcon type={row.action.type} />
+              </button>
+            ) : (
+              <span className="act-icon" aria-hidden>
+                <ActionTypeIcon type={row.action.type} />
+              </span>
+            )}
+            <span className="act-type">{typeLabel}</span>
+            {hasError ? (
+              <AlertTriangle
+                size={12}
+                className="act-row-warn"
+                aria-hidden
+              />
+            ) : null}
+          </span>
+          <div
+            className={[
+              "act-col",
+              "act-col--value",
+              canDisclose && canEdit && !isControlFlow
+                ? "act-col--value-editable"
+                : "",
+              propsExpanded ? "is-open" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            onClick={(e) => {
+              if (!canEdit || !canDisclose || isControlFlow) return;
+              e.stopPropagation();
+              if (suppressClickRef.current || marqueeGuardRef.current) {
+                suppressClickRef.current = false;
+                return;
+              }
+              onSelectRow(row.path, e);
+              if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+              onToggleDisclosure(rowKey, row.path);
+            }}
+          >
+            {row.action.type === "meta.group" ? (
+              <span className="act-group-value">
+                <span
+                  className="act-group-swatch"
+                  style={{
+                    background:
+                      cssColorOrFallback(row.action.color) ??
+                      "var(--caster-text-muted)",
+                  }}
+                  aria-hidden
+                />
+                <span
+                  className="act-params-summary"
+                  title={
+                    row.action.name.trim() ||
+                    t("macros.action.title.metaGroup")
+                  }
+                >
+                  {row.action.name.trim() ||
+                    t("macros.action.title.metaGroup")}
+                </span>
+              </span>
+            ) : row.action.type === "control.if" ||
+              row.action.type === "control.while" ? (
+              <span className="act-group-value">
+                <span
+                  className="act-group-swatch act-group-swatch--logic"
+                  aria-hidden
+                />
+                <span
+                  className="act-params-summary"
+                  title={
+                    actionListDetail(row.action, t) || undefined
+                  }
+                >
+                  {actionListDetail(row.action, t) || "—"}
+                </span>
+              </span>
+            ) : (
+              <span className="act-params-summary" title={valueLabel}>
+                {valueLabel}
+              </span>
+            )}
+          </div>
+          <span
+            className="act-col act-col--code"
+            title={actionListCode(row.action.type)}
+          >
+            {actionListCode(row.action.type)}
+          </span>
+          <div className="act-col act-col--comment">
+            {canEdit ? (
+              <input
+                className="action-list-cell-input"
+                disabled={locked || readOnly}
+                value={noteValue}
+                aria-label={t("macros.menu.list.headComment")}
+                onChange={(e) => {
+                  onNoteChange(row.path, row.action, e.target.value);
+                }}
+                onClick={(e) => e.stopPropagation()}
+              />
+            ) : noteValue ? (
+              <span className="act-params-summary" title={noteValue}>
+                {noteValue}
+              </span>
+            ) : (
+              <span className="act-xy-empty" aria-hidden>
+                —
+              </span>
+            )}
+          </div>
+          <div
+            className={[
+              "row-ops",
+              isControlFlow &&
+              (row.action.type === "control.while" ||
+                row.action.type === "meta.group")
+                ? ""
+                : "hover-reveal",
+              readOnly ? "is-inert" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-hidden={readOnly ? true : undefined}
+          >
+            {isControlFlow &&
+            onAddToBranch &&
+            (row.action.type === "control.while" ||
+              row.action.type === "meta.group") ? (
+              <ActionPickerMenu
+                label={t("macros.params.addToBranch")}
+                disabled={locked || readOnly}
+                items={buildActionAddMenu(
+                  (kind) => onAddToBranch(row.path, "body", kind),
+                  t,
+                )}
+                triggerContent={<Plus size={14} aria-hidden />}
+                triggerClassName="icon-ghost action-list-parent-add"
+              />
+            ) : null}
+            <button
+              type="button"
+              className="icon-ghost"
+              disabled={locked || readOnly}
+              tabIndex={readOnly ? -1 : undefined}
+              title={t("macros.menu.list.moreTitle")}
+              aria-label={t("macros.menu.list.moreTitle")}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (locked || readOnly) return;
+                onOpenRowCtx(row.path, e);
+              }}
+            >
+              <MoreHorizontal size={14} aria-hidden />
+            </button>
+          </div>
+        </div>
+        {isDragSource ? (
+          <div className="action-list-drag-origin" aria-hidden>
+            {t("macros.menu.list.dragOriginHint")}
+          </div>
+        ) : null}
+      </li>
   );
 });
 
@@ -1057,6 +1452,22 @@ export function ActionList({
   const onReorderRef = useRef(onReorder);
   const onRemoveRef = useRef(onRemove);
   const onPasteAfterRef = useRef(onPasteAfter);
+  const openBranchCtxRef = useRef<
+    (item: BranchSlotItem, e: ReactMouseEvent) => void
+  >(() => {});
+  openBranchCtxRef.current = (item, e) => {
+    setCtxBranch({
+      parentPath: item.parentPath,
+      branch: item.branch,
+      count: item.count,
+    });
+    branchCtx.openFromEvent(e);
+  };
+  const onOpenBranchCtx = useCallback(
+    (item: BranchSlotItem, e: ReactMouseEvent) =>
+      openBranchCtxRef.current(item, e),
+    [],
+  );
   const marqueeSessionRef = useRef<{
     pointerId: number;
     startX: number;
@@ -2378,6 +2789,62 @@ export function ActionList({
     window.addEventListener("pointercancel", onUp);
   }
 
+  const selectRowRef = useRef(selectRow);
+  selectRowRef.current = selectRow;
+  const onSelectRow = useCallback((path: ActionPath, e: ReactMouseEvent) => {
+    selectRowRef.current(path, e);
+  }, []);
+
+  const openRowCtxRef = useRef<(path: ActionPath, e: ReactMouseEvent) => void>(
+    () => {},
+  );
+  openRowCtxRef.current = (path, e) => {
+    setCtxPath(path);
+    rowCtx.openFromEvent(e);
+  };
+  const onOpenRowCtx = useCallback((path: ActionPath, e: ReactMouseEvent) => {
+    openRowCtxRef.current(path, e);
+  }, []);
+
+  const toggleCollapseRef = useRef(toggleControlCollapse);
+  toggleCollapseRef.current = toggleControlCollapse;
+  const onToggleCollapse = useCallback((path: ActionPath) => {
+    toggleCollapseRef.current(path);
+  }, []);
+
+  const toggleDisclosureRef = useRef<(rowKey: string, path: ActionPath) => void>(
+    () => {},
+  );
+  toggleDisclosureRef.current = (rowKey, path) => {
+    if (disclosureKey === rowKey) {
+      closeDisclosure();
+    } else {
+      forceOpenDisclosure(rowKey, path);
+    }
+  };
+  const onToggleDisclosure = useCallback(
+    (rowKey: string, path: ActionPath) => {
+      toggleDisclosureRef.current(rowKey, path);
+    },
+    [],
+  );
+
+  const onNoteChange = useCallback(
+    (path: ActionPath, action: MacroAction, note: string) => {
+      onChangeAction?.(path, { ...action, note: note || undefined });
+    },
+    [onChangeAction],
+  );
+
+  const dragHandleRef = useRef(onHandlePointerDown);
+  dragHandleRef.current = onHandlePointerDown;
+  const onDragHandlePointerDownStable = useCallback(
+    (flatIndex: number, e: ReactPointerEvent) => {
+      dragHandleRef.current(flatIndex, e);
+    },
+    [],
+  );
+
   const clearSelectionIfBackground = (target: EventTarget | null) => {
     if (suppressClickRef.current || marqueeGuardRef.current) return;
     if (!onClearSelection || !selectedPath) return;
@@ -2582,14 +3049,7 @@ export function ActionList({
                 readOnly={Boolean(readOnly)}
                 disabled={Boolean(disabled)}
                 t={t}
-                onOpenBranchCtx={(e) => {
-                  setCtxBranch({
-                    parentPath: item.parentPath,
-                    branch: item.branch,
-                    count: item.count,
-                  });
-                  branchCtx.openFromEvent(e);
-                }}
+                onOpenBranchCtx={onOpenBranchCtx}
                 onAddToBranch={onAddToBranch}
               />
             );
@@ -2626,343 +3086,41 @@ export function ActionList({
           const canEdit = Boolean(onChangeAction) && !locked && !readOnly;
 
           return (
-              <li
-                key={rowKey}
-                data-action-path={rowKey}
-                className={[
-                  "action-list-item",
-                  "action-list-item--linear",
-                  "action-list-item--listview",
-                  "has-hover-reveal",
-                  pathsEqual(selectedPath, row.path) ||
-                  multiKeys.has(rowKey)
-                    ? "selected"
-                    : "",
-                  pathsEqual(activePath, row.path) ? "active" : "",
-                  row.depth > 0 ? "nested" : "",
-                  row.branchLabel === "then" || row.branchLabel === "body"
-                    ? "branch-then"
-                    : "",
-                  row.branchLabel === "else" ? "branch-else" : "",
-                  isControlFlow ? "action-list-control-row" : "",
-                  controlCollapsed ? "is-collapsed" : "",
-                  propsMounted ? "is-props-open" : "",
-                  !actionIsEnabled(row.action) ? "is-step-disabled" : "",
-                  row.action.breakpoint ? "has-breakpoint" : "",
-                  pulsePathKey === rowKey ? "caster-motion-pulse-once" : "",
-                  rowErrors.length > 0 ? "has-error" : "",
-                  dragFromId != null && dragFromId === row.action.id
-                    ? "is-drag-source"
-                    : "",
-                  inDragPath ? "is-drag-gesture" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                style={{ ["--nest-depth" as string]: row.depth }}
-                data-nest-depth={
-                  row.depth > 0 ? Math.min(row.depth, 8) : undefined
-                }
-                data-list-index={flatIndex}
-                data-list-path={rowKey}
-                data-action-id={row.action.id}
-                data-tone={tone}
-                role="row"
-                aria-rowindex={flatIndex + 1}
-                aria-selected={
-                  pathsEqual(selectedPath, row.path) || multiKeys.has(rowKey)
-                }
-                onClick={(e) => {
-                  if (suppressClickRef.current) {
-                    suppressClickRef.current = false;
-                    return;
-                  }
-                  const el = e.target as HTMLElement;
-                  if (el.closest(".row-ops")) return;
-                  if (el.closest("input, select, textarea, button, label")) {
-                    return;
-                  }
-                  selectRow(row.path, e);
-                }}
-                onContextMenu={
-                  !disabled
-                    ? (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setCtxPath(row.path);
-                        rowCtx.openFromEvent(e);
-                      }
-                    : undefined
-                }
-                {...(isControlFlow
-                  ? { "aria-expanded": !controlCollapsed }
-                  : canDisclose
-                    ? { "aria-expanded": propsExpanded }
-                    : {})}
-              >
-                <span
-                  className={[
-                    "act-drag-handle",
-                    locked || readOnly ? "is-inert" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  role="button"
-                  tabIndex={-1}
-                  aria-hidden={locked || readOnly ? true : undefined}
-                  aria-label={
-                    locked || readOnly
-                      ? undefined
-                      : t("macros.menu.list.dragHandle")
-                  }
-                  title={
-                    locked || readOnly
-                      ? undefined
-                      : t("macros.menu.list.dragHandle")
-                  }
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={
-                    locked || readOnly
-                      ? undefined
-                      : (ev) => onHandlePointerDown(flatIndex, ev)
-                  }
-                >
-                  <span className="act-drag-dots" aria-hidden>
-                    <span />
-                    <span />
-                    <span />
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                </span>
-                <div className="action-list-item-main">
-                  <span className="idx">{padIndex(siblingIdx + 1)}</span>
-                  <span
-                    className={[
-                      "lbl",
-                      "act-type-cell",
-                      "act-col--command",
-                      canDisclose && canEdit && !isControlFlow
-                        ? "act-col--command-editable"
-                        : "",
-                      propsExpanded ? "is-open" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (suppressClickRef.current || marqueeGuardRef.current) {
-                        suppressClickRef.current = false;
-                        return;
-                      }
-                      selectRow(row.path, e);
-                      if (!canEdit || !canDisclose || isControlFlow) return;
-                      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-                      if (disclosureKey === rowKey) {
-                        closeDisclosure();
-                      } else {
-                        forceOpenDisclosure(rowKey, row.path);
-                      }
-                    }}
-                  >
-                    <NestRails depth={row.depth} />
-                    {isControlFlow && !controlCollapsed ? (
-                      <NestStem depth={row.depth} />
-                    ) : null}
-                    {isControlFlow ? (
-                      <button
-                        type="button"
-                        className={[
-                          "act-icon",
-                          "act-nest-fold",
-                          controlCollapsed ? "is-collapsed" : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        aria-label={
-                          controlCollapsed
-                            ? t("macros.params.expandBlock")
-                            : t("macros.params.collapseBlock")
-                        }
-                        aria-expanded={!controlCollapsed}
-                        disabled={locked || readOnly}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleControlCollapse(row.path);
-                        }}
-                      >
-                        <ActionTypeIcon type={row.action.type} />
-                      </button>
-                    ) : (
-                      <span className="act-icon" aria-hidden>
-                        <ActionTypeIcon type={row.action.type} />
-                      </span>
-                    )}
-                    <span className="act-type">{typeLabel}</span>
-                    {rowErrors.length > 0 ? (
-                      <AlertTriangle
-                        size={12}
-                        className="act-row-warn"
-                        aria-hidden
-                      />
-                    ) : null}
-                  </span>
-                  <div
-                    className={[
-                      "act-col",
-                      "act-col--value",
-                      canDisclose && canEdit && !isControlFlow
-                        ? "act-col--value-editable"
-                        : "",
-                      propsExpanded ? "is-open" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    onClick={(e) => {
-                      if (!canEdit || !canDisclose || isControlFlow) return;
-                      e.stopPropagation();
-                      if (suppressClickRef.current || marqueeGuardRef.current) {
-                        suppressClickRef.current = false;
-                        return;
-                      }
-                      selectRow(row.path, e);
-                      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-                      if (disclosureKey === rowKey) {
-                        closeDisclosure();
-                      } else {
-                        forceOpenDisclosure(rowKey, row.path);
-                      }
-                    }}
-                  >
-                    {row.action.type === "meta.group" ? (
-                      <span className="act-group-value">
-                        <span
-                          className="act-group-swatch"
-                          style={{
-                            background:
-                              cssColorOrFallback(row.action.color) ??
-                              "var(--caster-text-muted)",
-                          }}
-                          aria-hidden
-                        />
-                        <span
-                          className="act-params-summary"
-                          title={
-                            row.action.name.trim() ||
-                            t("macros.action.title.metaGroup")
-                          }
-                        >
-                          {row.action.name.trim() ||
-                            t("macros.action.title.metaGroup")}
-                        </span>
-                      </span>
-                    ) : row.action.type === "control.if" ||
-                      row.action.type === "control.while" ? (
-                      <span className="act-group-value">
-                        <span
-                          className="act-group-swatch act-group-swatch--logic"
-                          aria-hidden
-                        />
-                        <span
-                          className="act-params-summary"
-                          title={
-                            actionListDetail(row.action, t) || undefined
-                          }
-                        >
-                          {actionListDetail(row.action, t) || "—"}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="act-params-summary" title={valueLabel}>
-                        {valueLabel}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className="act-col act-col--code"
-                    title={actionListCode(row.action.type)}
-                  >
-                    {actionListCode(row.action.type)}
-                  </span>
-                  <div className="act-col act-col--comment">
-                    {canEdit ? (
-                      <input
-                        className="action-list-cell-input"
-                        disabled={locked || readOnly}
-                        value={noteValue}
-                        aria-label={t("macros.menu.list.headComment")}
-                        onChange={(e) => {
-                          const note = e.target.value;
-                          onChangeAction!(row.path, {
-                            ...row.action,
-                            note: note || undefined,
-                          });
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    ) : noteValue ? (
-                      <span className="act-params-summary" title={noteValue}>
-                        {noteValue}
-                      </span>
-                    ) : (
-                      <span className="act-xy-empty" aria-hidden>
-                        —
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className={[
-                      "row-ops",
-                      isControlFlow &&
-                      (row.action.type === "control.while" ||
-                        row.action.type === "meta.group")
-                        ? ""
-                        : "hover-reveal",
-                      readOnly ? "is-inert" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    aria-hidden={readOnly ? true : undefined}
-                  >
-                    {isControlFlow &&
-                    onAddToBranch &&
-                    (row.action.type === "control.while" ||
-                      row.action.type === "meta.group") ? (
-                      <ActionPickerMenu
-                        label={t("macros.params.addToBranch")}
-                        disabled={locked || readOnly}
-                        items={buildActionAddMenu(
-                          (kind) => onAddToBranch(row.path, "body", kind),
-                          t,
-                        )}
-                        triggerContent={<Plus size={14} aria-hidden />}
-                        triggerClassName="icon-ghost action-list-parent-add"
-                      />
-                    ) : null}
-                    <button
-                      type="button"
-                      className="icon-ghost"
-                      disabled={locked || readOnly}
-                      tabIndex={readOnly ? -1 : undefined}
-                      title={t("macros.menu.list.moreTitle")}
-                      aria-label={t("macros.menu.list.moreTitle")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (locked || readOnly) return;
-                        setCtxPath(row.path);
-                        rowCtx.openFromEvent(e);
-                      }}
-                    >
-                      <MoreHorizontal size={14} aria-hidden />
-                    </button>
-                  </div>
-                </div>
-                {dragFromId != null && dragFromId === row.action.id ? (
-                  <div className="action-list-drag-origin" aria-hidden>
-                    {t("macros.menu.list.dragOriginHint")}
-                  </div>
-                ) : null}
-              </li>
+            <ActionRow
+              key={rowKey}
+              row={row}
+              flatIndex={flatIndex}
+              selected={pathsEqual(selectedPath, row.path) || multiKeys.has(rowKey)}
+              active={pathsEqual(activePath, row.path)}
+              controlCollapsed={Boolean(controlCollapsed)}
+              propsMounted={propsMounted}
+              propsExpanded={propsExpanded}
+              isControlFlow={isControlFlow}
+              canDisclose={canDisclose}
+              canEdit={canEdit}
+              tone={tone}
+              typeLabel={typeLabel}
+              valueLabel={valueLabel}
+              noteValue={noteValue}
+              siblingIdx={siblingIdx}
+              locked={Boolean(locked)}
+              readOnly={Boolean(readOnly)}
+              disabled={Boolean(disabled)}
+              isDragSource={dragFromId != null && dragFromId === row.action.id}
+              inDragPath={inDragPath}
+              isPulsing={pulsePathKey === rowKey}
+              hasError={rowErrors.length > 0}
+              t={t}
+              suppressClickRef={suppressClickRef}
+              marqueeGuardRef={marqueeGuardRef}
+              onSelectRow={onSelectRow}
+              onOpenRowCtx={onOpenRowCtx}
+              onToggleCollapse={onToggleCollapse}
+              onToggleDisclosure={onToggleDisclosure}
+              onNoteChange={onNoteChange}
+              onDragHandlePointerDown={onDragHandlePointerDownStable}
+              onAddToBranch={onAddToBranch}
+            />
           );
         })}
         {bottomSpacerH > 0 ? (

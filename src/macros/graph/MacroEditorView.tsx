@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -123,7 +124,7 @@ const MacroLabPanel = lazy(() =>
 );
 
 const AUTOSAVE_MS = 600;
-const SET_MACRO_MS = 100;
+const SET_MACRO_MS = 300;
 const HISTORY_MAX = 50;
 
 type HistoryEntry = {
@@ -157,7 +158,6 @@ type Props = {
   statusState?: import("../../ui/shell").StatusBarState;
   statusLabel?: string | null;
   hotkeyHint?: string | null;
-  timerLabel?: string | null;
 };
 
 async function uniqueMacroId(base: string): Promise<string> {
@@ -193,7 +193,7 @@ function isOcrUnavailableMessage(msg: string): boolean {
   return /ocr:\s*engine unavailable|ocr:\s*unsupported platform/i.test(msg);
 }
 
-export function MacroEditorView({
+function MacroEditorViewImpl({
   macroId,
   onBack: _onBack,
   onDirtyChange,
@@ -210,7 +210,6 @@ export function MacroEditorView({
   statusState = "idle",
   statusLabel = null,
   hotkeyHint = null,
-  timerLabel = null,
 }: Props) {
   const t = useT();
   const [automationPrefs, setAutomationPrefs] = useState(() =>
@@ -269,6 +268,7 @@ export function MacroEditorView({
   const loadFailedRef = useRef(false);
   const autosaveTimer = useRef<number | null>(null);
   const setMacroTimer = useRef<number | null>(null);
+  const lastSetMacroJsonRef = useRef<string | null>(null);
   const docRef = useRef(doc);
   const macroIdRef = useRef(macroId);
   const lockedRef = useRef(locked);
@@ -306,7 +306,7 @@ export function MacroEditorView({
     void invoke<ScreenGeomDto>("get_screen_geom")
       .then(setScreenGeom)
       .catch(() => setScreenGeom(FALLBACK_SCREEN_GEOM));
-  }, [macroId]);
+  }, []);
 
   const focusValidationBanner = useCallback(() => {
     document
@@ -343,7 +343,9 @@ export function MacroEditorView({
         setGlobalProcessFilter(DEFAULT_PROCESS_FILTER);
         setProcessFilterPresets([]);
       });
-  }, [automationPrefsProp, confirmationsPrefsProp]);
+    // Load once on mount — MainApp already supplies automation/confirmations props.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot settings hydrate
+  }, []);
 
   const persistGlobalProcessFilter = useCallback(async (next: ProcessFilter) => {
     setGlobalProcessFilter(next);
@@ -386,6 +388,7 @@ export function MacroEditorView({
     (snap: EditorSessionSnapshot) => {
       setDoc(snap.doc);
       docRef.current = snap.doc;
+      lastSetMacroJsonRef.current = null;
       setDirty(snap.dirty);
       dirtyRef.current = snap.dirty;
       baselineRef.current = snap.baseline;
@@ -464,6 +467,7 @@ export function MacroEditorView({
         );
         if (cancelled || loadId !== loadGenRef.current) return;
         setDoc(loaded);
+        lastSetMacroJsonRef.current = null;
         baselineRef.current = JSON.stringify(loaded);
         hydratedRef.current = true;
         setHydrated(true);
@@ -526,7 +530,11 @@ export function MacroEditorView({
     if (!hydratedRef.current || loadFailedRef.current || lockedRef.current) {
       return;
     }
-    void invoke("set_macro", { doc: docRef.current }).catch(() => {});
+    const payload = docRef.current;
+    const json = JSON.stringify(payload);
+    if (lastSetMacroJsonRef.current === json) return;
+    lastSetMacroJsonRef.current = json;
+    void invoke("set_macro", { doc: payload }).catch(() => {});
   }, []);
 
   const scheduleSetMacro = useCallback(() => {
@@ -2013,7 +2021,6 @@ export function MacroEditorView({
               statusState={statusState}
               statusLabel={statusLabel}
               hotkeyHint={hotkeyHint}
-              timerLabel={timerLabel}
             />
           ) : null}
           {settingsOpen ? (
@@ -2251,3 +2258,5 @@ export function MacroEditorView({
     </div>
   );
 }
+
+export const MacroEditorView = memo(MacroEditorViewImpl);

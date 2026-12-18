@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Pause, Play, TriangleAlert } from "lucide-react";
+import { useRunSessionTimer } from "../app/RunSessionTimerContext";
 import { useT } from "../i18n";
 import type { ActionIssue } from "./validateMacroActions";
 import { MacroJournalPreview } from "./MacroJournalPreview";
@@ -75,7 +76,6 @@ type Props = {
   statusState?: StatusBarState;
   statusLabel?: string | null;
   hotkeyHint?: string | null;
-  timerLabel?: string | null;
 };
 
 export function MacroEditorBottomPanel({
@@ -94,9 +94,9 @@ export function MacroEditorBottomPanel({
   statusState = "idle",
   statusLabel = null,
   hotkeyHint = null,
-  timerLabel = null,
 }: Props) {
   const t = useT();
+  const timerLabel = useRunSessionTimer();
   const [stored, setStored] = useState<Stored>(() => loadStored());
   const { open, height, tab } = stored;
   const runLabel =

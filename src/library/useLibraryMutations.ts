@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { runLibraryConvert } from "../automations/convertLibraryItem";
 import type {
   AutomationFolderOption,
   AutomationRow,
@@ -9,12 +8,6 @@ import {
 } from "../ui";
 import type { useT } from "../i18n";
 import type { useToast } from "../ui/shell";
-import {
-  clickerTemplateDefaultName,
-  getClickerTemplate,
-  type ClickerTemplateId,
-} from "../clicker/clickerTemplates";
-import { clickerConfigToLoop } from "../macros/clickLoop";
 import {
   buildTemplateActions,
   templateDefaultName,
@@ -110,56 +103,6 @@ export function useLibraryMutations({
       const next: MacroDocument = {
         ...loaded,
         actions,
-      };
-      await invoke("save_saved_macro", { id, doc: next });
-      if (folderId) {
-        await invoke("move_library_item_cmd", {
-          kind: "macro",
-          id,
-          folderId,
-          beforeId: null,
-        });
-      }
-      bump();
-      toast.success(t("shell.macroCreated"));
-      const folder =
-        folderId == null
-          ? null
-          : ({
-              id: folderId,
-              name: "",
-              sortOrder: 0,
-              parentId: null,
-            } satisfies AutomationFolderOption);
-      const row = stubRow("macro", id, id, folder);
-      onOpen(row);
-      return rowDomKey(row);
-    } catch (e) {
-      toast.error(errMessage(e, t("shell.createMacroFailed")));
-      return null;
-    }
-  }
-
-  /** Create a macro with click.loop from a legacy clicker template. */
-  async function createClickerFromTemplate(
-    templateId: ClickerTemplateId,
-    folderId: string | null,
-  ): Promise<string | null> {
-    const tpl = getClickerTemplate(templateId);
-    if (!tpl) return null;
-    const baseName = clickerTemplateDefaultName(templateId);
-    try {
-      const loop = clickerConfigToLoop(tpl.build());
-      const created = await invoke<MacroDocument>("create_saved_macro", {
-        name: baseName,
-      });
-      const id = created.name;
-      const loaded = sanitizeMacroDocument(
-        await invoke<MacroDocument>("load_saved_macro", { name: id }),
-      );
-      const next: MacroDocument = {
-        ...loaded,
-        actions: [loop],
       };
       await invoke("save_saved_macro", { id, doc: next });
       if (folderId) {
@@ -417,19 +360,6 @@ export function useLibraryMutations({
     }
   }
 
-  async function setItemIcon(row: AutomationRow, icon: string | null) {
-    try {
-      await invoke("set_library_item_icon_cmd", {
-        kind: row.kind,
-        id: row.id,
-        icon,
-      });
-      bump();
-    } catch (e) {
-      toast.error(errMessage(e, t("automations.toast.moveFail")));
-    }
-  }
-
   async function setLocked(row: AutomationRow, locked: boolean) {
     try {
       await invoke("set_library_item_locked_cmd", {
@@ -621,35 +551,10 @@ export function useLibraryMutations({
     }
   }
 
-  async function convertRow(row: AutomationRow, toKind: AutomationRow["kind"]) {
-    try {
-      const outcome = await runLibraryConvert({
-        fromKind: row.kind,
-        id: row.id,
-        toKind,
-        name: row.name,
-        t,
-      });
-      if (!outcome) return;
-      bump();
-      if (outcome.openAfter) {
-        onOpen({
-          ...row,
-          kind: toKind,
-          id: outcome.result.newId,
-          name: outcome.result.newName,
-        });
-      }
-    } catch (e) {
-      toast.error(errMessage(e, t("automations.toast.moveFail")));
-    }
-  }
-
   return {
     commitCreateFolder,
     commitCreateItem,
     createMacroFromTemplate,
-    createClickerFromTemplate,
     startFolderRename,
     applyFolderRename,
     renameFolder,
@@ -660,7 +565,6 @@ export function useLibraryMutations({
     renameRow,
     duplicateRow,
     toggleFavorite,
-    setItemIcon,
     setLocked,
     deleteRow,
     deleteRows,
@@ -668,6 +572,5 @@ export function useLibraryMutations({
     moveFolder,
     launchRow,
     revealRow,
-    convertRow,
   };
 }

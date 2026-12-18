@@ -1,0 +1,246 @@
+/* Extracted from shell.css — action list drag/shell hot path */
+
+/* Pendant le drag : lignes en retrait (indicateur = marqueur in-flow). */
+body.action-list-is-dragging .caster-root .action-list-item:not(.is-drag-source) > .action-list-item-main {
+  opacity: 0.55;
+}
+
+.action-list-shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Couche plein viewport : fantôme + barre de dépôt (DOM direct, sans setState). */
+.action-list-drag-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.action-list-drag-drop-line {
+  position: absolute;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--caster-accent, #b8734a);
+  pointer-events: none;
+}
+
+.action-list-drag-drop-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--caster-accent, #b8734a);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--caster-bg-app, #0e0e10) 70%, transparent);
+}
+
+.action-list-drag-drop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--caster-bg-app, #0e0e10);
+  background: var(--caster-accent, #b8734a);
+  pointer-events: none;
+}
+
+.action-list-drag-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content !important;
+  max-width: min(22rem, 75vw);
+  min-height: 32px;
+  height: auto;
+  padding: 6px 12px 6px 8px;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--caster-border-strong) 70%, #1b1b1e);
+  background: #1b1b1e;
+  background: var(--caster-bg-elevated, #1b1b1e);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.65),
+    0 0 0 1px color-mix(in srgb, var(--caster-accent, #b8734a) 28%, transparent);
+  color: var(--caster-text-primary, #e8e8ea);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  transform-origin: center center;
+  will-change: transform;
+  overflow: visible;
+}
+
+.action-list-drag-ghost .act-drag-dots {
+  display: grid;
+  grid-template-columns: 2px 2px;
+  grid-template-rows: repeat(3, 2px);
+  gap: 2px 3px;
+  width: 7px;
+  height: 10px;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.action-list-drag-ghost .act-drag-dots > span {
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--caster-text-secondary);
+}
+
+.action-list-drag-ghost .idx {
+  color: var(--caster-text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.35em;
+  font-size: 11.5px;
+  font-weight: 550;
+  flex-shrink: 0;
+}
+
+.action-list-drag-ghost .act-type-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.action-list-drag-ghost .act-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--caster-text-muted);
+}
+
+/* Tons = mêmes couleurs que les lignes de liste. */
+.action-list-drag-ghost[data-tone="mouse"] .act-icon {
+  color: var(--caster-accent);
+}
+.action-list-drag-ghost[data-tone="wait"] .act-icon {
+  color: var(--caster-node-delay);
+}
+.action-list-drag-ghost[data-tone="key"] .act-icon {
+  color: var(--caster-status-info);
+}
+.action-list-drag-ghost[data-tone="logic"] .act-icon {
+  color: var(--caster-node-logic);
+}
+.action-list-drag-ghost[data-tone="data"] .act-icon {
+  color: var(--caster-status-healthy);
+}
+.action-list-drag-ghost[data-tone="system"] .act-icon {
+  color: var(--caster-status-attention);
+}
+.action-list-drag-ghost[data-tone="run"] .act-icon {
+  color: var(--caster-text-muted);
+}
+
+.action-list-drag-ghost .act-type {
+  display: inline-flex;
+  align-items: center;
+  max-width: 9rem;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--caster-text-secondary);
+  background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
+}
+
+.action-list-drag-ghost[data-tone="mouse"] .act-type {
+  color: var(--caster-accent);
+  background: color-mix(in srgb, var(--caster-accent) 16%, transparent);
+}
+.action-list-drag-ghost[data-tone="wait"] .act-type {
+  color: var(--caster-node-delay);
+  background: color-mix(in srgb, var(--caster-node-delay) 16%, transparent);
+}
+.action-list-drag-ghost[data-tone="key"] .act-type {
+  color: var(--caster-status-info);
+  background: color-mix(in srgb, var(--caster-status-info) 14%, transparent);
+}
+.action-list-drag-ghost[data-tone="logic"] .act-type {
+  color: var(--caster-node-logic);
+  background: color-mix(in srgb, var(--caster-node-logic) 14%, transparent);
+}
+.action-list-drag-ghost[data-tone="data"] .act-type {
+  color: color-mix(in srgb, var(--caster-status-healthy) 80%, var(--caster-text-secondary));
+  background: color-mix(in srgb, var(--caster-status-healthy) 8%, transparent);
+}
+.action-list-drag-ghost[data-tone="system"] .act-type {
+  color: color-mix(in srgb, var(--caster-status-attention) 80%, var(--caster-text-secondary));
+  background: color-mix(in srgb, var(--caster-status-attention) 8%, transparent);
+}
+.action-list-drag-ghost[data-tone="run"] .act-type {
+  color: var(--caster-text-secondary);
+  background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
+}
+
+.action-list-drag-ghost .act-primary {
+  min-width: 0;
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--caster-text-secondary);
+  flex-shrink: 1;
+}
+
+.caster-root .caster-macro-editor {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.caster-root .caster-macro-editor .caster-canvas-toolbar {
+  bottom: 16px;
+}
+
+.caster-canvas-wrap {
+  flex: 1;
+  min-width: 0;
+  background: var(--caster-bg-canvas);
+  position: relative;
+}
+
+.caster-canvas-toolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  background: var(--caster-bg-elevated);
+  border: 1px solid var(--caster-border-strong);
+  border-radius: 999px;
+  box-shadow: var(--caster-shadow-float);
+  z-index: 10;
+}

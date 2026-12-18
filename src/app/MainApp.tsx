@@ -69,6 +69,7 @@ import {
 } from "./workspaces";
 import { flushMacroEditor } from "../macros/macroEditorFlush";
 import { dropEditorSession } from "../macros/macroEditorSessionCache";
+import { RunSessionTimerProvider } from "./RunSessionTimerContext";
 
 const MacroEditorView = lazy(async () => {
   const m = await loadMacroEditor();
@@ -216,10 +217,25 @@ function MainAppInner({
           ? "error"
           : "idle";
   const activeDoc = activeDocTab(workspace);
+  const applyStatus = useCallback((next: EngineStatus) => {
+    setStatus((prev) =>
+      prev.state === next.state &&
+      prev.cancelled === next.cancelled &&
+      prev.message === next.message &&
+      prev.sessionKind === next.sessionKind &&
+      prev.sessionName === next.sessionName
+        ? prev
+        : next,
+    );
+  }, []);
+  const sessionTimerLabel =
+    running || sessionElapsedMs > 0
+      ? formatSessionTimer(sessionElapsedMs)
+      : IDLE_TIMER_LABEL;
   const refresh = useCallback(async () => {
     const next = await invoke<EngineStatus>("get_engine_state");
-    setStatus(next);
-  }, []);
+    applyStatus(next);
+  }, [applyStatus]);
 
   const bumpRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
   const [libraryCreateRequest, setLibraryCreateRequest] =
@@ -527,6 +543,26 @@ function MainAppInner({
     [],
   );
 
+  const activeDocTabId = activeDoc?.id;
+  const onMacroRenamed = useCallback(
+    (_from: string, to: string) => {
+      if (!activeDocTabId) return;
+      setWorkspace((ws) => renameDocTab(ws, activeDocTabId, to, to));
+      bumpRefresh();
+    },
+    [activeDocTabId, bumpRefresh],
+  );
+  const onOpenMacroFromEditor = useCallback(
+    (id: string, label?: string) => {
+      void openDoc("macro", id, label ?? id);
+    },
+    [openDoc],
+  );
+  const onOpenProcessSettings = useCallback(() => {
+    goSettings("security");
+  }, [goSettings]);
+  const editorHotkeyHint = `${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`;
+
   const activeDocId = activeDoc?.id;
   const activeDocLabel = activeDoc?.label;
   const pageTitle = titleBarCtx?.pageTitle;
@@ -659,24 +695,16 @@ function MainAppInner({
           onDirtyChange={onActiveDocDirtyChange}
           automationPrefs={automationPrefs}
           confirmationsPrefs={confirmationsPrefs}
-          onRenamed={(_from, to) => {
-            setWorkspace((ws) => renameDocTab(ws, activeDoc.id, to, to));
-            bumpRefresh();
-          }}
-          onOpenMacro={(id, label) => void openDoc("macro", id, label ?? id)}
+          onRenamed={onMacroRenamed}
+          onOpenMacro={onOpenMacroFromEditor}
           engineState={status.state}
-          onStatus={setStatus}
-          onOpenProcessSettings={() => goSettings("security")}
+          onStatus={applyStatus}
+          onOpenProcessSettings={onOpenProcessSettings}
           journalLines={journalLines}
           onClearJournal={clearJournal}
           statusState={statusBarState}
           statusLabel={status.sessionName ?? status.message ?? null}
-          hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
-          timerLabel={
-            running || sessionElapsedMs > 0
-              ? formatSessionTimer(sessionElapsedMs)
-              : IDLE_TIMER_LABEL
-          }
+          hotkeyHint={editorHotkeyHint}
         />
       </div>
     ) : null;
@@ -696,7 +724,7 @@ function MainAppInner({
     ) : null;
 
   return (
-    <>
+    <RunSessionTimerProvider value={sessionTimerLabel}>
       <AppShell
         density={appearancePrefs.density}
         accent={
@@ -723,11 +751,7 @@ function MainAppInner({
             statusState={statusBarState}
             message={status.sessionName ?? status.message ?? null}
             hotkeyHint={`${vkLabel(hotkeys.macroVk)} · ${t("shell.exec.run")}`}
-            timerLabel={
-              running || sessionElapsedMs > 0
-                ? formatSessionTimer(sessionElapsedMs)
-                : "00:00:00"
-            }
+            timerLabel={sessionTimerLabel}
             preferredFilter={
               activeDoc?.kind === "macro"
                 ? "macro"
@@ -801,6 +825,6 @@ function MainAppInner({
       </AppShell>
       <ConfirmHost />
       <PromptHost />
-    </>
+    </RunSessionTimerProvider>
   );
 }

@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useRef,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -193,7 +195,7 @@ export function LibDraftItemRow({
   );
 }
 
-export function LibItem({
+export const LibItem = memo(function LibItem({
   row,
   active,
   running,
@@ -311,7 +313,7 @@ export function LibItem({
       ) : null}
     </button>
   );
-}
+});
 
 /** Shared wiring for tree / list / unfiled item rows. */
 export function BoundLibItem({
@@ -360,6 +362,54 @@ export function BoundLibItem({
   const canDrag = true;
   const dropEdge =
     dropIndicator?.key === key ? dropIndicator.edge : null;
+  const handlersRef = useRef({
+    onOpen,
+    onActivate,
+    onContextMenu,
+    onPointerDown,
+    onStartRename,
+    onCommitRename,
+    onCancelRename,
+    onFocusRow,
+  });
+  handlersRef.current = {
+    onOpen,
+    onActivate,
+    onContextMenu,
+    onPointerDown,
+    onStartRename,
+    onCommitRename,
+    onCancelRename,
+    onFocusRow,
+  };
+  const rowRef = useRef(row);
+  rowRef.current = row;
+
+  const handleOpen = useCallback((e: MouseEvent) => {
+    const h = handlersRef.current;
+    const r = rowRef.current;
+    if (h.onActivate) h.onActivate(r, e);
+    else h.onOpen(r);
+  }, []);
+  const handleDoubleActivate = useCallback((_e: MouseEvent) => {
+    handlersRef.current.onOpen(rowRef.current);
+  }, []);
+  const handleContextMenu = useCallback((e: MouseEvent) => {
+    handlersRef.current.onContextMenu(e, rowRef.current);
+  }, []);
+  const handlePointerDown = useCallback((e: ReactPointerEvent) => {
+    handlersRef.current.onPointerDown(rowRef.current, e);
+  }, []);
+  const handleStartRename = useCallback(() => {
+    handlersRef.current.onStartRename?.(rowRef.current);
+  }, []);
+  const handleCommitRename = useCallback((next: string) => {
+    handlersRef.current.onCommitRename?.(rowRef.current, next);
+  }, []);
+  const handleFocusRow = useCallback(() => {
+    handlersRef.current.onFocusRow?.(rowRef.current);
+  }, []);
+
   return (
     <LibItem
       row={row}
@@ -373,20 +423,14 @@ export function BoundLibItem({
       dropEdge={dropEdge}
       editing={editingKey === key}
       profileBadge={profileBadge}
-      onOpen={(e) => (onActivate ? onActivate(row, e) : onOpen(row))}
-      onDoubleActivate={
-        openOnSingleClick ? undefined : () => onOpen(row)
-      }
-      onContextMenu={(e) => onContextMenu(e, row)}
-      onPointerDown={canDrag ? (e) => onPointerDown(row, e) : undefined}
-      onStartRename={
-        onStartRename ? () => onStartRename(row) : undefined
-      }
-      onCommitRename={
-        onCommitRename ? (next) => onCommitRename(row, next) : undefined
-      }
+      onOpen={handleOpen}
+      onDoubleActivate={openOnSingleClick ? undefined : handleDoubleActivate}
+      onContextMenu={handleContextMenu}
+      onPointerDown={canDrag ? handlePointerDown : undefined}
+      onStartRename={onStartRename ? handleStartRename : undefined}
+      onCommitRename={onCommitRename ? handleCommitRename : undefined}
       onCancelRename={onCancelRename}
-      onFocusRow={onFocusRow ? () => onFocusRow(row) : undefined}
+      onFocusRow={onFocusRow ? handleFocusRow : undefined}
     />
   );
 }

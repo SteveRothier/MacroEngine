@@ -23,13 +23,8 @@ export type AutomationRowMenuActions = {
   /** Folders for « Déplacer vers > » (same kind). Null = Sans dossier. */
   moveFolders?: AutomationFolderOption[];
   onMoveToFolder?: (folder: AutomationFolderOption | null) => void;
-  /** Convert to another kind (submenu targets). */
-  onConvertTo?: (toKind: AutomationRow["kind"]) => void;
   onDelete: () => void;
   onExport?: () => void;
-  /** Persist library icon accent token (null = kind default). */
-  onSetIconAccent?: (accent: string | null) => void;
-  iconAccentOptions?: { id: string; label: string }[];
   icons?: {
     open?: ReactNode;
     launch?: ReactNode;
@@ -42,12 +37,8 @@ export type AutomationRowMenuActions = {
     reveal?: ReactNode;
     goToFolder?: ReactNode;
     history?: ReactNode;
-    convert?: ReactNode;
-    convertMacro?: ReactNode;
-    convertClicker?: ReactNode;
     export?: ReactNode;
     delete?: ReactNode;
-    iconColor?: ReactNode;
   };
 };
 
@@ -98,26 +89,6 @@ export function buildAutomationRowMenuItems(
         : t("automations.menu.row.addFavorite"),
       icon: actions.icons?.favorite,
       onSelect: actions.onToggleFavorite,
-    });
-  }
-  if (actions.onSetIconAccent && actions.iconAccentOptions) {
-    const colorSub: MenuItemDef[] = [
-      {
-        id: "icon-default",
-        label: t("automations.menu.row.iconColorDefault"),
-        onSelect: () => actions.onSetIconAccent?.(null),
-      },
-      ...actions.iconAccentOptions.map((opt) => ({
-        id: `icon-${opt.id}`,
-        label: opt.label,
-        onSelect: () => actions.onSetIconAccent?.(opt.id),
-      })),
-    ];
-    items.push({
-      id: "icon-color",
-      label: t("automations.menu.row.changeIcon"),
-      icon: actions.icons?.iconColor,
-      submenu: colorSub,
     });
   }
   if (actions.onExport) {
@@ -243,25 +214,6 @@ export function buildAutomationRowMenuItems(
       label: t("automations.menu.row.goToFolder"),
       icon: actions.icons?.goToFolder,
       onSelect: actions.onGoToFolder,
-    });
-  }
-
-  if (actions.onConvertTo && !row.locked) {
-    const targets =
-      row.kind === "macro" ? (["clicker"] as const) : (["macro"] as const);
-    items.push({
-      id: "convert",
-      label: t("automations.menu.row.convertTo"),
-      icon: actions.icons?.convert,
-      submenu: targets.map((to) => ({
-        id: `convert-${to}`,
-        label: t(`automations.convert.kind.${to}`),
-        icon:
-          to === "macro"
-            ? actions.icons?.convertMacro
-            : actions.icons?.convertClicker,
-        onSelect: () => actions.onConvertTo?.(to),
-      })),
     });
   }
 

@@ -92,32 +92,6 @@ describe("buildAutomationRowMenuItems", () => {
     ]);
   });
 
-  it("offers convert targets by kind", () => {
-    const onConvert = vi.fn();
-    const actions = {
-      onOpen: vi.fn(),
-      onLaunch: vi.fn(),
-      onDelete: vi.fn(),
-      onConvertTo: onConvert,
-    };
-    const macro = buildAutomationRowMenuItems(
-      baseRow({ kind: "macro", id: "M", name: "M" }),
-      t,
-      actions,
-    );
-    expect(macro.find((i) => i.id === "convert")?.submenu?.map((s) => s.id)).toEqual([
-      "convert-clicker",
-    ]);
-    const clicker = buildAutomationRowMenuItems(
-      baseRow({ kind: "clicker", id: "C", name: "C" }),
-      t,
-      actions,
-    );
-    expect(clicker.find((i) => i.id === "convert")?.submenu?.map((s) => s.id)).toEqual([
-      "convert-macro",
-    ]);
-  });
-
   it("omits mutating actions when locked", () => {
     const items = buildAutomationRowMenuItems(
       baseRow({ kind: "macro", id: "M", name: "M", locked: true, status: "locked" }),
@@ -129,7 +103,6 @@ describe("buildAutomationRowMenuItems", () => {
         onDuplicate: vi.fn(),
         onDelete: vi.fn(),
         onMoveToFolder: vi.fn(),
-        onConvertTo: vi.fn(),
         onUnlock: vi.fn(),
         moveFolders: [{ id: "albion", name: "Albion" }],
       },
