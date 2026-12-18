@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { useT } from "../i18n";
 import type { AutomationFolderOption, AutomationRow } from "../automations/types";
 import { computeFolderReorderIds } from "./libFolderOrder";
 import {
@@ -24,15 +25,22 @@ import { folderNavKey, rowDomKey, UNFILED_ID } from "./libTree";
 export type { LibDropIndicator } from "./libDropHit";
 
 const LIB_DRAG_THRESHOLD_PX = 6;
-/** Badge sits tight against the system cursor hotspot. */
-const LIB_CURSOR_OFFSET_X_PX = 2;
-const LIB_CURSOR_OFFSET_Y_PX = 2;
-const LIB_CURSOR_SIZE_PX = 28;
-const LIB_CURSOR_PAD_PX = 4;
+const AUTO_SCROLL_EDGE_PX = 64;
+const AUTO_SCROLL_MIN_PX_S = 140;
+const AUTO_SCROLL_MAX_PX_S = 880;
+const GHOST_OFFSET_X = 10;
+const GHOST_OFFSET_Y = 12;
 
 export type LibDragGhost =
-  | { type: "item"; kind: AutomationRow["kind"] }
-  | { type: "folder" };
+  | { type: "item"; kind: AutomationRow["kind"]; name: string }
+  | { type: "folder"; name: string };
+
+export type LibDragChrome = {
+  ghost: HTMLDivElement | null;
+  line: HTMLDivElement | null;
+  pill: HTMLDivElement | null;
+  pillText: HTMLSpanElement | null;
+};
 
 type DragSession =
   | {
@@ -41,6 +49,7 @@ type DragSession =
       pointerId: number;
       startX: number;
       startY: number;
+      sourceEl: HTMLElement;
     }
   | {
       kind: "folder";
@@ -48,6 +57,7 @@ type DragSession =
       pointerId: number;
       startX: number;
       startY: number;
+      sourceEl: HTMLElement;
     };
 
 type Options = {
@@ -67,69 +77,92 @@ type Options = {
   onOpen: (row: AutomationRow) => void;
 };
 
-function cursorGhostPosition(clientX: number, clientY: number): {
-  x: number;
-  y: number;
-} {
-  let x = clientX + LIB_CURSOR_OFFSET_X_PX;
-  let y = clientY + LIB_CURSOR_OFFSET_Y_PX;
-  x = Math.min(
-    x,
-    window.innerWidth - LIB_CURSOR_PAD_PX - LIB_CURSOR_SIZE_PX,
-  );
-  x = Math.max(x, LIB_CURSOR_PAD_PX);
-  y = Math.min(
-    y,
-    window.innerHeight - LIB_CURSOR_PAD_PX - LIB_CURSOR_SIZE_PX,
-  );
-  y = Math.max(y, LIB_CURSOR_PAD_PX);
-  return { x, y };
+function libHost(): HTMLElement | null {
+  const el = document.querySelector(".caster-workspace-library");
+  return el instanceof HTMLElement ? el : null;
 }
 
-function applyCursorTransform(
-  el: HTMLElement | null,
-  x: number,
-  y: number,
-) {
-  if (!el) return;
-  el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+function libScroller(): HTMLElement | null {
+  const el = document.querySelector(".caster-lib-tree");
+  return el instanceof HTMLElement ? el : null;
+}
+
+function autoScrollNearEdges(clientY: number, dtMs: number): boolean {
+  const scroller = libScroller();
+  if (!scroller) return false;
+  const before = scroller.scrollTop;
+  const rect = scroller.getBoundingClientRect();
+  const dt = Math.min(32, Math.max(0, dtMs)) / 1000;
+  if (dt <= 0) return false;
+
+  const speedFor = (t: number) => {
+    const eased = t * t;
+    return (
+      AUTO_SCROLL_MIN_PX_S +
+      (AUTO_SCROLL_MAX_PX_S - AUTO_SCROLL_MIN_PX_S) * eased
+    );
+  };
+
+  if (clientY < rect.top + AUTO_SCROLL_EDGE_PX) {
+    const t = Math.min(
+      1,
+      Math.max(0, (rect.top + AUTO_SCROLL_EDGE_PX - clientY) / AUTO_SCROLL_EDGE_PX),
+    );
+    if (t > 0) scroller.scrollTop -= speedFor(t) * dt;
+  } else if (clientY > rect.bottom - AUTO_SCROLL_EDGE_PX) {
+    const t = Math.min(
+      1,
+      Math.max(
+        0,
+        (clientY - (rect.bottom - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX,
+      ),
+    );
+    if (t > 0) scroller.scrollTop += speedFor(t) * dt;
+  }
+  return scroller.scrollTop !== before;
+}
+
+function navRowForKey(key: string, clientY: number): HTMLElement | null {
+  const nodes = document.querySelectorAll(
+    `[data-nav-key="${CSS.escape(key)}"]`,
+  );
+  let best: HTMLElement | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement)) continue;
+    const r = node.getBoundingClientRect();
+    const mid = (r.top + r.bottom) / 2;
+    const dist = Math.abs(mid - clientY);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = node;
+    }
+  }
+  return best;
 }
 
 function clearLibDropDom() {
   const root = document.querySelector(".caster-workspace-library");
   if (!root) return;
-  for (const el of root.querySelectorAll(
-    ".is-drop-target, .is-drop-before, .is-drop-after",
-  )) {
-    el.classList.remove("is-drop-target", "is-drop-before", "is-drop-after");
+  for (const el of root.querySelectorAll(".is-drop-target")) {
+    el.classList.remove("is-drop-target");
   }
 }
 
-function applyLibDropDom(
-  nextTarget: string | null,
-  nextInd: LibDropIndicator | null,
-) {
+function applyLibDropTarget(nextTarget: string | null) {
   clearLibDropDom();
-  if (nextTarget) {
-    if (nextTarget === UNFILED_ID) {
-      document
-        .querySelector(`.caster-lib-unfiled[data-folder-drop-id="${UNFILED_ID}"]`)
-        ?.classList.add("is-drop-target");
-    } else {
-      document
-        .querySelector(
-          `.caster-lib-nav-row--folder[data-nav-key="${CSS.escape(folderNavKey(nextTarget))}"]`,
-        )
-        ?.classList.add("is-drop-target");
-    }
-  }
-  if (nextInd) {
+  if (!nextTarget) return;
+  if (nextTarget === UNFILED_ID) {
     document
-      .querySelector(`[data-nav-key="${CSS.escape(nextInd.key)}"]`)
-      ?.classList.add(
-        nextInd.edge === "before" ? "is-drop-before" : "is-drop-after",
-      );
+      .querySelector(`.caster-lib-unfiled[data-folder-drop-id="${UNFILED_ID}"]`)
+      ?.classList.add("is-drop-target");
+    return;
   }
+  document
+    .querySelector(
+      `.caster-lib-nav-row--folder[data-nav-key="${CSS.escape(folderNavKey(nextTarget))}"]`,
+    )
+    ?.classList.add("is-drop-target");
 }
 
 export function useLibPointerDnd({
@@ -139,10 +172,19 @@ export function useLibPointerDnd({
   onMoveFolder,
   onOpen,
 }: Options) {
+  const t = useT();
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<LibDragGhost | null>(null);
-  const dragCursorRef = useRef<HTMLDivElement | null>(null);
-  const dragCursorPosRef = useRef({ x: 0, y: 0 });
+  const chromeRef = useRef<LibDragChrome>({
+    ghost: null,
+    line: null,
+    pill: null,
+    pillText: null,
+  });
+  const ghostPosRef = useRef({ x: 0, y: 0 });
+  const dragPtrRef = useRef({ x: 0, y: 0 });
+  const dragScrollRafRef = useRef(0);
+  const dragScrollLastTsRef = useRef(0);
   const dragSessionRef = useRef<DragSession | null>(null);
   const dragArmedRef = useRef(false);
   const dropHitRef = useRef<DropHit | null>(null);
@@ -152,36 +194,161 @@ export function useLibPointerDnd({
   const gestureIdRef = useRef(0);
   const onMoveItemRef = useRef(onMoveItem);
   const onMoveFolderRef = useRef(onMoveFolder);
+  const tRef = useRef(t);
   onMoveItemRef.current = onMoveItem;
   onMoveFolderRef.current = onMoveFolder;
+  tRef.current = t;
 
-  const clearLibDrag = useCallback((opts?: { suppressClick?: boolean }) => {
-    const suppress = opts?.suppressClick === true || dragArmedRef.current;
-    gestureIdRef.current += 1;
-    dragSessionRef.current = null;
-    dragArmedRef.current = false;
-    dropHitRef.current = null;
-    dropTargetRef.current = null;
-    dropIndicatorRef.current = null;
-    endLibHitCache();
-    clearLibDropDom();
-    setDraggingKey(null);
-    setDragGhost(null);
-    if (suppress) {
-      suppressClickRef.current = true;
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 350);
+  const placeGhost = useCallback((clientX: number, clientY: number) => {
+    ghostPosRef.current = { x: clientX, y: clientY };
+    const el = chromeRef.current.ghost;
+    if (!el) return;
+    const host = libHost();
+    const origin = host?.getBoundingClientRect();
+    const ox = origin?.left ?? 0;
+    const oy = origin?.top ?? 0;
+    let left = clientX - ox - GHOST_OFFSET_X;
+    let top = clientY - oy - GHOST_OFFSET_Y;
+    const clip = libScroller() ?? host;
+    if (host && clip) {
+      const pad = 4;
+      const gw = Math.max(1, el.offsetWidth || 120);
+      const gh = Math.max(1, el.offsetHeight || 26);
+      const clipRect = clip.getBoundingClientRect();
+      const minL = clipRect.left - ox + pad;
+      const minT = clipRect.top - oy + pad;
+      const maxL = clipRect.right - ox - gw - pad;
+      const maxT = clipRect.bottom - oy - gh - pad;
+      left = Math.min(Math.max(minL, left), Math.max(minL, maxL));
+      top = Math.min(Math.max(minT, top), Math.max(minT, maxT));
+    }
+    el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    el.style.visibility = "visible";
+  }, []);
+
+  const hideDropLine = useCallback(() => {
+    const { line, pill } = chromeRef.current;
+    if (line) line.style.visibility = "hidden";
+    if (pill) {
+      pill.style.visibility = "hidden";
+      pill.style.transform = "translate(0, -50%)";
     }
   }, []);
 
-  const setDragCursorNode = useCallback((node: HTMLDivElement | null) => {
-    dragCursorRef.current = node;
-    if (node) {
-      const { x, y } = dragCursorPosRef.current;
-      node.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  const paintDropIndicator = useCallback(
+    (hit: DropHit | null) => {
+      const { line, pill, pillText } = chromeRef.current;
+      if (!line || !pill) return;
+      if (!hit || hit.cancel) {
+        hideDropLine();
+        return;
+      }
+
+      const indicator = hit.indicator;
+
+      if (!indicator) {
+        hideDropLine();
+        return;
+      }
+
+      const rowEl = navRowForKey(indicator.key, dragPtrRef.current.y);
+      if (!(rowEl instanceof HTMLElement)) {
+        if (dragArmedRef.current && line.style.visibility === "visible") return;
+        hideDropLine();
+        return;
+      }
+
+      const host = libHost();
+      const origin = host?.getBoundingClientRect();
+      const ox = origin?.left ?? 0;
+      const oy = origin?.top ?? 0;
+      const scroller = libScroller();
+      const sRect = (scroller ?? host)?.getBoundingClientRect();
+      if (!sRect) {
+        hideDropLine();
+        return;
+      }
+      const minY = sRect.top + 2;
+      const maxY = sRect.bottom - 2;
+      if (maxY <= minY) {
+        hideDropLine();
+        return;
+      }
+      const r = rowEl.getBoundingClientRect();
+      const rawY = indicator.edge === "before" ? r.top : r.bottom;
+      if (rawY > maxY + 4 || rawY < minY - 4) {
+        hideDropLine();
+        return;
+      }
+      const y = Math.min(maxY, Math.max(minY, rawY)) - oy;
+      const left = Math.round(Math.max(sRect.left + 8, r.left + 8) - ox);
+      const rightLimit = Math.min(r.right - 8, sRect.right - 8) - ox;
+      const width = Math.round(Math.max(32, rightLimit - left));
+      line.style.visibility = "visible";
+      pill.style.visibility = "visible";
+      line.style.left = `${left}px`;
+      line.style.top = `${Math.round(y)}px`;
+      line.style.width = `${width}px`;
+      pill.style.visibility = "visible";
+      pill.style.transform = "translate(0, -50%)";
+      pill.style.left = `${Math.max(4, left + 12)}px`;
+      pill.style.top = `${Math.round(y)}px`;
+      if (pillText) {
+        pillText.textContent = tRef.current(
+          indicator.edge === "before"
+            ? "library.dropBefore"
+            : "library.dropAfter",
+        );
+      }
+    },
+    [hideDropLine],
+  );
+
+  const stopDragScrollLoop = useCallback(() => {
+    if (dragScrollRafRef.current) {
+      cancelAnimationFrame(dragScrollRafRef.current);
+      dragScrollRafRef.current = 0;
     }
   }, []);
+
+  const clearLibDrag = useCallback(
+    (opts?: { suppressClick?: boolean }) => {
+      const suppress = opts?.suppressClick === true || dragArmedRef.current;
+      gestureIdRef.current += 1;
+      stopDragScrollLoop();
+      dragSessionRef.current = null;
+      dragArmedRef.current = false;
+      dropHitRef.current = null;
+      dropTargetRef.current = null;
+      dropIndicatorRef.current = null;
+      endLibHitCache();
+      clearLibDropDom();
+      hideDropLine();
+      setDraggingKey(null);
+      setDragGhost(null);
+      if (suppress) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 350);
+      }
+    },
+    [hideDropLine, stopDragScrollLoop],
+  );
+
+  const setDragChrome = useCallback(
+    (patch: Partial<LibDragChrome>) => {
+      chromeRef.current = { ...chromeRef.current, ...patch };
+      if (patch.ghost) {
+        const { x, y } = ghostPosRef.current;
+        placeGhost(x, y);
+      }
+      if (patch.line || patch.pill) {
+        paintDropIndicator(dropHitRef.current);
+      }
+    },
+    [paintDropIndicator, placeGhost],
+  );
 
   const shouldSuppressClick = useCallback(() => {
     if (suppressClickRef.current) {
@@ -191,12 +358,85 @@ export function useLibPointerDnd({
     return false;
   }, []);
 
+  const resolveHit = useCallback(
+    (clientX: number, clientY: number, dragKey: string) => {
+      const s = dragSessionRef.current;
+      if (!s) return null;
+      return s.kind === "item"
+        ? resolveItemDropHit(
+            clientX,
+            clientY,
+            dragKey,
+            rowsRef.current,
+            s.sourceEl,
+          )
+        : resolveFolderDropHit(
+            clientX,
+            clientY,
+            s.folder,
+            foldersRef.current,
+            s.sourceEl,
+          );
+    },
+    [foldersRef, rowsRef],
+  );
+
+  const syncDropPaint = useCallback(
+    (hit: DropHit | null) => {
+      if (!hit || hit.cancel) {
+        if (dropTargetRef.current != null || dropIndicatorRef.current != null) {
+          dropTargetRef.current = null;
+          dropIndicatorRef.current = null;
+          applyLibDropTarget(null);
+        }
+        paintDropIndicator(hit);
+        return;
+      }
+      let nextTarget: string | null = null;
+      if (hit.mode === "item") {
+        nextTarget = hit.indicator == null ? hit.targetId : null;
+      } else {
+        nextTarget = hit.nestIntoId;
+      }
+      const nextInd = hit.indicator;
+      const sameTarget = dropTargetRef.current === nextTarget;
+      dropTargetRef.current = nextTarget;
+      dropIndicatorRef.current = nextInd;
+      if (!sameTarget) applyLibDropTarget(nextTarget);
+      paintDropIndicator(hit);
+    },
+    [paintDropIndicator],
+  );
+
+  const startDragScrollLoop = useCallback(
+    (dragKey: string) => {
+      stopDragScrollLoop();
+      dragScrollLastTsRef.current = performance.now();
+      const tick = (now: number) => {
+        dragScrollRafRef.current = 0;
+        if (!dragArmedRef.current) return;
+        const { x, y } = dragPtrRef.current;
+        const dt = now - dragScrollLastTsRef.current;
+        dragScrollLastTsRef.current = now;
+        autoScrollNearEdges(y, dt);
+        placeGhost(x, y);
+        const hit = resolveHit(x, y, dragKey) ?? dropHitRef.current;
+        dropHitRef.current = hit;
+        syncDropPaint(hit);
+        dragScrollRafRef.current = requestAnimationFrame(tick);
+      };
+      dragScrollRafRef.current = requestAnimationFrame(tick);
+    },
+    [placeGhost, resolveHit, stopDragScrollLoop, syncDropPaint],
+  );
+
   const beginPointerGesture = useCallback(
     (session: DragSession, target: HTMLElement, dragKey: string) => {
       clearLibDrag();
       const pointerId = session.pointerId;
       const gestureId = gestureIdRef.current;
       dragSessionRef.current = session;
+      dragPtrRef.current = { x: session.startX, y: session.startY };
 
       try {
         target.setPointerCapture(pointerId);
@@ -217,72 +457,32 @@ export function useLibPointerDnd({
         window.removeEventListener("pointercancel", onUp);
       };
 
-      const syncDropPaint = (hit: DropHit | null) => {
-        if (!hit || hit.cancel) {
-          if (dropTargetRef.current != null || dropIndicatorRef.current != null) {
-            dropTargetRef.current = null;
-            dropIndicatorRef.current = null;
-            applyLibDropDom(null, null);
-          }
-          return;
-        }
-        let nextTarget: string | null = null;
-        if (hit.mode === "item") {
-          nextTarget = hit.indicator == null ? hit.targetId : null;
-        } else {
-          nextTarget = hit.nestIntoId;
-        }
-        const nextInd = hit.indicator;
-        const sameTarget = dropTargetRef.current === nextTarget;
-        const sameInd =
-          dropIndicatorRef.current?.key === nextInd?.key &&
-          dropIndicatorRef.current?.edge === nextInd?.edge;
-        if (sameTarget && sameInd) return;
-        dropTargetRef.current = nextTarget;
-        dropIndicatorRef.current = nextInd;
-        applyLibDropDom(nextTarget, nextInd);
-      };
-
       const onMoveListener = (ev: PointerEvent) => {
         if (gestureIdRef.current !== gestureId) return;
         const s = dragSessionRef.current;
         if (!s || ev.pointerId !== s.pointerId) return;
+        dragPtrRef.current = { x: ev.clientX, y: ev.clientY };
         if (!dragArmedRef.current) {
           const dist = Math.hypot(ev.clientX - s.startX, ev.clientY - s.startY);
           if (dist < LIB_DRAG_THRESHOLD_PX) return;
           dragArmedRef.current = true;
           ev.preventDefault();
           beginLibHitCache();
-          const pos = cursorGhostPosition(ev.clientX, ev.clientY);
-          dragCursorPosRef.current = pos;
+          ghostPosRef.current = { x: ev.clientX, y: ev.clientY };
           setDraggingKey(dragKey);
           setDragGhost(
             s.kind === "item"
-              ? { type: "item", kind: s.row.kind }
-              : { type: "folder" },
+              ? { type: "item", kind: s.row.kind, name: s.row.name }
+              : { type: "folder", name: s.folder.name },
           );
-          applyCursorTransform(dragCursorRef.current, pos.x, pos.y);
+          placeGhost(ev.clientX, ev.clientY);
+          startDragScrollLoop(dragKey);
         } else {
           ev.preventDefault();
-          const pos = cursorGhostPosition(ev.clientX, ev.clientY);
-          dragCursorPosRef.current = pos;
-          applyCursorTransform(dragCursorRef.current, pos.x, pos.y);
+          placeGhost(ev.clientX, ev.clientY);
         }
 
-        const hit =
-          s.kind === "item"
-            ? resolveItemDropHit(
-                ev.clientX,
-                ev.clientY,
-                dragKey,
-                rowsRef.current,
-              )
-            : resolveFolderDropHit(
-                ev.clientX,
-                ev.clientY,
-                s.folder,
-                foldersRef.current,
-              );
+        const hit = resolveHit(ev.clientX, ev.clientY, dragKey);
         dropHitRef.current = hit;
         syncDropPaint(hit);
       };
@@ -402,7 +602,15 @@ export function useLibPointerDnd({
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onUp);
     },
-    [clearLibDrag, foldersRef, rowsRef],
+    [
+      clearLibDrag,
+      foldersRef,
+      placeGhost,
+      resolveHit,
+      rowsRef,
+      startDragScrollLoop,
+      syncDropPaint,
+    ],
   );
 
   const onItemPointerDown = useCallback(
@@ -415,6 +623,7 @@ export function useLibPointerDnd({
           pointerId: e.pointerId,
           startX: e.clientX,
           startY: e.clientY,
+          sourceEl: e.currentTarget as HTMLElement,
         },
         e.currentTarget as HTMLElement,
         rowDomKey(row),
@@ -433,6 +642,7 @@ export function useLibPointerDnd({
           pointerId: e.pointerId,
           startX: e.clientX,
           startY: e.clientY,
+          sourceEl: e.currentTarget as HTMLElement,
         },
         e.currentTarget as HTMLElement,
         folderNavKey(folder.id),
@@ -449,11 +659,13 @@ export function useLibPointerDnd({
     return () => document.body.classList.remove("is-lib-dragging");
   }, [draggingKey]);
 
-  // Re-apply after React paint (draggingKey remounts className and would wipe classList).
   useLayoutEffect(() => {
     if (!draggingKey) return;
-    applyLibDropDom(dropTargetRef.current, dropIndicatorRef.current);
-  }, [draggingKey]);
+    applyLibDropTarget(dropTargetRef.current);
+    const { x, y } = ghostPosRef.current;
+    placeGhost(x, y);
+    paintDropIndicator(dropHitRef.current);
+  }, [draggingKey, paintDropIndicator, placeGhost]);
 
   useEffect(() => {
     if (!draggingKey) return;
@@ -476,12 +688,11 @@ export function useLibPointerDnd({
   );
 
   return {
-    /** Always null — drop paint is DOM-only during move (API kept for callers). */
     dropTarget: null as string | null,
     dropIndicator: null as LibDropIndicator | null,
     draggingKey,
     dragGhost,
-    setDragCursorNode,
+    setDragChrome,
     onItemPointerDown,
     onFolderPointerDown,
     openRow,

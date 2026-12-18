@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowLeft,
   CalendarClock,
   Clock,
   ExternalLink,
@@ -360,7 +361,7 @@ export function WorkspaceLibrary({
     dropIndicator,
     draggingKey,
     dragGhost,
-    setDragCursorNode,
+    setDragChrome,
     onItemPointerDown,
     onFolderPointerDown,
     openRow: openRowFromDnd,
@@ -391,6 +392,23 @@ export function WorkspaceLibrary({
       setDraftItem(null);
     }
   }, [clearSelection, draggingKey]);
+
+  const bindDragLine = useCallback(
+    (node: HTMLDivElement | null) => setDragChrome({ line: node }),
+    [setDragChrome],
+  );
+  const bindDragPill = useCallback(
+    (node: HTMLDivElement | null) => setDragChrome({ pill: node }),
+    [setDragChrome],
+  );
+  const bindDragPillText = useCallback(
+    (node: HTMLSpanElement | null) => setDragChrome({ pillText: node }),
+    [setDragChrome],
+  );
+  const bindDragGhost = useCallback(
+    (node: HTMLDivElement | null) => setDragChrome({ ghost: node }),
+    [setDragChrome],
+  );
 
   const toggleExpanded = useCallback((id: string) => {
     if (shouldSuppressClick()) return;
@@ -1277,6 +1295,7 @@ export function WorkspaceLibrary({
         focusKey={focusKey}
         draggingKey={draggingKey}
         dropIndicator={dropIndicator}
+        dragOriginHint={t("library.dragOriginHint")}
         editingKey={editingKey}
         profileBadge={profileBadgeFor(row)}
         selectedKeys={selectedKeys}
@@ -1461,6 +1480,7 @@ export function WorkspaceLibrary({
                       focusKey={focusKey}
                       draggingKey={draggingKey}
                       dropIndicator={dropIndicator}
+                      dragOriginHint={t("library.dragOriginHint")}
                       profileBadge={profileBadgeFor(row)}
                       editingKey={editingKey}
                       selectedKeys={selectedKeys}
@@ -1493,6 +1513,7 @@ export function WorkspaceLibrary({
                       open={isNodeOpen(node)}
                       dropTarget={dropTarget}
                       dropIndicator={dropIndicator}
+                      dragOriginHint={t("library.dragOriginHint")}
                       activeKey={activeKey}
                       runningKey={runningKey}
                       runningLabel={runningLabel}
@@ -1566,6 +1587,7 @@ export function WorkspaceLibrary({
                         focusKey={focusKey}
                         draggingKey={draggingKey}
                         dropIndicator={dropIndicator}
+                        dragOriginHint={t("library.dragOriginHint")}
                         profileBadge={profileBadgeFor(row)}
                         editingKey={editingKey}
                         selectedKeys={selectedKeys}
@@ -1632,16 +1654,39 @@ export function WorkspaceLibrary({
 
       {dragGhost
         ? createPortal(
-            <div
-              ref={setDragCursorNode}
-              className="caster-lib-drag-cursor"
-              aria-hidden
-            >
-              {dragGhost.type === "folder" ? (
-                <Folder size={14} aria-hidden />
-              ) : null}
+            <div className="caster-lib-drag-layer" aria-hidden>
+              <div
+                ref={bindDragLine}
+                className="caster-lib-drag-drop-line"
+              />
+              <div
+                ref={bindDragPill}
+                className="caster-lib-drag-drop-pill"
+              >
+                <ArrowLeft size={11} aria-hidden />
+                <span ref={bindDragPillText} />
+              </div>
+              <div
+                ref={bindDragGhost}
+                className="caster-lib-drag-ghost"
+              >
+                <span className="caster-lib-drag-dots" aria-hidden>
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                {dragGhost.type === "folder" ? (
+                  <Folder size={14} aria-hidden />
+                ) : null}
+                <span className="caster-lib-drag-ghost-name">
+                  {dragGhost.name}
+                </span>
+              </div>
             </div>,
-            document.body,
+            libRootRef.current ?? document.body,
           )
         : null}
 

@@ -219,23 +219,33 @@ function nearestFolderRowInContainer(
   return best;
 }
 
+function pointInRect(
+  clientX: number,
+  clientY: number,
+  r: DOMRect,
+): boolean {
+  return (
+    clientX >= r.left &&
+    clientX <= r.right &&
+    clientY >= r.top &&
+    clientY <= r.bottom
+  );
+}
+
 export function resolveItemDropHit(
   clientX: number,
   clientY: number,
   draggingKey: string,
   rows: AutomationRow[],
+  sourceEl?: HTMLElement | null,
 ): ItemDropHit | null {
-  const draggingEl = document.querySelector(
-    `.caster-lib-item[data-nav-key="${CSS.escape(draggingKey)}"]`,
-  );
+  const draggingEl =
+    sourceEl ??
+    document.querySelector(
+      `.caster-lib-item[data-nav-key="${CSS.escape(draggingKey)}"]`,
+    );
   if (draggingEl instanceof HTMLElement) {
-    const r = draggingEl.getBoundingClientRect();
-    if (
-      clientX >= r.left &&
-      clientX <= r.right &&
-      clientY >= r.top &&
-      clientY <= r.bottom
-    ) {
+    if (pointInRect(clientX, clientY, draggingEl.getBoundingClientRect())) {
       return cancelItemHit();
     }
   }
@@ -243,7 +253,7 @@ export function resolveItemDropHit(
   const stack = document.elementsFromPoint(clientX, clientY);
   for (const el of stack) {
     if (!(el instanceof Element)) continue;
-    if (el.closest(".caster-lib-drag-cursor")) continue;
+    if (el.closest(".caster-lib-drag-layer, .caster-lib-drag-cursor")) continue;
 
     const folderRow = el.closest(".caster-lib-nav-row--folder");
     if (folderRow instanceof HTMLElement) {
@@ -393,19 +403,16 @@ export function resolveFolderDropHit(
   clientY: number,
   dragged: AutomationFolderOption,
   folders: AutomationFolderOption[],
+  sourceEl?: HTMLElement | null,
 ): FolderDropHit | null {
   const dragKey = folderNavKey(dragged.id);
-  const draggingEl = document.querySelector(
-    `.caster-lib-nav-row--folder[data-nav-key="${CSS.escape(dragKey)}"]`,
-  );
+  const draggingEl =
+    sourceEl ??
+    document.querySelector(
+      `.caster-lib-nav-row--folder[data-nav-key="${CSS.escape(dragKey)}"]`,
+    );
   if (draggingEl instanceof HTMLElement) {
-    const r = draggingEl.getBoundingClientRect();
-    if (
-      clientX >= r.left &&
-      clientX <= r.right &&
-      clientY >= r.top &&
-      clientY <= r.bottom
-    ) {
+    if (pointInRect(clientX, clientY, draggingEl.getBoundingClientRect())) {
       return cancelFolderHit();
     }
   }
@@ -413,7 +420,7 @@ export function resolveFolderDropHit(
   const stack = document.elementsFromPoint(clientX, clientY);
   for (const el of stack) {
     if (!(el instanceof Element)) continue;
-    if (el.closest(".caster-lib-drag-cursor")) continue;
+    if (el.closest(".caster-lib-drag-layer, .caster-lib-drag-cursor")) continue;
 
     const folderRow = el.closest(".caster-lib-nav-row--folder");
     if (folderRow instanceof HTMLElement) {

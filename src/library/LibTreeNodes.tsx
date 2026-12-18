@@ -205,6 +205,7 @@ export const LibItem = memo(function LibItem({
   dragging,
   canDrag,
   dropEdge,
+  dragOriginHint,
   editing,
   profileBadge,
   onOpen,
@@ -225,6 +226,7 @@ export const LibItem = memo(function LibItem({
   dragging?: boolean;
   canDrag?: boolean;
   dropEdge?: "before" | "after" | null;
+  dragOriginHint?: string;
   editing?: boolean;
   profileBadge?: string | null;
   onOpen: (e: MouseEvent) => void;
@@ -259,6 +261,7 @@ export const LibItem = memo(function LibItem({
       aria-current={active ? "true" : undefined}
       aria-selected={selected || focused || undefined}
       data-nav-key={rowDomKey(row)}
+      data-drag-origin={dragOriginHint}
       onFocus={onFocusRow}
       onPointerDown={editing ? undefined : onPointerDown}
       onDragStart={(e) => e.preventDefault()}
@@ -324,6 +327,7 @@ export function BoundLibItem({
   focusKey,
   draggingKey,
   dropIndicator,
+  dragOriginHint,
   editingKey,
   selectedKeys,
   openOnSingleClick = true,
@@ -344,6 +348,7 @@ export function BoundLibItem({
   focusKey: string | null;
   draggingKey: string | null;
   dropIndicator?: { key: string; edge: "before" | "after" } | null;
+  dragOriginHint?: string;
   editingKey?: string | null;
   selectedKeys?: ReadonlySet<string>;
   openOnSingleClick?: boolean;
@@ -421,6 +426,7 @@ export function BoundLibItem({
       dragging={draggingKey === key}
       canDrag={canDrag}
       dropEdge={dropEdge}
+      dragOriginHint={dragOriginHint}
       editing={editingKey === key}
       profileBadge={profileBadge}
       onOpen={handleOpen}
@@ -467,6 +473,7 @@ export function LibTreeFolder({
   open,
   dropTarget,
   dropIndicator,
+  dragOriginHint,
   activeKey,
   runningKey,
   runningLabel,
@@ -496,6 +503,7 @@ export function LibTreeFolder({
   open: boolean;
   dropTarget: string | null;
   dropIndicator?: { key: string; edge: "before" | "after" } | null;
+  dragOriginHint?: string;
   activeKey: string | null;
   runningKey?: string | null;
   runningLabel?: string;
@@ -553,6 +561,7 @@ export function LibTreeFolder({
         type="button"
         tabIndex={-1}
         data-nav-key={navKey}
+        data-drag-origin={dragOriginHint}
         draggable={false}
         className={cx(
           "caster-lib-nav-row",
@@ -618,6 +627,7 @@ export function LibTreeFolder({
               open={isNodeOpen(child)}
               dropTarget={dropTarget}
               dropIndicator={dropIndicator}
+              dragOriginHint={dragOriginHint}
               activeKey={activeKey}
               runningKey={runningKey}
               runningLabel={runningLabel}
@@ -670,6 +680,7 @@ export function LibTreeFolder({
               focusKey={focusKey}
               draggingKey={draggingKey}
               dropIndicator={dropIndicator}
+              dragOriginHint={dragOriginHint}
               editingKey={editingKey}
               selectedKeys={selectedKeys}
               openOnSingleClick={openOnSingleClick}

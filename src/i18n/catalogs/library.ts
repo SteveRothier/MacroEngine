@@ -25,6 +25,11 @@ export const library = defineCatalog({
     emptyFolder: "Vide",
     kindMacro: "macro",
     kindPreset: "preset",
+    dragOriginHint: "Origine · Échap",
+    dropHere: "Déposer ici",
+    dropBefore: "Avant",
+    dropAfter: "Après",
+    dropInto: "Dans {name}",
     menu: {
       rename: "Renommer",
       duplicate: "Dupliquer",
@@ -64,6 +69,11 @@ export const library = defineCatalog({
     emptyFolder: "Empty",
     kindMacro: "macro",
     kindPreset: "preset",
+    dragOriginHint: "Origin · Esc",
+    dropHere: "Drop here",
+    dropBefore: "Before",
+    dropAfter: "After",
+    dropInto: "Into {name}",
     menu: {
       rename: "Rename",
       duplicate: "Duplicate",

@@ -1,10 +1,12 @@
 /* Workspace library panel (left sidebar) */
 
 .caster-workspace-library {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   background: var(--caster-bg-library);
   color: var(--caster-text-secondary);
   border-right: none;
@@ -401,30 +403,6 @@ body.is-lib-dragging .caster-lib-nav-row.is-selected:hover:not(.is-drop-target) 
   background: color-mix(in srgb, var(--caster-accent) 8%, transparent);
 }
 
-.caster-lib-item.is-drop-before::before,
-.caster-lib-item.is-drop-after::after,
-.caster-lib-nav-row--folder.is-drop-before::before,
-.caster-lib-nav-row--folder.is-drop-after::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 1px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--caster-accent) 58%, transparent);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.caster-lib-item.is-drop-before::before,
-.caster-lib-nav-row--folder.is-drop-before::before {
-  top: 0;
-}
-
-.caster-lib-item.is-drop-after::after,
-.caster-lib-nav-row--folder.is-drop-after::after {
-  bottom: 0;
-}
 
 .caster-lib-nav-row.is-editing,
 .caster-lib-nav-row.is-editing:focus,
@@ -441,9 +419,39 @@ body.is-lib-dragging .caster-lib-nav-row.is-selected:hover:not(.is-drop-target) 
   -webkit-user-select: text;
 }
 
+body.is-lib-dragging .caster-lib-nav-row:not(.is-dragging):not(.is-drop-target) {
+  opacity: 0.82;
+}
+
+body.is-lib-dragging .caster-lib-tree-node,
+body.is-lib-dragging .caster-lib-item {
+  content-visibility: visible;
+}
+
 .caster-lib-nav-row.is-dragging {
-  opacity: 0.45;
+  opacity: 1;
   pointer-events: none;
+  background: color-mix(in srgb, var(--caster-text-primary) 4%, transparent);
+  box-shadow: inset 0 0 0 1px dashed
+    color-mix(in srgb, var(--caster-border-strong) 80%, transparent);
+}
+
+.caster-lib-nav-row.is-dragging > * {
+  display: none !important;
+}
+
+.caster-lib-nav-row.is-dragging::after {
+  content: attr(data-drag-origin);
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 450;
+  color: var(--caster-text-muted);
 }
 
 .caster-lib-item.is-draggable {
@@ -608,26 +616,119 @@ body.is-lib-dragging * {
   flex-shrink: 0;
 }
 
-/* Compact kind badge that follows the pointer (position via translate3d). */
-.caster-lib-drag-cursor {
-  position: fixed;
-  top: 0;
+.caster-lib-drag-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.caster-lib-drag-drop-line {
+  position: absolute;
   left: 0;
-  z-index: 80;
-  box-sizing: border-box;
-  width: 28px;
-  height: 28px;
+  top: 0;
+  z-index: 1;
+  width: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--caster-accent, #b8734a);
+  transform: translateY(-50%);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.caster-lib-drag-drop-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--caster-accent, #b8734a);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--caster-bg-library, #0e0e10) 70%, transparent);
+}
+
+.caster-lib-drag-drop-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  border: 1px solid var(--caster-border-strong);
-  background: color-mix(in srgb, var(--caster-bg-elevated) 94%, transparent);
-  color: var(--caster-text-primary);
+  gap: 3px;
+  max-width: 4.6rem;
+  padding: 0.16rem 0.42rem;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--caster-bg-app, #0e0e10);
+  background: var(--caster-accent, #b8734a);
+  transform: translate(0, -50%);
+  visibility: hidden;
   pointer-events: none;
-  box-shadow: var(--caster-shadow-float);
+}
+
+.caster-lib-drag-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: min(11.5rem, calc(100% - 12px));
+  min-height: 26px;
+  padding: 3px 9px 3px 7px;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--caster-border-strong) 70%, #1b1b1e);
+  background: var(--caster-bg-elevated, #1b1b1e);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.65),
+    0 0 0 1px color-mix(in srgb, var(--caster-accent, #b8734a) 28%, transparent);
+  color: var(--caster-text-primary, #e8e8ea);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  visibility: hidden;
+  transform: translate3d(0, 0, 0);
   will-change: transform;
-  contain: layout style;
+}
+
+.caster-lib-drag-dots {
+  display: grid;
+  grid-template-columns: 2px 2px;
+  grid-template-rows: repeat(3, 2px);
+  gap: 2px 3px;
+  width: 7px;
+  height: 10px;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.caster-lib-drag-dots > span {
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--caster-text-secondary);
+}
+
+.caster-lib-drag-ghost-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .caster-lib-tree {
