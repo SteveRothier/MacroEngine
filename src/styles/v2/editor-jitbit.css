@@ -58,7 +58,7 @@
   overflow: hidden;
 }
 
-.caster-root .caster-overlay-scroll-clip > .caster-overlay-scroll.action-list-workspace-main {
+.caster-root .caster-overlay-scroll-clip > .caster-overlay-scroll {
   position: absolute;
   inset: 0;
   display: flex;

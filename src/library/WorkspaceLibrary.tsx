@@ -96,6 +96,7 @@ import {
 } from "./revisionIo";
 import { RevisionCompareDialog } from "./RevisionCompareDialog";
 import { confirmAction } from "../ui";
+import { OverlayScrollY } from "../ui/OverlayScrollY";
 import { libraryItemMatchesTag } from "./libraryItemTags";
 import {
   MACRO_TEMPLATE_IDS,
@@ -214,11 +215,9 @@ export function WorkspaceLibrary({
   const toast = useToast();
   const { activeProfile } = useProfiles();
   const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [scope, setScope] = useState<LibScope>("all");
   const [kindFilter, setKindFilter] = useState<AutomationKindFilter>("all");
-  const searchVisible = searchOpen || query.length > 0;
   const runningLabel = t("shell.library.runningActive");
 
   useEffect(() => {
@@ -227,20 +226,12 @@ export function WorkspaceLibrary({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       e.preventDefault();
-      setSearchOpen(true);
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  useEffect(() => {
-    if (!searchVisible) return;
-    const id = requestAnimationFrame(() => {
-      searchInputRef.current?.focus();
-      searchInputRef.current?.select();
-    });
-    return () => cancelAnimationFrame(id);
-  }, [searchVisible]);
 
   /** Folders start collapsed; ids present here are expanded (persisted). */
   const [expanded, setExpanded] = useState<Set<string>>(loadExpandedFolderIds);
@@ -399,10 +390,6 @@ export function WorkspaceLibrary({
   );
   const bindDragPill = useCallback(
     (node: HTMLDivElement | null) => setDragChrome({ pill: node }),
-    [setDragChrome],
-  );
-  const bindDragPillText = useCallback(
-    (node: HTMLSpanElement | null) => setDragChrome({ pillText: node }),
     [setDragChrome],
   );
   const bindDragGhost = useCallback(
@@ -1126,7 +1113,6 @@ export function WorkspaceLibrary({
     onToggle: toggleExpanded,
     onFolderContextMenu: openFolderMenu,
     onFolderPointerDown,
-    onStartFolderRename: startFolderRename,
     onCommitFolderRename: applyFolderRename,
     onCancelRename: () => setEditingKey(null),
     onFocusFolder: (f) => setFocusKey(folderNavKey(f.id)),
@@ -1135,7 +1121,6 @@ export function WorkspaceLibrary({
     openOnSingleClick,
     onItemContextMenu: openItemMenu,
     onItemPointerDown,
-    onStartItemRename: startRowRename,
     onCommitItemRename: applyRowRename,
     onFocusItem: (r) => setFocusKey(rowDomKey(r)),
     profileBadgeFor,
@@ -1295,7 +1280,6 @@ export function WorkspaceLibrary({
         focusKey={focusKey}
         draggingKey={draggingKey}
         dropIndicator={dropIndicator}
-        dragOriginHint={t("library.dragOriginHint")}
         editingKey={editingKey}
         profileBadge={profileBadgeFor(row)}
         selectedKeys={selectedKeys}
@@ -1304,7 +1288,6 @@ export function WorkspaceLibrary({
         onActivate={activateRow}
         onContextMenu={openItemMenu}
         onPointerDown={onItemPointerDown}
-        onStartRename={startRowRename}
         onCommitRename={applyRowRename}
         onCancelRename={() => setEditingKey(null)}
         onFocusRow={(r) => setFocusKey(rowDomKey(r))}
@@ -1339,69 +1322,10 @@ export function WorkspaceLibrary({
     >
       <div className="caster-lib-chrome">
         <div className="caster-lib-chrome-head">
-          {searchVisible ? (
-            <label className="caster-lib-search caster-lib-search--inline">
-              <Search size={12} aria-hidden className="caster-lib-search-icon" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setQuery("");
-                    setSearchOpen(false);
-                  }
-                }}
-                onBlur={() => {
-                  if (!query) setSearchOpen(false);
-                }}
-                placeholder={t("automations.search.placeholder")}
-                aria-label={t("automations.search.aria")}
-              />
-              {query ? (
-                <button
-                  type="button"
-                  className="caster-lib-chip caster-lib-chip--clear"
-                  aria-label={t("automations.empty.clearSearch")}
-                  onClick={() => {
-                    setQuery("");
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  <X size={12} aria-hidden />
-                </button>
-              ) : null}
-            </label>
-          ) : (
-            <span className="caster-lib-chrome-title">
-              {t("shell.library.title")}
-            </span>
-          )}
+          <span className="caster-lib-chrome-title">
+            {t("shell.library.title")}
+          </span>
           <div className="caster-lib-chrome-actions">
-            <Tooltip content={t("shell.library.searchToggle")} side="bottom">
-              <button
-                type="button"
-                className={cx(
-                  "caster-lib-chip",
-                  "caster-lib-chip--ghost",
-                  searchVisible && "is-active",
-                )}
-                aria-pressed={searchVisible}
-                aria-label={t("shell.library.searchToggle")}
-                onClick={() => {
-                  if (searchVisible) {
-                    setQuery("");
-                    setSearchOpen(false);
-                    return;
-                  }
-                  setSearchOpen(true);
-                }}
-              >
-                <Search size={15} aria-hidden strokeWidth={1.75} />
-              </button>
-            </Tooltip>
             <DropdownMenu
               label={t("automations.create.label")}
               ariaLabel={t("automations.create.aria")}
@@ -1413,17 +1337,50 @@ export function WorkspaceLibrary({
             </DropdownMenu>
           </div>
         </div>
+        <label className="caster-lib-search">
+          <Search size={13} aria-hidden className="caster-lib-search-icon" />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              if (query) setQuery("");
+              else e.currentTarget.blur();
+            }}
+            placeholder={t("automations.search.placeholder")}
+            aria-label={t("automations.search.aria")}
+          />
+          {query ? (
+            <button
+              type="button"
+              className="caster-lib-chip caster-lib-chip--clear"
+              aria-label={t("automations.empty.clearSearch")}
+              onClick={() => {
+                setQuery("");
+                searchInputRef.current?.focus();
+              }}
+            >
+              <X size={12} aria-hidden />
+            </button>
+          ) : null}
+        </label>
       </div>
 
-      <div
-        className="caster-lib-tree"
-        role="tree"
-        tabIndex={0}
-        aria-busy={loading || undefined}
-        aria-label={t("shell.library.aria")}
-        onKeyDown={onTreeKeyDown}
+      <OverlayScrollY
+        className="caster-lib-scroll-host"
+        scrollerClassName="caster-lib-tree"
       >
-        <div className="caster-lib-tree-root">
+        <div
+          className="caster-lib-tree-root"
+          role="tree"
+          tabIndex={0}
+          aria-busy={loading || undefined}
+          aria-label={t("shell.library.aria")}
+          onKeyDown={onTreeKeyDown}
+        >
           {loading && allRows.length === 0 ? (
             <div className="caster-lib-empty" aria-busy="true">
               <p className="caster-lib-empty-title">
@@ -1462,41 +1419,6 @@ export function WorkspaceLibrary({
             emptyForBrowse()
           ) : (
             <>
-              {favVisible.length > 0 ? (
-                <section
-                  className="caster-lib-section"
-                  aria-label={t("automations.sections.favorites")}
-                >
-                  <h3 className="caster-lib-section-label">
-                    {t("automations.sections.favorites")}
-                  </h3>
-                  {favVisible.map((row) => (
-                    <BoundLibItem
-                      key={`fav:${row.kind}:${row.id}`}
-                      row={row}
-                      activeKey={activeKey}
-                      runningKey={runningKey}
-                      runningLabel={runningLabel}
-                      focusKey={focusKey}
-                      draggingKey={draggingKey}
-                      dropIndicator={dropIndicator}
-                      dragOriginHint={t("library.dragOriginHint")}
-                      profileBadge={profileBadgeFor(row)}
-                      editingKey={editingKey}
-                      selectedKeys={selectedKeys}
-                      openOnSingleClick={openOnSingleClick}
-                      onOpen={openRow}
-                      onActivate={activateRow}
-                      onContextMenu={openItemMenu}
-                      onPointerDown={onItemPointerDown}
-                      onStartRename={startRowRename}
-                      onCommitRename={applyRowRename}
-                      onCancelRename={() => setEditingKey(null)}
-                      onFocusRow={(r) => setFocusKey(rowDomKey(r))}
-                    />
-                  ))}
-                </section>
-              ) : null}
               {folderTree.length > 0 || draftFolder?.parentId === null ? (
                 <section
                   className="caster-lib-section"
@@ -1513,7 +1435,6 @@ export function WorkspaceLibrary({
                       open={isNodeOpen(node)}
                       dropTarget={dropTarget}
                       dropIndicator={dropIndicator}
-                      dragOriginHint={t("library.dragOriginHint")}
                       activeKey={activeKey}
                       runningKey={runningKey}
                       runningLabel={runningLabel}
@@ -1556,12 +1477,12 @@ export function WorkspaceLibrary({
               draggingKey ||
               draftItem?.folderId === null ? (
                 <section
-                  className="caster-lib-section"
+                  className="caster-lib-section caster-lib-section--unfiled"
                   aria-label={t("automations.sections.unfiled")}
                 >
-                  <h3 className="caster-lib-section-label">
-                    {t("automations.sections.unfiled")}
-                  </h3>
+                  {folderTree.length > 0 || draftFolder?.parentId === null ? (
+                    <div className="caster-lib-unfiled-sep" role="separator" />
+                  ) : null}
                   <div
                     className={cx(
                       "caster-lib-unfiled",
@@ -1587,7 +1508,6 @@ export function WorkspaceLibrary({
                         focusKey={focusKey}
                         draggingKey={draggingKey}
                         dropIndicator={dropIndicator}
-                        dragOriginHint={t("library.dragOriginHint")}
                         profileBadge={profileBadgeFor(row)}
                         editingKey={editingKey}
                         selectedKeys={selectedKeys}
@@ -1596,12 +1516,14 @@ export function WorkspaceLibrary({
                         onActivate={activateRow}
                         onContextMenu={openItemMenu}
                         onPointerDown={onItemPointerDown}
-                        onStartRename={startRowRename}
                         onCommitRename={applyRowRename}
                         onCancelRename={() => setEditingKey(null)}
                         onFocusRow={(r) => setFocusKey(rowDomKey(r))}
                       />
                     ))}
+                    {draggingKey ? (
+                      <div className="caster-lib-unfiled-drop" aria-hidden />
+                    ) : null}
                     {draftItem?.folderId === null ? (
                       <LibDraftItemRow
                         kind={draftItem.kind}
@@ -1620,7 +1542,7 @@ export function WorkspaceLibrary({
             </>
           )}
         </div>
-      </div>
+      </OverlayScrollY>
 
       <ContextMenu
         open={ctxMenu.open && ctxItems.length > 0}
@@ -1664,7 +1586,6 @@ export function WorkspaceLibrary({
                 className="caster-lib-drag-drop-pill"
               >
                 <ArrowLeft size={11} aria-hidden />
-                <span ref={bindDragPillText} />
               </div>
               <div
                 ref={bindDragGhost}

@@ -7,7 +7,6 @@ import {
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useT } from "../i18n";
 import type { AutomationFolderOption, AutomationRow } from "../automations/types";
 import { computeFolderReorderIds } from "./libFolderOrder";
 import {
@@ -39,7 +38,6 @@ export type LibDragChrome = {
   ghost: HTMLDivElement | null;
   line: HTMLDivElement | null;
   pill: HTMLDivElement | null;
-  pillText: HTMLSpanElement | null;
 };
 
 type DragSession =
@@ -83,6 +81,10 @@ function libHost(): HTMLElement | null {
 }
 
 function libScroller(): HTMLElement | null {
+  const overlay = document.querySelector(
+    ".caster-workspace-library .caster-overlay-scroll",
+  );
+  if (overlay instanceof HTMLElement) return overlay;
   const el = document.querySelector(".caster-lib-tree");
   return el instanceof HTMLElement ? el : null;
 }
@@ -172,14 +174,12 @@ export function useLibPointerDnd({
   onMoveFolder,
   onOpen,
 }: Options) {
-  const t = useT();
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<LibDragGhost | null>(null);
   const chromeRef = useRef<LibDragChrome>({
     ghost: null,
     line: null,
     pill: null,
-    pillText: null,
   });
   const ghostPosRef = useRef({ x: 0, y: 0 });
   const dragPtrRef = useRef({ x: 0, y: 0 });
@@ -194,10 +194,8 @@ export function useLibPointerDnd({
   const gestureIdRef = useRef(0);
   const onMoveItemRef = useRef(onMoveItem);
   const onMoveFolderRef = useRef(onMoveFolder);
-  const tRef = useRef(t);
   onMoveItemRef.current = onMoveItem;
   onMoveFolderRef.current = onMoveFolder;
-  tRef.current = t;
 
   const placeGhost = useCallback((clientX: number, clientY: number) => {
     ghostPosRef.current = { x: clientX, y: clientY };
@@ -237,7 +235,7 @@ export function useLibPointerDnd({
 
   const paintDropIndicator = useCallback(
     (hit: DropHit | null) => {
-      const { line, pill, pillText } = chromeRef.current;
+      const { line, pill } = chromeRef.current;
       if (!line || !pill) return;
       if (!hit || hit.cancel) {
         hideDropLine();
@@ -247,7 +245,58 @@ export function useLibPointerDnd({
       const indicator = hit.indicator;
 
       if (!indicator) {
-        hideDropLine();
+        const unfiledDrop =
+          (hit.mode === "item" && hit.targetId === UNFILED_ID) ||
+          (hit.mode === "folder" &&
+            hit.nestIntoId == null &&
+            hit.parentId == null);
+        if (!unfiledDrop) {
+          hideDropLine();
+          return;
+        }
+        const lane = document.querySelector(".caster-lib-unfiled");
+        if (!(lane instanceof HTMLElement)) {
+          hideDropLine();
+          return;
+        }
+        const host = libHost();
+        const origin = host?.getBoundingClientRect();
+        const ox = origin?.left ?? 0;
+        const oy = origin?.top ?? 0;
+        const scroller = libScroller();
+        const sRect = (scroller ?? host)?.getBoundingClientRect();
+        if (!sRect) {
+          hideDropLine();
+          return;
+        }
+        const items = lane.querySelectorAll<HTMLElement>(
+          ".caster-lib-item[data-nav-key]",
+        );
+        const last = items.length > 0 ? items[items.length - 1] : null;
+        const laneRect = lane.getBoundingClientRect();
+        const anchor = last?.getBoundingClientRect() ?? laneRect;
+        const rawY = last ? anchor.bottom : laneRect.top + 14;
+        const minY = sRect.top + 2;
+        const maxY = sRect.bottom - 2;
+        const y = Math.min(maxY, Math.max(minY, rawY)) - oy;
+        const rowLeft = anchor.left - ox;
+        const rowRight = anchor.right - ox;
+        const scrollLeft = sRect.left - ox;
+        const scrollRight = sRect.right - ox;
+        const arrow = 16;
+        const pillLeft = Math.round(
+          Math.max(scrollLeft + 2, Math.min(rowLeft + 2, rowRight - arrow - 2)),
+        );
+        const left = Math.round(Math.max(rowLeft + 8, pillLeft + arrow + 6));
+        const rightLimit = Math.min(rowRight - 8, scrollRight - 4);
+        const width = Math.round(Math.max(24, rightLimit - left));
+        line.style.visibility = "visible";
+        pill.style.visibility = "visible";
+        line.style.left = `${left}px`;
+        line.style.top = `${Math.round(y)}px`;
+        line.style.width = `${width}px`;
+        pill.style.left = `${pillLeft}px`;
+        pill.style.top = `${Math.round(y)}px`;
         return;
       }
 
@@ -281,9 +330,19 @@ export function useLibPointerDnd({
         return;
       }
       const y = Math.min(maxY, Math.max(minY, rawY)) - oy;
-      const left = Math.round(Math.max(sRect.left + 8, r.left + 8) - ox);
-      const rightLimit = Math.min(r.right - 8, sRect.right - 8) - ox;
-      const width = Math.round(Math.max(32, rightLimit - left));
+      const rowLeft = r.left - ox;
+      const rowRight = r.right - ox;
+      const scrollLeft = sRect.left - ox;
+      const scrollRight = sRect.right - ox;
+      const arrow = 16;
+      const pillLeft = Math.round(
+        Math.max(scrollLeft + 2, Math.min(rowLeft + 2, rowRight - arrow - 2)),
+      );
+      const left = Math.round(
+        Math.max(rowLeft + 8, pillLeft + arrow + 6),
+      );
+      const rightLimit = Math.min(rowRight - 8, scrollRight - 4);
+      const width = Math.round(Math.max(24, rightLimit - left));
       line.style.visibility = "visible";
       pill.style.visibility = "visible";
       line.style.left = `${left}px`;
@@ -291,15 +350,8 @@ export function useLibPointerDnd({
       line.style.width = `${width}px`;
       pill.style.visibility = "visible";
       pill.style.transform = "translate(0, -50%)";
-      pill.style.left = `${Math.max(4, left + 12)}px`;
+      pill.style.left = `${pillLeft}px`;
       pill.style.top = `${Math.round(y)}px`;
-      if (pillText) {
-        pillText.textContent = tRef.current(
-          indicator.edge === "before"
-            ? "library.dropBefore"
-            : "library.dropAfter",
-        );
-      }
     },
     [hideDropLine],
   );
@@ -395,8 +447,14 @@ export function useLibPointerDnd({
       let nextTarget: string | null = null;
       if (hit.mode === "item") {
         nextTarget = hit.indicator == null ? hit.targetId : null;
-      } else {
+      } else if (hit.nestIntoId) {
         nextTarget = hit.nestIntoId;
+      } else if (
+        hit.parentId == null &&
+        hit.indicator == null &&
+        hit.beforeFolderId == null
+      ) {
+        nextTarget = UNFILED_ID;
       }
       const nextInd = hit.indicator;
       const sameTarget = dropTargetRef.current === nextTarget;

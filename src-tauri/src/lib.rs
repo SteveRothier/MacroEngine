@@ -3273,7 +3273,6 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            log::info!("Caster M7 ready (F6 clicker / F9 macro / F8 emergency)");
             Ok(())
         })
         .on_window_event(|window, event| {

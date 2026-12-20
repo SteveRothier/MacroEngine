@@ -7,15 +7,12 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  Folder,
-  FolderOpen,
-  Star,
-} from "lucide-react";
+import { Folder, FolderOpen, Star } from "lucide-react";
 import type {
   AutomationFolderOption,
   AutomationRow,
 } from "../automations/types";
+import { useT } from "../i18n";
 import {
   cx,
   folderNavKey,
@@ -131,8 +128,12 @@ export function LibDraftFolderRow({
         aria-label={ariaLabel}
         aria-selected={focused || undefined}
       >
-        <span className="caster-lib-tree-twist" aria-hidden />
-        <Folder size={15} aria-hidden className="caster-lib-folder-icon" />
+        <Folder
+          size={15}
+          className="caster-lib-folder-icon"
+          aria-hidden
+          strokeWidth={1.75}
+        />
         <LibRenameInput
           key={remountKey}
           initial={initialName}
@@ -205,14 +206,12 @@ export const LibItem = memo(function LibItem({
   dragging,
   canDrag,
   dropEdge,
-  dragOriginHint,
   editing,
-  profileBadge,
+  profileBadge: _profileBadge,
   onOpen,
   onDoubleActivate,
   onContextMenu,
   onPointerDown,
-  onStartRename,
   onCommitRename,
   onCancelRename,
   onFocusRow,
@@ -226,19 +225,26 @@ export const LibItem = memo(function LibItem({
   dragging?: boolean;
   canDrag?: boolean;
   dropEdge?: "before" | "after" | null;
-  dragOriginHint?: string;
   editing?: boolean;
   profileBadge?: string | null;
   onOpen: (e: MouseEvent) => void;
-  /** When set, double-click opens instead of rename (openOnSingleClick=false). */
+  /** When set, double-click opens (openOnSingleClick=false). Rename is F2 / menu. */
   onDoubleActivate?: (e: MouseEvent) => void;
   onContextMenu: (e: MouseEvent) => void;
   onPointerDown?: (e: ReactPointerEvent) => void;
-  onStartRename?: () => void;
   onCommitRename?: (next: string) => void;
   onCancelRename?: () => void;
   onFocusRow?: () => void;
 }) {
+  const t = useT();
+  const trigger =
+    !editing &&
+    !running &&
+    row.triggerLabel &&
+    row.triggerLabel !== t("automations.trigger.manual")
+      ? row.triggerLabel
+      : null;
+
   return (
     <button
       type="button"
@@ -261,7 +267,6 @@ export const LibItem = memo(function LibItem({
       aria-current={active ? "true" : undefined}
       aria-selected={selected || focused || undefined}
       data-nav-key={rowDomKey(row)}
-      data-drag-origin={dragOriginHint}
       onFocus={onFocusRow}
       onPointerDown={editing ? undefined : onPointerDown}
       onDragStart={(e) => e.preventDefault()}
@@ -275,11 +280,7 @@ export const LibItem = memo(function LibItem({
       onDoubleClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (onDoubleActivate) {
-          onDoubleActivate(e);
-          return;
-        }
-        if (!row.locked) onStartRename?.();
+        onDoubleActivate?.(e);
       }}
       onContextMenu={onContextMenu}
     >
@@ -292,18 +293,13 @@ export const LibItem = memo(function LibItem({
       ) : (
         <span className="caster-lib-nav-label">{row.name}</span>
       )}
-      {!editing && row.triggerLabel ? (
-        <span className="caster-lib-item-activation" title={row.triggerLabel}>
-          {row.triggerLabel}
+      {trigger ? (
+        <span className="caster-lib-item-activation" title={trigger}>
+          {trigger}
         </span>
       ) : null}
       {running && !editing && runningLabel ? (
         <span className="caster-lib-item-running">{runningLabel}</span>
-      ) : null}
-      {profileBadge && !editing ? (
-        <span className="caster-lib-item-profile" title={profileBadge}>
-          {profileBadge}
-        </span>
       ) : null}
       {row.favorite && !editing ? (
         <Star
@@ -327,7 +323,6 @@ export function BoundLibItem({
   focusKey,
   draggingKey,
   dropIndicator,
-  dragOriginHint,
   editingKey,
   selectedKeys,
   openOnSingleClick = true,
@@ -336,7 +331,6 @@ export function BoundLibItem({
   onActivate,
   onContextMenu,
   onPointerDown,
-  onStartRename,
   onCommitRename,
   onCancelRename,
   onFocusRow,
@@ -348,7 +342,6 @@ export function BoundLibItem({
   focusKey: string | null;
   draggingKey: string | null;
   dropIndicator?: { key: string; edge: "before" | "after" } | null;
-  dragOriginHint?: string;
   editingKey?: string | null;
   selectedKeys?: ReadonlySet<string>;
   openOnSingleClick?: boolean;
@@ -358,7 +351,6 @@ export function BoundLibItem({
   onActivate?: (row: AutomationRow, e: MouseEvent) => void;
   onContextMenu: (e: MouseEvent, row: AutomationRow) => void;
   onPointerDown: (row: AutomationRow, e: ReactPointerEvent) => void;
-  onStartRename?: (row: AutomationRow) => void;
   onCommitRename?: (row: AutomationRow, next: string) => void;
   onCancelRename?: () => void;
   onFocusRow?: (row: AutomationRow) => void;
@@ -372,7 +364,6 @@ export function BoundLibItem({
     onActivate,
     onContextMenu,
     onPointerDown,
-    onStartRename,
     onCommitRename,
     onCancelRename,
     onFocusRow,
@@ -382,7 +373,6 @@ export function BoundLibItem({
     onActivate,
     onContextMenu,
     onPointerDown,
-    onStartRename,
     onCommitRename,
     onCancelRename,
     onFocusRow,
@@ -405,9 +395,6 @@ export function BoundLibItem({
   const handlePointerDown = useCallback((e: ReactPointerEvent) => {
     handlersRef.current.onPointerDown(rowRef.current, e);
   }, []);
-  const handleStartRename = useCallback(() => {
-    handlersRef.current.onStartRename?.(rowRef.current);
-  }, []);
   const handleCommitRename = useCallback((next: string) => {
     handlersRef.current.onCommitRename?.(rowRef.current, next);
   }, []);
@@ -426,14 +413,12 @@ export function BoundLibItem({
       dragging={draggingKey === key}
       canDrag={canDrag}
       dropEdge={dropEdge}
-      dragOriginHint={dragOriginHint}
       editing={editingKey === key}
       profileBadge={profileBadge}
       onOpen={handleOpen}
       onDoubleActivate={openOnSingleClick ? undefined : handleDoubleActivate}
       onContextMenu={handleContextMenu}
       onPointerDown={canDrag ? handlePointerDown : undefined}
-      onStartRename={onStartRename ? handleStartRename : undefined}
       onCommitRename={onCommitRename ? handleCommitRename : undefined}
       onCancelRename={onCancelRename}
       onFocusRow={onFocusRow ? handleFocusRow : undefined}
@@ -448,7 +433,6 @@ export type LibTreeFolderHandlers = {
     folder: AutomationFolderOption,
     e: ReactPointerEvent,
   ) => void;
-  onStartFolderRename?: (folder: AutomationFolderOption) => void;
   onCommitFolderRename?: (
     folder: AutomationFolderOption,
     next: string,
@@ -461,7 +445,6 @@ export type LibTreeFolderHandlers = {
   openOnSingleClick?: boolean;
   onItemContextMenu: (e: MouseEvent, row: AutomationRow) => void;
   onItemPointerDown: (row: AutomationRow, e: ReactPointerEvent) => void;
-  onStartItemRename?: (row: AutomationRow) => void;
   onCommitItemRename?: (row: AutomationRow, next: string) => void;
   onFocusItem?: (row: AutomationRow) => void;
   profileBadgeFor?: (row: AutomationRow) => string | null;
@@ -473,7 +456,6 @@ export function LibTreeFolder({
   open,
   dropTarget,
   dropIndicator,
-  dragOriginHint,
   activeKey,
   runningKey,
   runningLabel,
@@ -503,7 +485,6 @@ export function LibTreeFolder({
   open: boolean;
   dropTarget: string | null;
   dropIndicator?: { key: string; edge: "before" | "after" } | null;
-  dragOriginHint?: string;
   activeKey: string | null;
   runningKey?: string | null;
   runningLabel?: string;
@@ -532,7 +513,6 @@ export function LibTreeFolder({
     onToggle,
     onFolderContextMenu,
     onFolderPointerDown,
-    onStartFolderRename,
     onCommitFolderRename,
     onCancelRename,
     onFocusFolder,
@@ -541,7 +521,6 @@ export function LibTreeFolder({
     openOnSingleClick,
     onItemContextMenu,
     onItemPointerDown,
-    onStartItemRename,
     onCommitItemRename,
     onFocusItem,
     profileBadgeFor,
@@ -554,14 +533,12 @@ export function LibTreeFolder({
   const dragging = draggingKey === navKey;
   const dropEdge =
     dropIndicator?.key === navKey ? dropIndicator.edge : null;
-
   return (
     <div className="caster-lib-tree-node" data-folder-drop-id={dropId}>
       <button
         type="button"
         tabIndex={-1}
         data-nav-key={navKey}
-        data-drag-origin={dragOriginHint}
         draggable={false}
         className={cx(
           "caster-lib-nav-row",
@@ -590,7 +567,6 @@ export function LibTreeFolder({
         onDoubleClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          onStartFolderRename?.(node.folder);
         }}
         onContextMenu={(e) => onFolderContextMenu?.(e, node.folder)}
         aria-expanded={open}
@@ -598,11 +574,12 @@ export function LibTreeFolder({
         aria-selected={focusKey === navKey || undefined}
         aria-label={title}
       >
-        <span
-          className={cx("caster-lib-tree-twist", open && "is-open")}
+        <FolderGlyph
+          size={15}
+          className="caster-lib-folder-icon"
           aria-hidden
+          strokeWidth={1.75}
         />
-        <FolderGlyph size={15} aria-hidden className="caster-lib-folder-icon" />
         {editing && onCommitFolderRename && onCancelRename ? (
           <LibRenameInput
             initial={node.folder.name}
@@ -627,7 +604,6 @@ export function LibTreeFolder({
               open={isNodeOpen(child)}
               dropTarget={dropTarget}
               dropIndicator={dropIndicator}
-              dragOriginHint={dragOriginHint}
               activeKey={activeKey}
               runningKey={runningKey}
               runningLabel={runningLabel}
@@ -680,7 +656,6 @@ export function LibTreeFolder({
               focusKey={focusKey}
               draggingKey={draggingKey}
               dropIndicator={dropIndicator}
-              dragOriginHint={dragOriginHint}
               editingKey={editingKey}
               selectedKeys={selectedKeys}
               openOnSingleClick={openOnSingleClick}
@@ -689,7 +664,6 @@ export function LibTreeFolder({
               onActivate={onActivateItem}
               onContextMenu={onItemContextMenu}
               onPointerDown={onItemPointerDown}
-              onStartRename={onStartItemRename}
               onCommitRename={onCommitItemRename}
               onCancelRename={onCancelRename}
               onFocusRow={onFocusItem}

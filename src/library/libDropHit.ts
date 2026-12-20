@@ -232,6 +232,64 @@ function pointInRect(
   );
 }
 
+function unfiledSection(): HTMLElement | null {
+  const el = document.querySelector(".caster-lib-section--unfiled");
+  return el instanceof HTMLElement ? el : null;
+}
+
+function unfiledList(): HTMLElement | null {
+  const el = document.querySelector(".caster-lib-unfiled");
+  return el instanceof HTMLElement ? el : null;
+}
+
+function pointerInUnfiledZone(clientX: number, clientY: number): boolean {
+  const zone = unfiledSection() ?? unfiledList();
+  if (!zone) return false;
+  const lib = document.querySelector(".caster-workspace-library");
+  if (lib instanceof HTMLElement) {
+    const lr = lib.getBoundingClientRect();
+    if (clientX < lr.left || clientX > lr.right) return false;
+  }
+  const r = zone.getBoundingClientRect();
+  return clientY >= r.top && clientY <= r.bottom;
+}
+
+function unfiledItemHit(
+  clientY: number,
+  draggingKey: string,
+  rows: AutomationRow[],
+): ItemDropHit {
+  const list = unfiledList();
+  if (list) {
+    const near = nearestItemInContainer(list, clientY);
+    if (near) {
+      const hit = hitFromItem(near, clientY, draggingKey, rows);
+      if (hit) return hit;
+    }
+  }
+  return {
+    mode: "item",
+    targetId: UNFILED_ID,
+    beforeId: null,
+    beforeKind: null,
+    indicator: null,
+  };
+}
+
+function unfiledFolderHit(
+  dragged: AutomationFolderOption,
+  folders: AutomationFolderOption[],
+): FolderDropHit | null {
+  if (!canNestFolder(folders, dragged.id, null)) return cancelFolderHit();
+  return {
+    mode: "folder",
+    nestIntoId: null,
+    parentId: null,
+    beforeFolderId: null,
+    indicator: null,
+  };
+}
+
 export function resolveItemDropHit(
   clientX: number,
   clientY: number,
@@ -248,6 +306,10 @@ export function resolveItemDropHit(
     if (pointInRect(clientX, clientY, draggingEl.getBoundingClientRect())) {
       return cancelItemHit();
     }
+  }
+
+  if (pointerInUnfiledZone(clientX, clientY)) {
+    return unfiledItemHit(clientY, draggingKey, rows);
   }
 
   const stack = document.elementsFromPoint(clientX, clientY);
@@ -286,6 +348,12 @@ export function resolveItemDropHit(
       el.closest(".caster-lib-unfiled") ??
       el.closest(".caster-lib-tree-root");
     if (list instanceof Element) {
+      if (list.classList.contains("caster-lib-tree-root")) {
+        const zone = unfiledSection();
+        if (zone && clientY >= zone.getBoundingClientRect().top) {
+          return unfiledItemHit(clientY, draggingKey, rows);
+        }
+      }
       const near = nearestItemInContainer(list, clientY);
       if (near) {
         const hit = hitFromItem(near, clientY, draggingKey, rows);
@@ -415,6 +483,10 @@ export function resolveFolderDropHit(
     if (pointInRect(clientX, clientY, draggingEl.getBoundingClientRect())) {
       return cancelFolderHit();
     }
+  }
+
+  if (pointerInUnfiledZone(clientX, clientY)) {
+    return unfiledFolderHit(dragged, folders);
   }
 
   const stack = document.elementsFromPoint(clientX, clientY);

@@ -11,6 +11,7 @@ import {
 
 type Props = {
   className?: string;
+  scrollerClassName?: string;
   children: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
 };
@@ -21,7 +22,12 @@ type ThumbState = { top: number; height: number; visible: boolean };
  * Full-width scroller: native bar is webkit-hidden so content uses the
  * whole card (equal L/R). A floating thumb mirrors scroll position.
  */
-export function OverlayScrollY({ className, children, scrollRef }: Props) {
+export function OverlayScrollY({
+  className,
+  scrollerClassName,
+  children,
+  scrollRef,
+}: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const localRef = useRef<HTMLDivElement | null>(null);
   const [thumb, setThumb] = useState<ThumbState>({
@@ -144,7 +150,12 @@ export function OverlayScrollY({ className, children, scrollRef }: Props) {
       <div className="caster-overlay-scroll-clip">
         <div
           ref={setScrollerRef}
-          className="caster-overlay-scroll action-list-workspace-main"
+          className={[
+            "caster-overlay-scroll",
+            scrollerClassName ?? "action-list-workspace-main",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           onScroll={onScroll}
         >
           {children}
