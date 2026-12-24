@@ -8,7 +8,11 @@ export type RunStepDiff = {
   deltaMs?: number;
   okA?: boolean;
   okB?: boolean;
-  /** True when duration or status differs, or step missing on one side. */
+  detailA?: string;
+  detailB?: string;
+  conditionA?: string;
+  conditionB?: string;
+  /** True when duration, status, values, condition or step missing on one side. */
   divergent: boolean;
   onlyIn?: "a" | "b";
 };
@@ -62,6 +66,10 @@ export function diffRuns(
     const durationB = sb?.durationMs;
     const okA = sa?.ok;
     const okB = sb?.ok;
+    const detailA = sa?.detail;
+    const detailB = sb?.detail;
+    const conditionA = sa?.condition;
+    const conditionB = sb?.condition;
     let onlyIn: "a" | "b" | undefined;
     if (sa && !sb) onlyIn = "a";
     if (!sa && sb) onlyIn = "b";
@@ -72,7 +80,9 @@ export function diffRuns(
     const divergent =
       !!onlyIn ||
       okA !== okB ||
-      (deltaMs != null && Math.abs(deltaMs) >= 1);
+      (deltaMs != null && Math.abs(deltaMs) >= 1) ||
+      (detailA != null && detailB != null && detailA !== detailB) ||
+      (conditionA != null && conditionB != null && conditionA !== conditionB);
     return {
       pathLabel,
       path: sa?.path ?? sb?.path ?? [],
@@ -81,6 +91,10 @@ export function diffRuns(
       deltaMs,
       okA,
       okB,
+      detailA,
+      detailB,
+      conditionA,
+      conditionB,
       divergent,
       onlyIn,
     };

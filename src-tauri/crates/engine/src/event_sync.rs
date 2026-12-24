@@ -10,12 +10,27 @@ fn bus() -> &'static (Mutex<HashMap<String, VecDeque<Option<String>>>>, Condvar)
     BUS.get_or_init(|| (Mutex::new(HashMap::new()), Condvar::new()))
 }
 
+fn fired() -> &'static Mutex<Vec<String>> {
+    static FIRED: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    FIRED.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Drain names emitted since the last take (macro triggers).
+pub fn take_fired() -> Vec<String> {
+    let mut guard = fired().lock().expect("event fired lock");
+    std::mem::take(&mut *guard)
+}
+
 /// Push an event (optional string payload).
 pub fn emit(name: &str, payload: Option<String>) {
     let key = name.trim();
     if key.is_empty() {
         return;
     }
+    fired()
+        .lock()
+        .expect("event fired lock")
+        .push(key.to_string());
     let (lock, cv) = bus();
     let mut guard = lock.lock().expect("event bus lock");
     guard

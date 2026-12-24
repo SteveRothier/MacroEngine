@@ -17,6 +17,15 @@ export function makeAction(
   switch (kind) {
     case "mouse.click":
       return { id, type: "mouse.click", button: "left", count: 1 };
+    case "mouse.multiClick":
+      return {
+        id,
+        type: "mouse.multiClick",
+        points: [
+          { x: 0, y: 0, button: "left" },
+          { x: 100, y: 0, button: "left" },
+        ],
+      };
     case "mouse.move":
       return { id, type: "mouse.move", x: 0, y: 0, relative: false };
     case "mouse.down":
@@ -81,6 +90,18 @@ export function makeAction(
       };
     case "window.focus":
       return { id, type: "window.focus", title: "" };
+    case "window.click":
+      return {
+        id,
+        type: "window.click",
+        title: "",
+        x: 0,
+        y: 0,
+        button: "left",
+        count: 1,
+      };
+    case "window.key":
+      return { id, type: "window.key", title: "", key: "A" };
     case "app.notify":
       return { id, type: "app.notify", title: "Caster", body: "" };
     case "file.copy":
@@ -344,6 +365,25 @@ export function makeAction(
         timeoutMs: 30000,
         destVar: "eventPayload",
       };
+    case "input.until":
+      return {
+        id,
+        type: "input.until",
+        kind: "key",
+        key: "Shift",
+        condition: { left: { var: "n" }, op: "gt", right: 0 },
+        timeoutMs: 30000,
+      };
+    case "mouse.moveRelative":
+      return { id, type: "mouse.moveRelative", dx: 10, dy: 0 };
+    case "timer.start":
+      return { id, type: "timer.start", name: "t1" };
+    case "timer.read":
+      return { id, type: "timer.read", name: "t1", destVar: "elapsed" };
+    case "log.write":
+      return { id, type: "log.write", message: "log" };
+    case "file.exists":
+      return { id, type: "file.exists", path: "", destVar: "exists" };
     default:
       return { id, type: "process.run", command: "cmd", args: ["/C", "echo", "hi"] };
   }

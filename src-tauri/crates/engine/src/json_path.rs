@@ -44,7 +44,12 @@ pub fn json_to_macro_value(v: &Value) -> MacroValue {
         Value::Bool(b) => MacroValue::Bool(*b),
         Value::Number(n) => MacroValue::Number(n.as_f64().unwrap_or(0.0)),
         Value::String(s) => MacroValue::String(s.clone()),
-        other => MacroValue::String(other.to_string()),
+        Value::Array(items) => MacroValue::List(items.iter().map(json_to_macro_value).collect()),
+        Value::Object(map) => MacroValue::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), json_to_macro_value(v)))
+                .collect(),
+        ),
     }
 }
 

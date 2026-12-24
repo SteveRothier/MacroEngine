@@ -54,17 +54,24 @@ describe("actionListValueLabel", () => {
       x: 1667,
       y: 244,
     };
-    expect(actionListValueLabel(click, tFr)).toBe("Clic droit 1667 / 244");
+    expect(actionListValueLabel(click, tFr)).toBe("Droit · (1667, 244)");
   });
 
-  it("packs var name · value", () => {
+  it("describes move, delay and repeat from properties", () => {
+    const move: MacroAction = { type: "mouse.move", id: "m1", x: 900, y: 450 };
+    const delay: MacroAction = { type: "delay", id: "d1", ms: 150, repeat: 50 };
+    expect(actionListValueLabel(move, tFr)).toBe("À la position (900, 450)");
+    expect(actionListValueLabel(delay, tFr)).toBe("150 ms · 50 fois");
+  });
+
+  it("packs var name = value", () => {
     const v: MacroAction = {
       type: "var.set",
       id: "v1",
       name: "n",
       value: 1,
     };
-    expect(actionListValueLabel(v, tFr)).toBe("n · 1");
+    expect(actionListValueLabel(v, tFr)).toBe("n = 1");
   });
 });
 

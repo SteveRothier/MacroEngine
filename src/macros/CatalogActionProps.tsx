@@ -31,6 +31,7 @@ export { isCatalogAction };
 type Props = {
   action: MacroAction;
   disabled?: boolean;
+  hideCondition?: boolean;
   onChange: (action: MacroAction) => void;
 };
 
@@ -62,20 +63,159 @@ function Section({
   return <InlineActionForm hint={hint}>{children}</InlineActionForm>;
 }
 
+function ScreenCaptureProps({
+  action,
+  disabled,
+  onChange,
+}: {
+  action: Extract<MacroAction, { type: "screen.capture" }>;
+  disabled?: boolean;
+  onChange: (action: MacroAction) => void;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const hasRegion =
+    action.x != null &&
+    action.y != null &&
+    action.w != null &&
+    action.h != null &&
+    action.w > 0 &&
+    action.h > 0;
+
+  const pickRegion = async () => {
+    if (disabled || busy) return;
+    setBusy(true);
+    try {
+      const start = await pickScreenPointDetailed();
+      if (!start.ok) return;
+      const end = await pickScreenPointDetailed();
+      if (!end.ok) return;
+      const x = Math.min(start.point.x, end.point.x);
+      const y = Math.min(start.point.y, end.point.y);
+      onChange({
+        ...action,
+        x,
+        y,
+        w: Math.abs(end.point.x - start.point.x),
+        h: Math.abs(end.point.y - start.point.y),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section>
+      <Field label={t("macros.params.filePath")} full>
+        <input
+          type="text"
+          disabled={disabled}
+          value={action.path}
+          onChange={(e) => onChange({ ...action, path: e.target.value })}
+        />
+      </Field>
+      <Field label={t("macros.params.captureRegion")} full>
+        <div className="action-props-path-row">
+          <span className="act-params-summary">
+            {hasRegion
+              ? `${action.x}, ${action.y} · ${action.w}×${action.h}`
+              : t("macros.params.captureClearRegion")}
+          </span>
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            disabled={disabled || busy}
+            onClick={() => void pickRegion()}
+          >
+            {t("macros.params.capturePickRegion")}
+          </button>
+          {hasRegion ? (
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={disabled}
+              onClick={() =>
+                onChange({
+                  ...action,
+                  x: null,
+                  y: null,
+                  w: null,
+                  h: null,
+                })
+              }
+            >
+              {t("macros.params.captureClearRegion")}
+            </button>
+          ) : null}
+        </div>
+      </Field>
+      {hasRegion ? (
+        <>
+          <Field label="X">
+            <WheelNumberInput
+              disabled={disabled}
+              value={action.x ?? 0}
+              onValueChange={(n) =>
+                onChange({ ...action, x: Math.floor(n) })
+              }
+            />
+          </Field>
+          <Field label="Y">
+            <WheelNumberInput
+              disabled={disabled}
+              value={action.y ?? 0}
+              onValueChange={(n) =>
+                onChange({ ...action, y: Math.floor(n) })
+              }
+            />
+          </Field>
+          <Field label="W">
+            <WheelNumberInput
+              disabled={disabled}
+              min={1}
+              value={action.w ?? 1}
+              onValueChange={(n) =>
+                onChange({ ...action, w: Math.max(1, Math.floor(n)) })
+              }
+            />
+          </Field>
+          <Field label="H">
+            <WheelNumberInput
+              disabled={disabled}
+              min={1}
+              value={action.h ?? 1}
+              onValueChange={(n) =>
+                onChange({ ...action, h: Math.max(1, Math.floor(n)) })
+              }
+            />
+          </Field>
+        </>
+      ) : null}
+    </Section>
+  );
+}
+
 /** Inspector forms for catalog actions (waves A–F). */
-export function CatalogActionProps({ action, disabled, onChange }: Props) {
+export function CatalogActionProps({
+  action,
+  disabled,
+  hideCondition,
+  onChange,
+}: Props) {
   const t = useT();
 
   if (action.type === "wait.until") {
     return (
       <Section hint={t("macros.params.waitUntilHint")}>
-        <div className="inline-action-field--full">
-          <ConditionEditor
-            condition={action.condition}
-            disabled={disabled}
-            onChange={(condition) => onChange({ ...action, condition })}
-          />
-        </div>
+        {hideCondition ? null : (
+          <div className="inline-action-field--full">
+            <ConditionEditor
+              condition={action.condition}
+              disabled={disabled}
+              onChange={(condition) => onChange({ ...action, condition })}
+            />
+          </div>
+        )}
         <Field label={t("macros.params.timeoutMs")}>
           <WheelNumberInput
             disabled={disabled}
@@ -568,16 +708,11 @@ export function CatalogActionProps({ action, disabled, onChange }: Props) {
 
   if (action.type === "screen.capture") {
     return (
-      <Section>
-        <Field label={t("macros.params.filePath")} full>
-          <input
-            type="text"
-            disabled={disabled}
-            value={action.path}
-            onChange={(e) => onChange({ ...action, path: e.target.value })}
-          />
-        </Field>
-      </Section>
+      <ScreenCaptureProps
+        action={action}
+        disabled={disabled}
+        onChange={onChange}
+      />
     );
   }
 

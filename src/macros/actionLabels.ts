@@ -9,6 +9,7 @@ import { formatKeyChord, type MacroAction } from "./types";
 
 const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "mouse.click": "macros.action.title.mouseClick",
+  "mouse.multiClick": "macros.action.title.mouseMultiClick",
   "mouse.move": "macros.action.title.mouseMove",
   "mouse.down": "macros.action.title.mouseDown",
   "mouse.up": "macros.action.title.mouseUp",
@@ -38,6 +39,8 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "control.if": "macros.action.title.controlIf",
   "control.while": "macros.action.title.controlWhile",
   "window.focus": "macros.action.title.windowFocus",
+  "window.click": "macros.action.title.windowClick",
+  "window.key": "macros.action.title.windowKey",
   "app.notify": "macros.action.title.appNotify",
   "file.copy": "macros.action.title.fileCopy",
   "checkpoint.save": "macros.action.title.checkpointSave",
@@ -93,6 +96,12 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "var.datetime": "macros.action.title.varDatetime",
   "uia.click": "macros.action.title.uiaClick",
   "uia.setValue": "macros.action.title.uiaSetValue",
+  "input.until": "macros.action.title.inputUntil",
+  "mouse.moveRelative": "macros.action.title.mouseMoveRelative",
+  "timer.start": "macros.action.title.timerStart",
+  "timer.read": "macros.action.title.timerRead",
+  "log.write": "macros.action.title.logWrite",
+  "file.exists": "macros.action.title.fileExists",
 };
 
 export function actionTitle(type: MacroAction["type"], t: TFunction): string {
@@ -102,6 +111,7 @@ export function actionTitle(type: MacroAction["type"], t: TFunction): string {
 /** Short list-column codes (Blazing-style Commande / Code). */
 const LIST_CODES: Record<MacroAction["type"], string> = {
   "mouse.click": "CLICK",
+  "mouse.multiClick": "MCLK",
   "mouse.move": "MOVE",
   "mouse.down": "MDOWN",
   "mouse.up": "MUP",
@@ -140,6 +150,8 @@ const LIST_CODES: Record<MacroAction["type"], string> = {
   "control.label": "LBL",
   "control.goto": "GOTO",
   "window.focus": "WFOC",
+  "window.click": "WCLK",
+  "window.key": "WKEY",
   "window.close": "WCLS",
   "window.state": "WST",
   "window.visibility": "WVIS",
@@ -186,6 +198,12 @@ const LIST_CODES: Record<MacroAction["type"], string> = {
   "text.typeEnv": "TENV",
   "uia.click": "UIA",
   "uia.setValue": "UIAV",
+  "input.until": "UNTIL",
+  "mouse.moveRelative": "MREL",
+  "timer.start": "TMR+",
+  "timer.read": "TMR",
+  "log.write": "LOG",
+  "file.exists": "FEX",
 };
 
 export function actionListCode(type: MacroAction["type"]): string {
@@ -236,11 +254,12 @@ function clickPhrase(
   }
 }
 
-function modsSummary(mods?: { ctrl?: boolean; alt?: boolean; shift?: boolean } | null): string {
+function modsSummary(mods?: { ctrl?: boolean; alt?: boolean; shift?: boolean; win?: boolean } | null): string {
   const parts: string[] = [];
   if (mods?.ctrl) parts.push("Ctrl");
   if (mods?.alt) parts.push("Alt");
   if (mods?.shift) parts.push("Shift");
+  if (mods?.win) parts.push("Win");
   return parts.join("+");
 }
 
@@ -260,6 +279,13 @@ export function actionColumnSummaries(
       return {
         primary: clickPhrase(action.button, t),
         detail: positionSummary(action.x, action.y, t, true),
+      };
+    case "mouse.multiClick":
+      return {
+        primary: t("macros.action.detail.multiClickPoints", {
+          n: action.points.length,
+        }),
+        detail: action.title?.trim() || undefined,
       };
     case "mouse.down":
     case "mouse.up":
@@ -526,6 +552,20 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
       return formatCond(action.condition);
     case "window.focus":
       return action.title.trim() || t("macros.action.detail.empty");
+    case "window.click":
+      return action.title.trim()
+        ? `${action.title.trim()} (${action.x}, ${action.y})`
+        : t("macros.action.detail.empty");
+    case "window.key": {
+      const chord = formatKeyChord(action.key, action.mods);
+      const title = action.title.trim();
+      if (!title && !chord) return t("macros.action.detail.empty");
+      return title ? `${title} · ${chord || "…"}` : chord;
+    }
+    case "mouse.multiClick":
+      return t("macros.action.detail.multiClickPoints", {
+        n: action.points.length,
+      });
     case "app.notify":
       return action.title.trim() || t("macros.action.detail.empty");
     case "file.copy":
@@ -631,6 +671,7 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
 
 export {
   actionHasDisclosure,
+  actionHasInlineEdit,
   isComplexAction,
 } from "./actionDisclosure";
 
@@ -645,6 +686,7 @@ export function actionTone(type: MacroAction["type"]): string {
     case "control.goto":
       return "logic";
     case "mouse.click":
+    case "mouse.multiClick":
     case "mouse.move":
     case "mouse.down":
     case "mouse.up":
@@ -655,6 +697,7 @@ export function actionTone(type: MacroAction["type"]): string {
     case "key.down":
     case "key.up":
     case "text.type":
+    case "window.key":
       return "key";
     case "delay":
     case "wait.until":
@@ -679,6 +722,7 @@ export function actionTone(type: MacroAction["type"]): string {
     case "text.transform":
       return "data";
     case "window.focus":
+    case "window.click":
     case "window.close":
     case "window.state":
     case "window.visibility":
@@ -801,6 +845,11 @@ export function actionListXy(action: MacroAction): {
   x: number | null;
   y: number | null;
 } {
+  if (action.type === "mouse.multiClick") {
+    const p = action.points[0];
+    if (!p) return { x: null, y: null };
+    return { x: p.x, y: p.y };
+  }
   if (!("x" in action) || !("y" in action)) return { x: null, y: null };
   const x = action.x;
   const y = action.y;
@@ -851,30 +900,112 @@ export function actionListDetail(action: MacroAction, t: TFunction): string {
   }
 }
 
+function quoteValue(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  return `“${trimmed.length > 42 ? `${trimmed.slice(0, 42)}…”` : trimmed}”`;
+}
+
+function withRepeat(action: MacroAction, message: string, t: TFunction): string {
+  const repeat = action.repeat;
+  if (repeat == null || repeat <= 1) return message;
+  return `${message} · ${t("macros.action.value.times", { n: repeat })}`;
+}
+
 /**
- * Full VALEUR cell label — same locked/unlocked (text only, left-packed).
- * Inline editors lived here before and broke column alignment when unlocked.
+ * VALEUR column — readable phrase built from the action properties.
  */
 export function actionListValueLabel(action: MacroAction, t: TFunction): string {
-  const detail = actionListDetail(action, t).trim();
-  const xy = actionListXy(action);
-  const hasXy = xy.x != null || xy.y != null;
-  const xyPart = hasXy ? `${xy.x ?? "—"} / ${xy.y ?? "—"}` : "";
+  return withRepeat(action, actionValueMessage(action, t), t);
+}
 
-  if (
-    action.type === "mouse.click" ||
-    action.type === "mouse.down" ||
-    action.type === "mouse.up"
-  ) {
-    if (detail && xyPart) return `${detail} ${xyPart}`;
-    return detail || xyPart || "—";
+function actionValueMessage(action: MacroAction, t: TFunction): string {
+  switch (action.type) {
+    case "mouse.click":
+    case "mouse.down":
+    case "mouse.up": {
+      const button = mouseButtonLabel(action.button, t);
+      const parts = [
+        action.type === "mouse.click" && action.count === 2
+          ? t("macros.action.value.doubleClick", { button })
+          : button,
+      ];
+      if (action.x != null && action.y != null) {
+        parts.push(`(${action.x}, ${action.y})`);
+      }
+      if (action.type === "mouse.click" && (action.jitterPx ?? 0) > 0) {
+        parts.push(t("macros.action.value.jitter", { n: action.jitterPx ?? 0 }));
+      }
+      if (action.type === "mouse.click" && (action.postDelayMs ?? 0) > 0) {
+        parts.push(t("macros.action.value.after", { ms: action.postDelayMs ?? 0 }));
+      }
+      return parts.join(" · ");
+    }
+    case "mouse.move":
+      return action.relative
+        ? t("macros.action.value.relative", { x: action.x, y: action.y })
+        : t("macros.action.value.atPosition", { x: action.x, y: action.y });
+    case "mouse.drag":
+      return `(${action.x1}, ${action.y1}) → (${action.x2}, ${action.y2})`;
+    case "mouse.wheel":
+      return action.delta < 0
+        ? t("macros.action.value.wheelDown", { n: Math.abs(action.delta) })
+        : t("macros.action.value.wheelUp", { n: action.delta });
+    case "delay":
+      return `${action.ms} ms`;
+    case "key.tap":
+      return formatKeyChord(action.key, action.mods) || "…";
+    case "key.down":
+      return t("macros.action.value.hold", {
+        key: formatKeyChord(action.key, action.mods) || "…",
+      });
+    case "key.up":
+      return t("macros.action.value.release", {
+        key: formatKeyChord(action.key, action.mods) || "…",
+      });
+    case "text.type":
+      return quoteValue(action.text) || t("macros.action.detail.empty");
+    case "meta.comment":
+      return quoteValue(action.text || action.note || "") || t("macros.action.detail.empty");
+    case "app.notify":
+      return quoteValue(action.body?.trim() || action.title) || t("macros.action.detail.empty");
+    case "var.set":
+      return `${action.name || "…"} = ${JSON.stringify(action.value)}`;
+    case "clipboard.set":
+      return quoteValue(action.text) || t("macros.action.detail.empty");
+    case "click.loop": {
+      const c = action.config;
+      const button =
+        c.inputKind === "keyboard"
+          ? c.key || "…"
+          : mouseButtonLabel(c.button, t);
+      const cadence =
+        c.timingMode === "interval"
+          ? `${c.intervalMs} ms`
+          : c.rateUnit === "perSecond"
+            ? `${c.cps} CPS`
+            : `${c.cps}/${c.rateUnit === "perMinute" ? "min" : c.rateUnit === "perHour" ? "h" : "j"}`;
+      const target =
+        c.target.type === "fixed" || c.target.type === "circle"
+          ? `(${c.target.x}, ${c.target.y})`
+          : t("macros.params.cursor");
+      return `${button} — ${cadence} · ${target}`;
+    }
+    case "click.point":
+      return `${t("macros.action.value.atPosition", { x: action.x, y: action.y })} ×${action.clicks ?? 1}`;
+    case "http.request":
+      return action.url.trim()
+        ? `${(action.method ?? "GET").toUpperCase()} ${action.url.trim()}`
+        : t("macros.action.detail.empty");
+    case "control.if":
+    case "control.while":
+    case "wait.until":
+      return formatCond(action.condition) || actionListDetail(action, t) || "—";
+    default: {
+      const detail = actionDetail(action, t).trim();
+      return detail || "—";
+    }
   }
-
-  if (xyPart) {
-    if (detail) return `${detail} · ${xyPart}`;
-    return xyPart;
-  }
-  return detail || "—";
 }
 
 function detailLooksLikeCoords(detail: string): boolean {

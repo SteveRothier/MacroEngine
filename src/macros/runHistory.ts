@@ -5,6 +5,8 @@ export type RunStepRecord = {
   endedAt?: number;
   durationMs?: number;
   ok?: boolean;
+  detail?: string;
+  condition?: string;
 };
 
 export type MacroRunSummary = {
@@ -18,6 +20,7 @@ export type MacroRunSummary = {
   stepsFail: number;
   stepsTotal: number;
   steps: RunStepRecord[];
+  logs?: string[];
 };
 
 const STORAGE_KEY = "caster.macro.runHistory";
@@ -102,6 +105,8 @@ export function noteStepEnd(
   path: number[],
   ok: boolean,
   durationMs?: number,
+  detail?: string,
+  condition?: string,
 ): MacroRunSummary | null {
   const all = loadAll();
   const idx = all.findIndex((r) => r.id === runId);
@@ -120,6 +125,8 @@ export function noteStepEnd(
           durationMs ??
           (s.startedAt ? Math.max(0, endedAt - s.startedAt) : undefined),
         ok,
+        detail: detail ?? s.detail,
+        condition: condition ?? s.condition,
       };
       break;
     }
@@ -133,7 +140,10 @@ export function noteStepEnd(
   return run;
 }
 
-export function finishRunRecord(runId: string): MacroRunSummary | null {
+export function finishRunRecord(
+  runId: string,
+  logs?: string[],
+): MacroRunSummary | null {
   const all = loadAll();
   const idx = all.findIndex((r) => r.id === runId);
   if (idx < 0) return null;
@@ -141,6 +151,9 @@ export function finishRunRecord(runId: string): MacroRunSummary | null {
   const endedAt = Date.now();
   run.endedAt = endedAt;
   run.durationMs = Math.max(0, endedAt - run.startedAt);
+  if (logs && logs.length > 0) {
+    run.logs = logs.slice(-200);
+  }
   all[idx] = run;
   saveAll(all);
   return run;

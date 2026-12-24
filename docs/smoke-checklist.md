@@ -10,7 +10,7 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] F6 démarre/arrête le clicker (mode toggle)
 - [ ] F9 lance la macro chargée (ou fallback global)
 - [ ] F8 arrêt d’urgence
-- [ ] Tray : Relancer dernier clicker / macro / **script** (avec `trayRelaunchLast`)
+- [ ] Tray : Relancer dernier clicker / macro (avec `trayRelaunchLast`)
 - [ ] Paramètres : « Démarrer caché (tray) » ≠ « Fermer vers tray » ≠ « Réduire vers tray »
 - [ ] Minimize Windows avec « Réduire vers tray » → fenêtre masquée (tray), pas juste minimisée
 
@@ -48,7 +48,7 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] Post-traitement : délais courts fusionnés après stop
 - [ ] Séquence : réordonner racine et branches `then`/`else`, éditer un délai en cellules
 - [ ] Éditeur **liste** : multi-sélection (Shift/Ctrl), barre bulk (monter/descendre/**dupliquer**/supprimer) ; undo groupé ; plus de vue graphe
-- [ ] Convertir macro → script **ou clicker** depuis la bibliothèque (plus depuis la titlebar)
+- [ ] Convertir macro → clicker depuis la bibliothèque (plus depuis la titlebar)
 - [ ] Convertir macro multi-points → preset clicker (séquence de points)
 - [ ] Convert soft-fail : macro avec clics + non-clics → clicker créé + warnings `dropped` (pas d’échec total)
 - [ ] Coller multi : copier plusieurs actions → coller après (clipboard interne)
@@ -56,19 +56,15 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] `control.while` avec garde `maxIterations`
 - [ ] Filtre process par macro : inherit / off / local
 - [ ] `process.run` avec `wait: false` ou timeout
-
-## Scripts
-
-- [ ] Ouvrir un script depuis la bibliothèque
-- [ ] Titlebar `⋯` : Verrouiller / Déverrouiller en tête (avec module / dry-run / step) ; plus de cadenas standalone
-- [ ] **Run** session autonome ; **Stop** / F8
-- [ ] Dry-run : toggle titlebar → badge visible, pas d’effet host, lignes `dry-run skipped` en console
-- [ ] **Pas à pas** : pause avant effets de bord → Continuer
-- [ ] Permission refusée (ex. `fetch` sans réseau) → toast indiquant le flag à activer
-- [ ] Convertir script → macro (envelopper) ou **→ clicker** depuis la bibliothèque
-- [ ] Snippets / aide API : inserts keyTap, runProcess, clipboard
-- [ ] Console vide : CTA « Exécuter »
-- [ ] Erreur / lint avec n° de ligne : clic console → curseur sur la ligne
+- [ ] Carte Clic : mode CPS, délai initial, slider, maintien, Appliquer
+- [ ] Clavier : modificateur Win, maintien `key.tap`, intervalle `text.type`
+- [ ] `onError` par action + ignorer une étape en session
+- [ ] Déclencheurs pixel / image / fermeture process / événement interne
+- [ ] Capture : coords relatives fenêtre, seuil mouvement, confirmation avant insertion
+- [ ] Multi-clic (≥ 2 points) et `window.click` / `window.key` (titre + exe optionnel)
+- [ ] Mode test : aucune injection réelle, lab ouvert
+- [ ] Debugger : pas à pas, point d’arrêt conditionnel, exécuter jusqu’à la sélection, journal avec durée
+- [ ] `onError` réessayer / réessayer avec délai
 
 ## Bibliothèque + éditeur
 
@@ -78,14 +74,14 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] Clic item → ouvre onglet doc ; empty state si aucun doc
 - [ ] Play / Stop dans la titlebar éditeur (pas de barre d’exécution bas)
 - [ ] Supprimer depuis le menu contextuel → suppression définitive + fermeture de l’onglet ouvert
-- [ ] Onglets docs (macro / clicker / script) sans bouton « retour Accueil »
+- [ ] Onglets docs (macro / clicker) sans bouton « retour Accueil »
 - [ ] Fermer dernier onglet → empty state (pas Accueil)
 - [ ] Densité compacte / tokens Linear (IBM Plex, accent bleu)
 
 ## Données
 
 - [ ] Paramètres → Données : export/import **settings.json**
-- [ ] Export/import **bibliothèque ZIP** (macros + clickers + scripts + index)
+- [ ] Export/import **bibliothèque ZIP** (macros + clickers + index)
 - [ ] Journal : persiste après relaunch ; recherche, filtre **Erreurs / warn**, Suivre ; Esc ferme
 - [ ] Paramètres → Données : vider / purge corbeille résiduelle (legacy soft-delete)
 

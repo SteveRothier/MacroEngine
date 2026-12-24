@@ -59,9 +59,28 @@ export type MacroTrigger =
       y: number;
       color: string;
       tolerance?: number;
+    }
+  | {
+      type: "process_close";
+      exe: string;
+      match?: ExeMatchMode;
+    }
+  | {
+      type: "image";
+      path: string;
+      threshold?: number;
+    }
+  | {
+      type: "internal_event";
+      name: string;
     };
 
-export type MacroValue = boolean | number | string;
+export type MacroValue =
+  | boolean
+  | number
+  | string
+  | MacroValue[]
+  | { [key: string]: MacroValue };
 
 export type Operand = { var: string } | MacroValue;
 
@@ -81,6 +100,7 @@ export type KeyMods = {
   ctrl?: boolean;
   alt?: boolean;
   shift?: boolean;
+  win?: boolean;
 };
 
 /** Extra fields for predicate-based conditions (coords, color, mods, …). */
@@ -114,6 +134,9 @@ export type Condition = {
   left: Operand;
   op: CompareOp;
   right: Operand;
+  all?: Condition[];
+  any?: Condition[];
+  not?: Condition;
 };
 
 export type ProcessFilterMode = "allow" | "deny";
@@ -128,6 +151,7 @@ export function formatKeyChord(key: string, mods?: KeyMods | null): string {
   if (mods?.ctrl) parts.push("Ctrl");
   if (mods?.alt) parts.push("Alt");
   if (mods?.shift) parts.push("Shift");
+  if (mods?.win) parts.push("Win");
   parts.push(key);
   return parts.join("+");
 }
@@ -208,7 +232,12 @@ export function triggerHotkeyLabel(trigger: Extract<MacroTrigger, { type: "hotke
 }
 
 export function triggerModsEqual(a?: KeyMods | null, b?: KeyMods | null): boolean {
-  return !!a?.ctrl === !!b?.ctrl && !!a?.alt === !!b?.alt && !!a?.shift === !!b?.shift;
+  return (
+    !!a?.ctrl === !!b?.ctrl &&
+    !!a?.alt === !!b?.alt &&
+    !!a?.shift === !!b?.shift &&
+    !!a?.win === !!b?.win
+  );
 }
 
 export function hotkeyTriggerMatches(
@@ -263,6 +292,24 @@ export type MacroAction = WithMeta<
       jitterPx?: number;
       /** Restore cursor after click. */
       returnToPosition?: boolean;
+      /** `"count"` (default) or `"cps"`. */
+      repeatMode?: "count" | "cps";
+      /** Clicks per second when repeatMode is cps. */
+      cps?: number;
+      /** Delay before the first click (ms). */
+      initialDelayMs?: number;
+      /** Random ±ms on click delays. */
+      jitterMs?: number;
+      holdMs?: number;
+    }
+  | {
+      id: string;
+      type: "mouse.multiClick";
+      points: { x: number; y: number; button?: "left" | "right" | "middle" }[];
+      /** Optional window title — all points PostMessage to that HWND. */
+      title?: string | null;
+      exe?: string | null;
+      postDelayMs?: number;
     }
   | {
       id: string;
@@ -343,15 +390,24 @@ export type MacroAction = WithMeta<
   | import("./clickLoop").ClickPointAction
   | import("./clickLoop").ClickZoneAction
   | import("./clickLoop").ClickPixelGateAction
-  | { id: string; type: "key.tap"; key: string; mods?: KeyMods }
+  | { id: string; type: "key.tap"; key: string; mods?: KeyMods; holdMs?: number }
   | { id: string; type: "key.down"; key: string; mods?: KeyMods }
   | { id: string; type: "key.up"; key: string; mods?: KeyMods }
   | {
       id: string;
       type: "text.type";
       text: string;
+      intervalMs?: number;
+      jitterMs?: number;
     }
-  | { id: string; type: "mouse.wheel"; delta: number; x?: number | null; y?: number | null }
+  | {
+      id: string;
+      type: "mouse.wheel";
+      delta: number;
+      x?: number | null;
+      y?: number | null;
+      axis?: "vertical" | "horizontal";
+    }
   | { id: string; type: "clipboard.set"; text: string }
   | { id: string; type: "clipboard.get"; name: string }
   | { id: string; type: "var.set"; name: string; value: MacroValue }
@@ -390,6 +446,24 @@ export type MacroAction = WithMeta<
       timeoutMs?: number;
     }
   | { id: string; type: "window.focus"; title: string }
+  | {
+      id: string;
+      type: "window.click";
+      title: string;
+      x: number;
+      y: number;
+      button?: "left" | "right" | "middle";
+      count?: number;
+      exe?: string | null;
+    }
+  | {
+      id: string;
+      type: "window.key";
+      title: string;
+      key: string;
+      mods?: KeyMods;
+      exe?: string | null;
+    }
   | { id: string; type: "app.notify"; title: string; body?: string }
   | { id: string; type: "file.copy"; from: string; to: string }
   | { id: string; type: "checkpoint.save"; name: string }
@@ -508,6 +582,21 @@ export type MacroAction = WithMeta<
       timeoutMs?: number;
       destVar?: string | null;
     }
+  | {
+      id: string;
+      type: "input.until";
+      kind?: "key" | "mouse";
+      key?: string;
+      button?: "left" | "right" | "middle";
+      condition: Condition;
+      timeoutMs?: number;
+      pollMs?: number;
+    }
+  | { id: string; type: "mouse.moveRelative"; dx: number; dy: number }
+  | { id: string; type: "timer.start"; name: string }
+  | { id: string; type: "timer.read"; name: string; destVar: string }
+  | { id: string; type: "log.write"; message: string }
+  | { id: string; type: "file.exists"; path: string; destVar: string }
 
 >;
 
@@ -540,8 +629,18 @@ export type MacroDocument = {
   allowProcess?: boolean;
   /** Multiplier for delay actions at runtime (`1` = normal). */
   delayScale?: number;
-  /** On action failure: stop macro or continue. */
-  onError?: "stop" | "continue";
+  /** On action failure: stop, continue, retry, or retry after a delay. */
+  onError?: "stop" | "continue" | "retry" | "retryDelay";
+  /** Delay used by `onError: retryDelay`. */
+  retryDelayMs?: number;
+  /** Optional breakpoint conditions keyed by action id. */
+  breakpointWhen?: Record<string, Condition>;
+  /** Per-action onError override keyed by action id. */
+  actionOnError?: Record<string, "stop" | "continue" | "retry" | "retryDelay">;
+  /** Per-action retry delay (ms) keyed by action id. */
+  actionRetryDelayMs?: Record<string, number>;
+  /** Mouse coords recorded relative to the foreground window. */
+  windowRelative?: boolean;
   /** Optional library / filter tags. */
   tags?: string[];
   actions: MacroAction[];
@@ -649,7 +748,7 @@ function visitControlChildren(
 
 export function emptyMacro(name = "Nouvelle macro"): MacroDocument {
   return {
-    schemaVersion: 10,
+    schemaVersion: 12,
     name,
     trigger: { type: "manual" },
     repeatCount: 1,

@@ -23,6 +23,7 @@ use caster_engine::{
     set_favorite, set_library_item_enabled, set_library_item_icon, set_library_item_locked,
     normalize_app_settings, AccueilPrefs,
     AppearancePrefs, AppSettings, AppState, AutomationPrefs, ClickPoint, ClickerConfig,
+    MacroDebugLaunch,
     ClickerMetrics,
     ClickerPreset, ClickerPresetSummary, ConfirmationsPrefs, ConvertMode, ConvertResult, DrawnRect,
     EngineEvent, EngineState, HotkeyBindings, LibraryFolder, LibraryIndexDto, LibraryKind,
@@ -30,6 +31,7 @@ use caster_engine::{
     ProcessFilter, ProcessFilterPreset, QuickAccess, QuickKind, RecordOptions, ScreenGeom, ScreenGeomDto,
     ShellPrefs, StopZone,
     ThemeMode, Trigger, UiLocale, WindowBounds, clamp_overlay_opacity,
+    virtual_screen_geom,
     pick_on_click, settings_path, CancellationToken,
 };
 use serde::{Deserialize, Serialize};
@@ -868,6 +870,45 @@ fn capture_template_png_at(
         .map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScreenRegionPreview {
+    png_base64: String,
+    origin_x: i32,
+    origin_y: i32,
+    width: u32,
+    height: u32,
+}
+
+#[tauri::command]
+fn capture_screen_region_png(
+    x: i32,
+    y: i32,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<ScreenRegionPreview, String> {
+    let width = width.unwrap_or(280).clamp(32, 640);
+    let height = height.unwrap_or(180).clamp(32, 480);
+    let geom = virtual_screen_geom();
+    let max_x = geom.x + geom.w.saturating_sub(width as i32);
+    let max_y = geom.y + geom.h.saturating_sub(height as i32);
+    let origin_x = x
+        .saturating_sub((width / 2) as i32)
+        .clamp(geom.x, max_x.max(geom.x));
+    let origin_y = y
+        .saturating_sub((height / 2) as i32)
+        .clamp(geom.y, max_y.max(geom.y));
+    let png_base64 = caster_engine::capture_screen_region_png(origin_x, origin_y, width, height)
+        .map_err(|e| e.to_string())?;
+    Ok(ScreenRegionPreview {
+        png_base64,
+        origin_x,
+        origin_y,
+        width,
+        height,
+    })
+}
+
 #[tauri::command]
 fn load_clicker_preset(
     dir: State<'_, SettingsDir>,
@@ -1005,8 +1046,16 @@ fn launch_saved_macro(
     name: String,
     from_path: Option<Vec<usize>>,
     dry_run: Option<bool>,
+    step: Option<bool>,
+    until_path: Option<Vec<usize>>,
+    group_path: Option<Vec<usize>>,
 ) -> Result<EngineStatusPayload, String> {
     let dry = dry_run.unwrap_or(false);
+    engine.set_macro_debug_launch(MacroDebugLaunch {
+        step: step.unwrap_or(false),
+        until: until_path.filter(|p| !p.is_empty()),
+        group: group_path.filter(|p| !p.is_empty()),
+    });
     if let Some(path) = from_path.filter(|p| !p.is_empty()) {
         engine.activate_macro_by_name_from_path_opts(&dir.0, &name, path, dry)?;
     } else {
@@ -1896,6 +1945,7 @@ struct StartRecordArgs {
     merge_delay_below_ms: Option<u64>,
     normalize_delay_ms: Option<u64>,
     window_relative: Option<bool>,
+    move_threshold_px: Option<u32>,
 }
 
 #[tauri::command]
@@ -1910,6 +1960,7 @@ fn start_record(
         merge_delay_below_ms: args.merge_delay_below_ms.unwrap_or(0),
         normalize_delay_ms: args.normalize_delay_ms.unwrap_or(0),
         window_relative: args.window_relative.unwrap_or(false),
+        move_threshold_px: args.move_threshold_px.unwrap_or(0),
     };
     engine.start_record(args.replace.unwrap_or(false), options)?;
     Ok(RecordStatePayload {
@@ -2036,6 +2087,31 @@ fn load_saved_macro(
 }
 
 #[tauri::command]
+fn peek_saved_macro(
+    dir: State<'_, SettingsDir>,
+    name: String,
+) -> Result<MacroDocument, String> {
+    load_macro(&dir.0, &name).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_function_from_group(
+    dir: State<'_, SettingsDir>,
+    engine: State<'_, AppState>,
+    name: String,
+    actions: Vec<ActionNode>,
+) -> Result<MacroDocument, String> {
+    let reserved = reserved_vks(&engine);
+    let mut doc = create_macro(&dir.0, Some(name.as_str())).map_err(|e| e.to_string())?;
+    doc.kind = Some("function".into());
+    doc.actions = actions;
+    doc.schema_version = caster_engine::SCHEMA_VERSION_CURRENT;
+    let saved =
+        save_macro_checked(&dir.0, &doc.name, &doc, &reserved).map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+#[tauri::command]
 fn save_saved_macro(
     dir: State<'_, SettingsDir>,
     engine: State<'_, AppState>,
@@ -2144,6 +2220,39 @@ fn pause_macro(engine: State<'_, AppState>) -> Result<EngineStatusPayload, Strin
 fn resume_macro(engine: State<'_, AppState>) -> Result<EngineStatusPayload, String> {
     engine.resume_macro()?;
     Ok(status_of(&engine, Some("resumed".into())))
+}
+
+#[tauri::command]
+fn macro_debug_step(engine: State<'_, AppState>) -> Result<EngineStatusPayload, String> {
+    engine.macro_debug_step()?;
+    Ok(status_of(&engine, Some("step".into())))
+}
+
+#[tauri::command]
+fn macro_debug_run_until(
+    engine: State<'_, AppState>,
+    path: Vec<usize>,
+) -> Result<EngineStatusPayload, String> {
+    engine.macro_debug_run_until(path)?;
+    Ok(status_of(&engine, Some("run until".into())))
+}
+
+#[tauri::command]
+fn macro_debug_run_group(
+    engine: State<'_, AppState>,
+    path: Vec<usize>,
+) -> Result<EngineStatusPayload, String> {
+    engine.macro_debug_run_group(path)?;
+    Ok(status_of(&engine, Some("run group".into())))
+}
+
+#[tauri::command]
+fn macro_debug_skip_action(
+    engine: State<'_, AppState>,
+    id: String,
+) -> Result<EngineStatusPayload, String> {
+    engine.macro_debug_skip_action(id)?;
+    Ok(status_of(&engine, Some("skip action".into())))
 }
 
 #[tauri::command]
@@ -2925,10 +3034,20 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                 repeat,
                 ok,
                 duration_ms,
+                detail,
             } => {
                 log::info!(
                     "action end index={index} path={path:?} repeat={repeat} ok={ok} ms={duration_ms}"
                 );
+                if let Some(detail) = detail.as_deref() {
+                    let _ = emit_handle.emit(
+                        "engine://log",
+                        serde_json::json!({
+                            "message": format!("étape · {detail} · {duration_ms} ms · {}", if ok { "ok" } else { "échec" }),
+                            "level": if ok { "debug" } else { "warn" },
+                        }),
+                    );
+                }
                 let _ = emit_handle.emit(
                     "engine://action-finished",
                     serde_json::json!({
@@ -2937,6 +3056,7 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                         "repeat": repeat,
                         "ok": ok,
                         "durationMs": duration_ms,
+                        "detail": detail,
                     }),
                 );
             }
@@ -2948,14 +3068,26 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                     serde_json::json!({ "index": index, "path": path }),
                 );
             }
-            EngineEvent::EnvSnapshot { vars } => {
+            EngineEvent::EnvSnapshot {
+                vars,
+                types,
+                condition,
+            } => {
                 let map: serde_json::Map<String, serde_json::Value> = vars
+                    .into_iter()
+                    .map(|(k, v)| (k, serde_json::Value::String(v)))
+                    .collect();
+                let type_map: serde_json::Map<String, serde_json::Value> = types
                     .into_iter()
                     .map(|(k, v)| (k, serde_json::Value::String(v)))
                     .collect();
                 let _ = emit_handle.emit(
                     "engine://env",
-                    serde_json::json!({ "vars": map }),
+                    serde_json::json!({
+                        "vars": map,
+                        "types": type_map,
+                        "condition": condition,
+                    }),
                 );
             }
             EngineEvent::RecordProgress { count } => {
@@ -3337,6 +3469,7 @@ pub fn run() {
             list_window_controls,
             uia_element_from_point,
             capture_template_png_at,
+            capture_screen_region_png,
             request_cancel,
             start_clicker,
             pick_point,
@@ -3387,6 +3520,8 @@ pub fn run() {
             list_saved_macros,
             list_macro_library,
             load_saved_macro,
+            peek_saved_macro,
+            create_function_from_group,
             save_saved_macro,
             create_saved_macro,
             delete_saved_macro,
@@ -3414,6 +3549,10 @@ pub fn run() {
             run_macro,
             pause_macro,
             resume_macro,
+            macro_debug_step,
+            macro_debug_run_until,
+            macro_debug_run_group,
+            macro_debug_skip_action,
             pause_clicker,
             resume_clicker,
             read_pixel,

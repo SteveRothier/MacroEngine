@@ -29,6 +29,7 @@ struct RecordShared {
     paused: AtomicBool,
     mouse_only: bool,
     keyboard_only: bool,
+    window_relative: bool,
     bindings: HotkeyBindings,
     skip_vks: Vec<u16>,
     gesture: Mutex<GestureRecorder>,
@@ -58,6 +59,9 @@ pub struct RecordOptions {
     /// Prefer coordinates relative to the foreground window client origin.
     #[serde(default)]
     pub window_relative: bool,
+    /// Ignore mouse moves smaller than this many pixels. `0` = default 8.
+    #[serde(default)]
+    pub move_threshold_px: u32,
 }
 
 /// Heuristics applied when a session ends.
@@ -90,6 +94,8 @@ impl RecordOptions {
             },
             simplify_move_px: if self.ignore_mouse_moves {
                 i32::MAX / 4
+            } else if self.move_threshold_px > 0 {
+                self.move_threshold_px as i32
             } else {
                 MOVE_PX
             },
@@ -124,14 +130,16 @@ struct GestureRecorder {
     press: Option<ActivePress>,
     last_free_x: Option<i32>,
     last_free_y: Option<i32>,
+    move_px: i32,
 }
 
 impl GestureRecorder {
-    fn new() -> Self {
+    fn new(move_px: i32) -> Self {
         Self {
             press: None,
             last_free_x: None,
             last_free_y: None,
+            move_px: move_px.max(1),
         }
     }
 
@@ -158,7 +166,7 @@ impl GestureRecorder {
         if let Some(press) = self.press.as_mut() {
             let dx = (x - press.last_x).abs();
             let dy = (y - press.last_y).abs();
-            if dx < MOVE_PX && dy < MOVE_PX {
+            if dx < self.move_px && dy < self.move_px {
                 return Vec::new();
             }
             let mut out = Vec::new();
@@ -177,7 +185,7 @@ impl GestureRecorder {
         }
 
         if let (Some(lx), Some(ly)) = (self.last_free_x, self.last_free_y) {
-            if (x - lx).abs() < MOVE_PX && (y - ly).abs() < MOVE_PX {
+            if (x - lx).abs() < self.move_px && (y - ly).abs() < self.move_px {
                 return Vec::new();
             }
         }
@@ -209,7 +217,7 @@ impl GestureRecorder {
         let dy = (y - press.y).abs();
         self.last_free_x = Some(x);
         self.last_free_y = Some(y);
-        if !press.flushed_down && held <= CLICK_MS && dx < MOVE_PX && dy < MOVE_PX {
+        if !press.flushed_down && held <= CLICK_MS && dx < self.move_px && dy < self.move_px {
             return vec![MouseRec::Click {
                 button: press.button,
                 x: press.x,
@@ -224,7 +232,7 @@ impl GestureRecorder {
                 y: press.y,
             });
         }
-        if (x - press.last_x).abs() >= MOVE_PX || (y - press.last_y).abs() >= MOVE_PX {
+        if (x - press.last_x).abs() >= self.move_px || (y - press.last_y).abs() >= self.move_px {
             out.push(MouseRec::Move { x, y });
         }
         out.push(MouseRec::Up {
@@ -242,7 +250,7 @@ fn mouse_rec_to_action(id: String, rec: MouseRec) -> ActionNode {
             id,
             button,
             x: Some(x),
-            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
+            y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1, repeat_mode: None, cps: None, initial_delay_ms: None, jitter_ms: None, hold_ms: None},
         MouseRec::Down { button, x, y } => ActionNode::MouseDown {
             id,
             button,
@@ -379,7 +387,7 @@ impl KeyGestureRecorder {
 
 fn key_rec_to_action(id: String, rec: KeyRec) -> ActionNode {
     match rec {
-        KeyRec::Tap { key, mods } => ActionNode::KeyTap {id, key, mods, enabled: None, repeat: None, note: None, breakpoint: None},
+        KeyRec::Tap { key, mods } => ActionNode::KeyTap {id, key, mods, hold_ms: None, enabled: None, repeat: None, note: None, breakpoint: None},
         KeyRec::Down { key, mods } => ActionNode::KeyDown {id, key, mods, enabled: None, repeat: None, note: None, breakpoint: None},
         KeyRec::Up { key, mods } => ActionNode::KeyUp {id, key, mods, enabled: None, repeat: None, note: None, breakpoint: None},
     }
@@ -509,8 +517,14 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                     return CallNextHookEx(None, code, wparam, lparam);
                 }
                 let msg = wparam.0 as u32;
-                let x = info.pt.x;
-                let y = info.pt.y;
+                let mut x = info.pt.x;
+                let mut y = info.pt.y;
+                if shared.window_relative {
+                    if let Some((ox, oy)) = crate::input::foreground_window_origin() {
+                        x -= ox;
+                        y -= oy;
+                    }
+                }
                 let now = Instant::now();
                 let recs = {
                     let mut g = shared.gesture.lock().expect("gesture");
@@ -532,7 +546,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                                     id,
                                     delta,
                                     x: Some(x),
-                                    y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None},
+                                    y: Some(y), enabled: None, repeat: None, note: None, breakpoint: None, axis: None},
                             );
                             return CallNextHookEx(None, code, wparam, lparam);
                         }
@@ -731,9 +745,16 @@ impl RecordSession {
                 paused: AtomicBool::new(false),
                 mouse_only: options.mouse_only,
                 keyboard_only: options.keyboard_only,
+                window_relative: options.window_relative,
                 bindings,
                 skip_vks,
-                gesture: Mutex::new(GestureRecorder::new()),
+                gesture: Mutex::new(GestureRecorder::new(
+                    if options.move_threshold_px > 0 {
+                        options.move_threshold_px as i32
+                    } else {
+                        MOVE_PX
+                    },
+                )),
                 keys: Mutex::new(KeyGestureRecorder::new()),
                 mods: Mutex::new(KeyMods::default()),
                 bus: Arc::clone(&bus),
@@ -869,7 +890,7 @@ mod tests {
 
     #[test]
     fn compact_click_without_drag() {
-        let mut g = GestureRecorder::new();
+        let mut g = GestureRecorder::new(MOVE_PX);
         let t0 = Instant::now();
         assert!(g.on_down("left", 10, 10, t0).is_empty());
         let out = g.on_up("left", 11, 10, t0 + Duration::from_millis(80));
@@ -885,7 +906,7 @@ mod tests {
 
     #[test]
     fn drag_emits_down_move_up() {
-        let mut g = GestureRecorder::new();
+        let mut g = GestureRecorder::new(MOVE_PX);
         let t0 = Instant::now();
         assert!(g.on_down("left", 0, 0, t0).is_empty());
         let mid = g.on_move(40, 0);
@@ -897,7 +918,7 @@ mod tests {
 
     #[test]
     fn free_move_without_button() {
-        let mut g = GestureRecorder::new();
+        let mut g = GestureRecorder::new(MOVE_PX);
         let first = g.on_move(10, 10);
         assert!(matches!(&first[..], [MouseRec::Move { x: 10, y: 10 }]));
         assert!(g.on_move(12, 10).is_empty());
@@ -972,7 +993,8 @@ mod tests {
             ActionNode::KeyTap {
                 id: "k".into(),
                 key: "A".into(),
-                mods: KeyMods::default(), enabled: None, repeat: None, note: None, breakpoint: None},
+                mods: KeyMods::default(),
+                hold_ms: None, enabled: None, repeat: None, note: None, breakpoint: None},
         ];
         let out = merge_short_delays(actions, 30);
         assert_eq!(out.len(), 2);

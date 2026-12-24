@@ -15,6 +15,9 @@ export const DISCLOSURE_KINDS = [
   "click.pixelGate",
   "process.run",
   "window.focus",
+  "window.click",
+  "window.key",
+  "mouse.multiClick",
   "app.notify",
   "file.copy",
   "checkpoint.save",
@@ -65,6 +68,12 @@ export const DISCLOSURE_KINDS = [
   "control.label",
   "control.goto",
   "control.while",
+  "input.until",
+  "mouse.moveRelative",
+  "timer.start",
+  "timer.read",
+  "log.write",
+  "file.exists",
 ] as const satisfies readonly MacroAction["type"][];
 
 export type DisclosureKind = (typeof DISCLOSURE_KINDS)[number];
@@ -122,15 +131,41 @@ export const CATALOG_DISCLOSURE_KINDS = [
 const CATALOG_SET = new Set<string>(CATALOG_DISCLOSURE_KINDS);
 
 const NO_DISCLOSURE = new Set<string>([
-  "control.if",
   "control.else",
   "control.elseIf",
-  "control.break",
-  "control.continue",
 ]);
 
+/** Actions whose few fields edit directly in the list row. */
+export const INLINE_ACTION_KINDS = [
+  "delay",
+  "app.notify",
+  "text.type",
+  "meta.comment",
+  "key.tap",
+  "key.down",
+  "key.up",
+  "var.set",
+  "clipboard.set",
+  "clipboard.get",
+  "window.focus",
+  "app.url",
+  "app.beep",
+  "control.break",
+  "control.continue",
+  "control.label",
+  "control.goto",
+  "checkpoint.save",
+  "checkpoint.resume",
+] as const satisfies readonly MacroAction["type"][];
+
+const INLINE_SET = new Set<string>(INLINE_ACTION_KINDS);
+
+export function actionHasInlineEdit(type: MacroAction["type"]): boolean {
+  return INLINE_SET.has(type);
+}
+
 export function actionHasDisclosure(type: MacroAction["type"]): boolean {
-  return !NO_DISCLOSURE.has(type);
+  return !NO_DISCLOSURE.has(type) && !INLINE_SET.has(type);
 }
 
 /** Alias historique : colonnes liste = résumé seulement (édition via expand). */

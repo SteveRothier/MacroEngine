@@ -3,8 +3,10 @@ use thiserror::Error;
 
 use crate::settings::ProcessFilter;
 
-/// Current document format (macro allowNetwork / allowProcess).
-pub const SCHEMA_VERSION_CURRENT: u32 = 10;
+/// Current document format (click CPS / delay jitter, strict action types).
+pub const SCHEMA_VERSION_CURRENT: u32 = 12;
+pub const SCHEMA_VERSION_V12: u32 = 12;
+pub const SCHEMA_VERSION_V11: u32 = 11;
 pub const SCHEMA_VERSION_V10: u32 = 10;
 pub const SCHEMA_VERSION_V9: u32 = 9;
 pub const SCHEMA_VERSION_V8: u32 = 8;
@@ -54,6 +56,21 @@ pub struct MacroDocument {
     /// Declared parameter names when `kind` is `"function"`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<String>,
+    /// Delay used by `onError: retryDelay`.
+    #[serde(default = "default_retry_delay_ms", rename = "retryDelayMs")]
+    pub retry_delay_ms: u64,
+    /// Optional breakpoint conditions keyed by action id.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "breakpointWhen")]
+    pub breakpoint_when: std::collections::HashMap<String, Condition>,
+    /// Per-action onError override keyed by action id.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "actionOnError")]
+    pub action_on_error: std::collections::HashMap<String, MacroOnError>,
+    /// Per-action retry delay (ms) keyed by action id.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "actionRetryDelayMs")]
+    pub action_retry_delay_ms: std::collections::HashMap<String, u64>,
+    /// When true, mouse coords are relative to the foreground window origin.
+    #[serde(default, rename = "windowRelative")]
+    pub window_relative: bool,
     #[serde(deserialize_with = "deserialize_action_list")]
     pub actions: Vec<ActionNode>,
 }
@@ -64,10 +81,16 @@ pub enum MacroOnError {
     #[default]
     Stop,
     Continue,
+    Retry,
+    RetryDelay,
 }
 
 fn default_delay_scale() -> f64 {
     1.0
+}
+
+fn default_retry_delay_ms() -> u64 {
+    250
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -92,11 +115,13 @@ pub struct KeyMods {
     pub alt: bool,
     #[serde(default)]
     pub shift: bool,
+    #[serde(default)]
+    pub win: bool,
 }
 
 impl KeyMods {
     pub fn any(self) -> bool {
-        self.ctrl || self.alt || self.shift
+        self.ctrl || self.alt || self.shift || self.win
     }
 }
 
@@ -173,14 +198,32 @@ pub enum Trigger {
         #[serde(default = "default_pixel_tol")]
         tolerance: u8,
     },
+    /// Fire when a matching process is no longer running (falling edge).
+    ProcessClose {
+        exe: String,
+        #[serde(default, rename = "match")]
+        match_mode: ExeMatchMode,
+    },
+    /// Fire when a PNG template appears on screen (rising edge).
+    Image {
+        path: String,
+        #[serde(default = "default_image_threshold")]
+        threshold: u8,
+    },
+    /// Fire when an in-process `event.emit` with this name is published.
+    InternalEvent {
+        name: String,
+    },
 }
 
-/// Scalar value stored in the macro environment.
+/// Scalar or structured value stored in the macro environment.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum MacroValue {
     Bool(bool),
     Number(f64),
+    List(Vec<MacroValue>),
+    Object(std::collections::BTreeMap<String, MacroValue>),
     String(String),
 }
 
@@ -247,7 +290,7 @@ pub enum CompareOp {
     Empty,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Condition {
     /// When set, `left`/`op`/`right` are ignored (except unused placeholders).
@@ -267,6 +310,15 @@ pub struct Condition {
     pub op: CompareOp,
     #[serde(default)]
     pub right: Operand,
+    /// All nested conditions must be true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<Vec<Condition>>,
+    /// Any nested condition must be true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub any: Option<Vec<Condition>>,
+    /// Nested condition is inverted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not: Option<Box<Condition>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -274,6 +326,16 @@ pub struct Condition {
 pub struct HttpHeader {
     pub name: String,
     pub value: String,
+}
+
+/// One point for [`ActionNode::MouseMultiClick`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiClickPoint {
+    pub x: i32,
+    pub y: i32,
+    #[serde(default = "default_button")]
+    pub button: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -305,6 +367,43 @@ pub enum ActionNode {
         jitter_px: Option<u32>,
         #[serde(default, rename = "returnToPosition", skip_serializing_if = "Option::is_none")]
         return_to_position: Option<bool>,
+        /// `"count"` (default) or `"cps"` — CPS spaces clicks by 1000/cps ms.
+        #[serde(default, rename = "repeatMode", skip_serializing_if = "Option::is_none")]
+        repeat_mode: Option<String>,
+        /// Clicks per second when `repeatMode` is `cps` (clamped 0.1–100).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cps: Option<f64>,
+        /// Delay before the first click of this action (ms).
+        #[serde(default, rename = "initialDelayMs", skip_serializing_if = "Option::is_none")]
+        initial_delay_ms: Option<u64>,
+        /// Random ±ms applied to inter-click / post delays.
+        #[serde(default, rename = "jitterMs", skip_serializing_if = "Option::is_none")]
+        jitter_ms: Option<u64>,
+        /// Hold duration before release (ms). 0/absent = click immédiat.
+        #[serde(default, rename = "holdMs", skip_serializing_if = "Option::is_none")]
+        hold_ms: Option<u64>,
+    },
+    /// Parallel PostMessage clicks at multiple screen points (no cursor move).
+    #[serde(rename = "mouse.multiClick")]
+    MouseMultiClick {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        points: Vec<MultiClickPoint>,
+        /// Optional window title substring — all points target that HWND.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// Optional process basename to disambiguate HWND lookup.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exe: Option<String>,
+        #[serde(default, rename = "postDelayMs", skip_serializing_if = "Option::is_none")]
+        post_delay_ms: Option<u64>,
     },
     #[serde(rename = "mouse.move")]
     MouseMove {
@@ -383,6 +482,9 @@ pub enum ActionNode {
         x: Option<i32>,
         #[serde(default)]
         y: Option<i32>,
+        /// `vertical` (default) or `horizontal`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        axis: Option<String>,
     },
     #[serde(rename = "delay")]
     Delay {
@@ -518,6 +620,9 @@ pub enum ActionNode {
         key: String,
         #[serde(default)]
         mods: KeyMods,
+        /// Hold duration before release (ms). 0/absent = tap immédiat.
+        #[serde(default, rename = "holdMs", skip_serializing_if = "Option::is_none")]
+        hold_ms: Option<u64>,
     },
     #[serde(rename = "key.down")]
     KeyDown {
@@ -689,7 +794,7 @@ pub enum ActionNode {
         breakpoint: Option<bool>,
         name: String,
     },
-    /// No-op resume marker (future: jump); stores checkpoint name in env.
+    /// Jump playback to the matching `checkpoint.save`.
     #[serde(rename = "checkpoint.resume")]
     CheckpointResume {
         id: String,
@@ -747,6 +852,12 @@ pub enum ActionNode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         breakpoint: Option<bool>,
         text: String,
+        /// Delay between characters (ms). 0/absent = collage presse-papiers.
+        #[serde(default, rename = "intervalMs", skip_serializing_if = "Option::is_none")]
+        interval_ms: Option<u64>,
+        /// Random ±ms on `intervalMs`.
+        #[serde(default, rename = "jitterMs", skip_serializing_if = "Option::is_none")]
+        jitter_ms: Option<u64>,
     },
     #[serde(rename = "wait.until")]
     WaitUntil {
@@ -895,6 +1006,47 @@ pub enum ActionNode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         breakpoint: Option<bool>,
         title: String,
+    },
+    /// Background click on a window (PostMessage, no focus steal).
+    #[serde(rename = "window.click")]
+    WindowClick {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        x: i32,
+        y: i32,
+        #[serde(default = "default_button")]
+        button: String,
+        #[serde(default = "default_click_count")]
+        count: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exe: Option<String>,
+    },
+    /// Background key tap on a window (PostMessage, no focus steal).
+    #[serde(rename = "window.key")]
+    WindowKey {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        title: String,
+        key: String,
+        #[serde(default)]
+        mods: KeyMods,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exe: Option<String>,
     },
     #[serde(rename = "window.state")]
     WindowState {
@@ -1701,6 +1853,101 @@ pub enum ActionNode {
         #[serde(default, rename = "gateEnabled", skip_serializing_if = "Option::is_none")]
         gate_enabled: Option<bool>,
     },
+    /// Hold a key or mouse button until a condition is true (or timeout).
+    #[serde(rename = "input.until")]
+    InputUntil {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        /// `key` or `mouse`.
+        #[serde(default = "default_input_until_kind")]
+        kind: String,
+        #[serde(default)]
+        key: String,
+        #[serde(default = "default_button")]
+        button: String,
+        condition: Condition,
+        #[serde(default = "default_wait_timeout", rename = "timeoutMs")]
+        timeout_ms: u64,
+        #[serde(default = "default_wait_poll", rename = "pollMs")]
+        poll_ms: u64,
+    },
+    #[serde(rename = "mouse.moveRelative")]
+    MouseMoveRelative {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        dx: i32,
+        dy: i32,
+    },
+    #[serde(rename = "timer.start")]
+    TimerStart {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
+    #[serde(rename = "timer.read")]
+    TimerRead {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+    },
+    #[serde(rename = "log.write")]
+    LogWrite {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        message: String,
+    },
+    #[serde(rename = "file.exists")]
+    FileExists {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        path: String,
+        #[serde(rename = "destVar")]
+        dest_var: String,
+    },
 }
 
 fn default_click_point_clicks() -> u32 {
@@ -1715,6 +1962,7 @@ impl ActionNode {
     pub fn is_enabled(&self) -> bool {
         let enabled = match self {
             Self::MouseClick { enabled, .. }
+            | Self::MouseMultiClick { enabled, .. }
             | Self::MouseMove { enabled, .. }
             | Self::MouseDown { enabled, .. }
             | Self::MouseUp { enabled, .. }
@@ -1750,6 +1998,8 @@ impl ActionNode {
             | Self::DialogConfirm { enabled, .. }
             | Self::DialogPrompt { enabled, .. }
             | Self::WindowClose { enabled, .. }
+            | Self::WindowClick { enabled, .. }
+            | Self::WindowKey { enabled, .. }
             | Self::WindowState { enabled, .. }
             | Self::WindowVisibility { enabled, .. }
             | Self::WindowMove { enabled, .. }
@@ -1798,15 +2048,123 @@ impl ActionNode {
             | Self::ClickLoop { enabled, .. }
             | Self::ClickPoint { enabled, .. }
             | Self::ClickZone { enabled, .. }
-            | Self::ClickPixelGate { enabled, .. } => enabled,
+            | Self::ClickPixelGate { enabled, .. }
+            | Self::InputUntil { enabled, .. }
+            | Self::MouseMoveRelative { enabled, .. }
+            | Self::TimerStart { enabled, .. }
+            | Self::TimerRead { enabled, .. }
+            | Self::LogWrite { enabled, .. }
+            | Self::FileExists { enabled, .. } => enabled,
         };
         enabled.unwrap_or(true)
     }
+
+    /// Stable action id.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::MouseClick { id, .. }
+            | Self::MouseMultiClick { id, .. }
+            | Self::MouseMove { id, .. }
+            | Self::MouseDown { id, .. }
+            | Self::MouseUp { id, .. }
+            | Self::MouseWheel { id, .. }
+            | Self::Delay { id, .. }
+            | Self::ProcessRun { id, .. }
+            | Self::HttpRequest { id, .. }
+            | Self::JsonPath { id, .. }
+            | Self::MacroRun { id, .. }
+            | Self::ClickerStart { id, .. }
+            | Self::KeyTap { id, .. }
+            | Self::KeyDown { id, .. }
+            | Self::KeyUp { id, .. }
+            | Self::ClipboardSet { id, .. }
+            | Self::ClipboardGet { id, .. }
+            | Self::VarSet { id, .. }
+            | Self::ControlIf { id, .. }
+            | Self::ControlWhile { id, .. }
+            | Self::WindowFocus { id, .. }
+            | Self::AppNotify { id, .. }
+            | Self::FileCopy { id, .. }
+            | Self::CheckpointSave { id, .. }
+            | Self::CheckpointResume { id, .. }
+            | Self::ScreenImage { id, .. }
+            | Self::TextType { id, .. }
+            | Self::WaitUntil { id, .. }
+            | Self::ControlBreak { id, .. }
+            | Self::ControlContinue { id, .. }
+            | Self::ControlLabel { id, .. }
+            | Self::ControlGoto { id, .. }
+            | Self::VarMath { id, .. }
+            | Self::DialogMessage { id, .. }
+            | Self::DialogConfirm { id, .. }
+            | Self::DialogPrompt { id, .. }
+            | Self::WindowClose { id, .. }
+            | Self::WindowClick { id, .. }
+            | Self::WindowKey { id, .. }
+            | Self::WindowState { id, .. }
+            | Self::WindowVisibility { id, .. }
+            | Self::WindowMove { id, .. }
+            | Self::WindowResize { id, .. }
+            | Self::WindowGet { id, .. }
+            | Self::FileMove { id, .. }
+            | Self::FileDelete { id, .. }
+            | Self::FileRename { id, .. }
+            | Self::FileRead { id, .. }
+            | Self::FileWrite { id, .. }
+            | Self::FileAppend { id, .. }
+            | Self::FolderCreate { id, .. }
+            | Self::FolderDelete { id, .. }
+            | Self::FolderZip { id, .. }
+            | Self::FolderUnzip { id, .. }
+            | Self::ScreenPixel { id, .. }
+            | Self::ScreenFindPixel { id, .. }
+            | Self::ScreenCapture { id, .. }
+            | Self::MouseDrag { id, .. }
+            | Self::AppLaunch { id, .. }
+            | Self::AppUrl { id, .. }
+            | Self::AppBeep { id, .. }
+            | Self::SystemShutdown { id, .. }
+            | Self::SystemSleep { id, .. }
+            | Self::ClipboardClear { id, .. }
+            | Self::ClipboardMath { id, .. }
+            | Self::WaitWindow { id, .. }
+            | Self::WaitProcess { id, .. }
+            | Self::WaitPixel { id, .. }
+            | Self::WaitImage { id, .. }
+            | Self::WaitUser { id, .. }
+            | Self::TextReplace { id, .. }
+            | Self::TextTransform { id, .. }
+            | Self::TextTypeDate { id, .. }
+            | Self::TextTypeEnv { id, .. }
+            | Self::VarDatetime { id, .. }
+            | Self::UiaClick { id, .. }
+            | Self::UiaSetValue { id, .. }
+            | Self::ScreenOcr { id, .. }
+            | Self::WaitOcr { id, .. }
+            | Self::MetaComment { id, .. }
+            | Self::MetaGroup { id, .. }
+            | Self::FunctionCall { id, .. }
+            | Self::EventEmit { id, .. }
+            | Self::EventWait { id, .. }
+            | Self::ClickLoop { id, .. }
+            | Self::ClickPoint { id, .. }
+            | Self::ClickZone { id, .. }
+            | Self::ClickPixelGate { id, .. }
+            | Self::InputUntil { id, .. }
+            | Self::MouseMoveRelative { id, .. }
+            | Self::TimerStart { id, .. }
+            | Self::TimerRead { id, .. }
+            | Self::LogWrite { id, .. }
+            | Self::FileExists { id, .. } => id.as_str(),
+        }
+    }
+
 
     /// True when this step should pause the VM before running.
     pub fn has_breakpoint(&self) -> bool {
         let breakpoint = match self {
             Self::MouseClick { breakpoint, .. }
+            | Self::MouseMultiClick { breakpoint, .. }
             | Self::MouseMove { breakpoint, .. }
             | Self::MouseDown { breakpoint, .. }
             | Self::MouseUp { breakpoint, .. }
@@ -1842,6 +2200,8 @@ impl ActionNode {
             | Self::DialogConfirm { breakpoint, .. }
             | Self::DialogPrompt { breakpoint, .. }
             | Self::WindowClose { breakpoint, .. }
+            | Self::WindowClick { breakpoint, .. }
+            | Self::WindowKey { breakpoint, .. }
             | Self::WindowState { breakpoint, .. }
             | Self::WindowVisibility { breakpoint, .. }
             | Self::WindowMove { breakpoint, .. }
@@ -1890,7 +2250,13 @@ impl ActionNode {
             | Self::ClickLoop { breakpoint, .. }
             | Self::ClickPoint { breakpoint, .. }
             | Self::ClickZone { breakpoint, .. }
-            | Self::ClickPixelGate { breakpoint, .. } => breakpoint,
+            | Self::ClickPixelGate { breakpoint, .. }
+            | Self::InputUntil { breakpoint, .. }
+            | Self::MouseMoveRelative { breakpoint, .. }
+            | Self::TimerStart { breakpoint, .. }
+            | Self::TimerRead { breakpoint, .. }
+            | Self::LogWrite { breakpoint, .. }
+            | Self::FileExists { breakpoint, .. } => breakpoint,
         };
         breakpoint.unwrap_or(false)
     }
@@ -1899,6 +2265,7 @@ impl ActionNode {
     pub fn step_repeat(&self) -> u32 {
         let repeat = match self {
             Self::MouseClick { repeat, .. }
+            | Self::MouseMultiClick { repeat, .. }
             | Self::MouseMove { repeat, .. }
             | Self::MouseDown { repeat, .. }
             | Self::MouseUp { repeat, .. }
@@ -1934,6 +2301,8 @@ impl ActionNode {
             | Self::DialogConfirm { repeat, .. }
             | Self::DialogPrompt { repeat, .. }
             | Self::WindowClose { repeat, .. }
+            | Self::WindowClick { repeat, .. }
+            | Self::WindowKey { repeat, .. }
             | Self::WindowState { repeat, .. }
             | Self::WindowVisibility { repeat, .. }
             | Self::WindowMove { repeat, .. }
@@ -1982,9 +2351,20 @@ impl ActionNode {
             | Self::ClickLoop { repeat, .. }
             | Self::ClickPoint { repeat, .. }
             | Self::ClickZone { repeat, .. }
-            | Self::ClickPixelGate { repeat, .. } => repeat,
+            | Self::ClickPixelGate { repeat, .. }
+            | Self::InputUntil { repeat, .. }
+            | Self::MouseMoveRelative { repeat, .. }
+            | Self::TimerStart { repeat, .. }
+            | Self::TimerRead { repeat, .. }
+            | Self::LogWrite { repeat, .. }
+            | Self::FileExists { repeat, .. } => repeat,
         };
         (*repeat).unwrap_or(1).clamp(1, 9999)
+    }
+
+    /// Optional condition that must be true for a breakpoint to pause.
+    pub fn breakpoint_condition(&self) -> Option<&Condition> {
+        None
     }
 }
 
@@ -2004,22 +2384,28 @@ fn default_idle_ms() -> u64 { 60_000 }
 fn default_one() -> f64 { 1.0 }
 fn default_date_fmt() -> String { "%Y-%m-%d".into() }
 fn default_click_count() -> u32 { 1 }
+fn default_input_until_kind() -> String { "key".into() }
 
 
-/// Drop removed `script.run` and unknown action types so old macros still load.
+/// Keep removed `script.run` skipped; reject any other unknown action type.
 fn deserialize_action_list<'de, D>(deserializer: D) -> Result<Vec<ActionNode>, D::Error>
 where
     D: Deserializer<'de>,
 {
     let raw: Vec<serde_json::Value> = Vec::deserialize(deserializer)?;
     let mut out = Vec::with_capacity(raw.len());
-    for v in raw {
-        let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    for (i, v) in raw.into_iter().enumerate() {
+        let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("").to_string();
         if ty == "script.run" {
             continue;
         }
-        if let Ok(node) = serde_json::from_value::<ActionNode>(v) {
-            out.push(node);
+        match serde_json::from_value::<ActionNode>(v) {
+            Ok(node) => out.push(node),
+            Err(e) => {
+                return Err(serde::de::Error::custom(format!(
+                    "actions[{i}]: type d’action inconnu ou invalide « {ty} » ({e})"
+                )));
+            }
         }
     }
     Ok(out)
@@ -2062,6 +2448,11 @@ impl MacroDocument {
             tags: Vec::new(),
             kind: None,
             params: Vec::new(),
+            retry_delay_ms: default_retry_delay_ms(),
+            breakpoint_when: std::collections::HashMap::new(),
+            action_on_error: std::collections::HashMap::new(),
+            action_retry_delay_ms: std::collections::HashMap::new(),
+            window_relative: false,
             actions: Vec::new(),
         }
     }
@@ -2106,6 +2497,7 @@ fn actions_need_process(actions: &[ActionNode]) -> bool {
             | ActionNode::FileDelete { .. }
             | ActionNode::FileRename { .. }
             | ActionNode::FileRead { .. }
+            | ActionNode::FileExists { .. }
             | ActionNode::FileWrite { .. }
             | ActionNode::FileAppend { .. }
             | ActionNode::FolderCreate { .. }
@@ -2151,7 +2543,7 @@ pub fn migrate_macro_permissions(doc: &mut MacroDocument) {
     doc.schema_version = SCHEMA_VERSION_CURRENT;
 }
 
-/// Accept known schema versions and bump to current (v10 = click.loop nest).
+/// Accept known schema versions and bump to current (v12 = Win / hold / onError par action).
 pub fn migrate_macro_document(doc: &mut MacroDocument) {
     migrate_macro_permissions(doc);
     if doc.schema_version < SCHEMA_VERSION_CURRENT {
@@ -2179,6 +2571,8 @@ pub fn parse_macro_json(json: &str) -> Result<MacroDocument, SchemaError> {
         | SCHEMA_VERSION_V7
         | SCHEMA_VERSION_V8
         | SCHEMA_VERSION_V9
+        | SCHEMA_VERSION_V10
+        | SCHEMA_VERSION_V11
         | SCHEMA_VERSION_CURRENT => {
             migrate_macro_document(&mut doc);
             Ok(doc)
@@ -2372,6 +2766,7 @@ mod tests {
                 id: format!("k{i}"),
                 key: "A".into(),
                 mods: KeyMods::default(),
+                hold_ms: None,
                 enabled: None,
                 note: Some(format!("step {i}")),
                 breakpoint: None,
@@ -2393,6 +2788,11 @@ mod tests {
             tags: Vec::new(),
             kind: None,
             params: Vec::new(),
+            retry_delay_ms: 250,
+            breakpoint_when: Default::default(),
+            action_on_error: Default::default(),
+            action_retry_delay_ms: Default::default(),
+            window_relative: false,
             actions,
         };
         let t0 = std::time::Instant::now();
@@ -2403,5 +2803,121 @@ mod tests {
         assert!(elapsed.as_millis() < 200, "serialize too slow: {elapsed:?}");
         let back = parse_macro_json(&compact).unwrap();
         assert_eq!(back.actions.len(), 200);
+    }
+
+    #[test]
+    fn round_trip_background_and_multi_click() {
+        let json = r#"{
+          "schemaVersion": 10,
+          "name": "BgMulti",
+          "trigger": { "type": "manual" },
+          "repeatCount": 1,
+          "actions": [
+            {
+              "id": "m1",
+              "type": "mouse.multiClick",
+              "points": [
+                { "x": 10, "y": 20, "button": "left" },
+                { "x": 30, "y": 40, "button": "right" }
+              ],
+              "title": "Notepad"
+            },
+            {
+              "id": "w1",
+              "type": "window.click",
+              "title": "Notepad",
+              "x": 100,
+              "y": 200,
+              "button": "left",
+              "count": 2
+            },
+            {
+              "id": "w2",
+              "type": "window.key",
+              "title": "Notepad",
+              "key": "A",
+              "mods": { "ctrl": true }
+            }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        assert!(matches!(
+            &doc.actions[0],
+            ActionNode::MouseMultiClick { points, title, .. }
+                if points.len() == 2 && title.as_deref() == Some("Notepad")
+        ));
+        assert!(matches!(
+            &doc.actions[1],
+            ActionNode::WindowClick { title, x, y, count, .. }
+                if title == "Notepad" && *x == 100 && *y == 200 && *count == 2
+        ));
+        assert!(matches!(
+            &doc.actions[2],
+            ActionNode::WindowKey { key, mods, .. }
+                if key == "A" && mods.ctrl
+        ));
+        let out = macro_to_json(&doc).unwrap();
+        let back = parse_macro_json(&out).unwrap();
+        assert_eq!(back.actions.len(), 3);
+    }
+
+    #[test]
+    fn v10_click_migrates_to_v11() {
+        let json = r#"{
+          "schemaVersion": 10,
+          "name": "ClickV10",
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "c1", "type": "mouse.click", "button": "left", "postDelayMs": 50 }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        assert_eq!(doc.schema_version, SCHEMA_VERSION_CURRENT);
+        match &doc.actions[0] {
+            ActionNode::MouseClick {
+                post_delay_ms,
+                repeat_mode,
+                cps,
+                ..
+            } => {
+                assert_eq!(*post_delay_ms, Some(50));
+                assert!(repeat_mode.is_none());
+                assert!(cps.is_none());
+            }
+            other => panic!("expected click, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_action_type() {
+        let json = r#"{
+          "schemaVersion": 11,
+          "name": "bad",
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "x", "type": "not.a.real.action" }
+          ]
+        }"#;
+        let err = parse_macro_json(json).unwrap_err();
+        let msg = err.to_string();
+        assert!(
+            msg.contains("inconnu") || msg.contains("not.a.real.action") || msg.contains("unknown"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn skips_legacy_script_run() {
+        let json = r#"{
+          "schemaVersion": 11,
+          "name": "legacy",
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "s", "type": "script.run", "scriptId": "x" },
+            { "id": "d", "type": "delay", "ms": 1 }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        assert_eq!(doc.actions.len(), 1);
     }
 }

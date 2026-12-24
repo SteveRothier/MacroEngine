@@ -929,6 +929,11 @@ body.action-list-is-marquee {
   --act-desc-lh: 16px;
 }
 
+.caster-root .action-list--listview .action-list-item.is-inline-edit .action-list-item-main {
+  height: auto !important;
+  overflow: visible !important;
+}
+
 .caster-root .action-list--listview .act-col--command,
 .caster-root .action-list--listview .act-type-cell {
   display: flex !important;

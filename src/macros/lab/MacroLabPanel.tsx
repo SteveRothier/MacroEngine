@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Crosshair, FlaskConical, Monitor, Pause, Play, Square } from "lucide-react";
 import { useT } from "../../i18n";
+import { pickScreenPointDetailed } from "../../pick";
 import type { ScreenGeomDto } from "../../clicker/clickerTypes";
 import type { ActionPath, MacroAction } from "../types";
 import { getAtPath } from "../types";
@@ -122,6 +124,12 @@ export function MacroLabPanel({
   const [liveResult, setLiveResult] = useState<LabTrainResult | null>(null);
   const [drillRef, setDrillRef] = useState<LabPathReference | null>(null);
   const [mobileElapsedMs, setMobileElapsedMs] = useState(0);
+  const [liveCursor, setLiveCursor] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  const [detectZones, setDetectZones] = useState<
+    { x: number; y: number; w: number; h: number }[]
+  >([]);
   const playheadRef = useRef(0);
   playheadRef.current = playheadMs;
   const rafRef = useRef<number | null>(null);
@@ -134,10 +142,25 @@ export function MacroLabPanel({
     () => scrubAt(timeline.events, playheadMs),
     [timeline.events, playheadMs],
   );
-  const activeKeys = useMemo(
-    () => (running ? [] : keysAt(timeline.events, playheadMs)),
-    [running, timeline.events, playheadMs],
-  );
+  const activeKeys = useMemo(() => {
+    if (!running) return keysAt(timeline.events, playheadMs);
+    if (!activePath) return [];
+    const key = activePath.join(".");
+    return timeline.events
+      .filter(
+        (e) =>
+          e.kind === "key" &&
+          e.keyLabel &&
+          (e.pathKey === key || e.pathKey.startsWith(`${key}.`)),
+      )
+      .map((e) => ({
+        keyLabel: e.keyLabel!,
+        path: e.path,
+        pathKey: e.pathKey.replace(/\.hold$/, ""),
+        phase: e.keyPhase ?? "tap",
+        held: e.keyPhase === "hold" || e.keyPhase === "down",
+      }));
+  }, [running, activePath, timeline.events, playheadMs]);
   const hasKeyEvents = useMemo(
     () => timeline.events.some((e) => e.kind === "key"),
     [timeline.events],
@@ -362,13 +385,28 @@ export function MacroLabPanel({
     }
   }, [running]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const p = await invoke<{ x: number; y: number }>("get_cursor_position");
+        if (!cancelled) setLiveCursor(p);
+      } catch {
+        if (!cancelled) setLiveCursor(null);
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 80);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [open]);
+
   const labOverlayOwned = useRef(false);
 
   useEffect(() => {
-    if (running && overlayOn) {
-      setOverlayOn(false);
-      return;
-    }
     if (!open && overlayOn) {
       setOverlayOn(false);
       return;
@@ -512,6 +550,44 @@ export function MacroLabPanel({
           ×
         </button>
       </header>
+      {liveCursor ? (
+        <p className="macro-lab-live-coords">
+          {t("macros.lab.liveCursor", {
+            x: liveCursor.x,
+            y: liveCursor.y,
+          })}
+        </p>
+      ) : null}
+      <div className="macro-lab-zone-bar">
+        <button
+          type="button"
+          className="caster-btn caster-btn-ghost"
+          onClick={() => {
+            void (async () => {
+              const a = await pickScreenPointDetailed();
+              if (!a.ok) return;
+              const b = await pickScreenPointDetailed();
+              if (!b.ok) return;
+              const x = Math.min(a.point.x, b.point.x);
+              const y = Math.min(a.point.y, b.point.y);
+              const w = Math.abs(b.point.x - a.point.x);
+              const h = Math.abs(b.point.y - a.point.y);
+              setDetectZones((z) => [...z, { x, y, w, h }]);
+            })();
+          }}
+        >
+          {t("macros.lab.addZone")}
+        </button>
+        {detectZones.length > 0 ? (
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            onClick={() => setDetectZones([])}
+          >
+            {t("macros.lab.clearZones")}
+          </button>
+        ) : null}
+      </div>
       <p className="macro-lab-lead">
         {trainOn
           ? t("macros.lab.trainLead")
@@ -634,7 +710,7 @@ export function MacroLabPanel({
       </div>
       {points.length === 0 && !hasKeyEvents && !trainOn ? (
         <p className="macro-lab-empty">{t("macros.lab.empty")}</p>
-      ) : points.length > 0 || trainOn ? (
+      ) : null}
         <LabPathCanvas
           geom={geom}
           points={points}
@@ -646,7 +722,7 @@ export function MacroLabPanel({
               : undefined
           }
           trainTarget={trainTarget}
-          showGrid={trainOn && sceneDef.showGrid}
+          showGrid={true}
           orbitHint={orbitHint}
           waypoints={waypoints}
           activePathKey={highlightKey}
@@ -665,12 +741,14 @@ export function MacroLabPanel({
               : undefined
           }
           onMarkerClick={seekToKey}
+          liveCursor={liveCursor}
+          detectZones={detectZones}
         />
-      ) : (
+      {points.length === 0 && hasKeyEvents && !trainOn ? (
         <p className="macro-lab-empty macro-lab-empty--keys">
           {t("macros.lab.keysOnly")}
         </p>
-      )}
+      ) : null}
 
       {hasKeyEvents ? (
         <div
@@ -763,7 +841,7 @@ export function MacroLabPanel({
               ]
                 .filter(Boolean)
                 .join(" ")}
-              disabled={running || points.length === 0}
+              disabled={points.length === 0}
               aria-pressed={overlayOn}
               aria-label={t("macros.lab.overlayToggle")}
               title={t("macros.lab.overlayToggle")}

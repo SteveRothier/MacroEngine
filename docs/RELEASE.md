@@ -1,5 +1,21 @@
 # Notes de version — Caster
 
+## Phase 39
+
+- Schéma macro **v12** : modificateur Win, maintien `key.tap`, vitesse `text.type`, `onError` par action, variables listes/JSON, déclencheurs fermeture process / image / événement interne
+- Relâchement auto des touches et boutons à l’arrêt / F8
+- Debugger : ignorer une étape pour la session, journal valeurs + résultat, historique avec logs
+- Recorder : coords relatives fenêtre, seuil de mouvement, confirmation avant insertion
+- Input Lab : curseur live et zones de détection ; comparateur positions/conditions ; actions les plus lentes
+
+## Phase 33
+
+- Schéma macro **v11** : CPS / délai initial / jitter de délai sur `mouse.click`, retry `onError`, points d’arrêt conditionnels
+- Debugger : pas à pas, exécuter jusqu’à la sélection, groupe seulement, journal durée, variables typées
+- Input Lab : simulation clavier, overlay pendant la prévisualisation, comparateur d’écarts
+- Catalogue : `input.until`, `mouse.moveRelative`, timers, `log.write`, `file.exists`, conditions AND/OR/NOT
+- Dry-run : injection réelle jamais utilisée (`RecordingInjector`)
+
 ## Phase 27
 
 - Workspace Linear : **bibliothèque latérale** + éditeur (plus de page Accueil)

@@ -43,12 +43,25 @@ export function operandMode(o: Operand): "var" | "lit" {
 export function litString(o: Operand): string {
   if (isVarOperand(o)) return "";
   if (typeof o === "string") return o;
+  if (typeof o === "object") return JSON.stringify(o);
   return String(o);
 }
 
 export function parseLit(raw: string): MacroValue {
   if (raw === "true") return true;
   if (raw === "false") return false;
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+    (trimmed.startsWith("{") && trimmed.endsWith("}"))
+  ) {
+    try {
+      const parsed = JSON.parse(trimmed) as MacroValue;
+      if (typeof parsed === "object" && parsed !== null) return parsed;
+    } catch {
+      /* keep as string */
+    }
+  }
   const n = Number(raw);
   if (raw.trim() !== "" && !Number.isNaN(n)) return n;
   return raw;
@@ -426,6 +439,13 @@ export function setMousePredicate(
 }
 
 export function formatCond(condition: Condition): string {
+  if (condition.not) return `NON (${formatCond(condition.not)})`;
+  if (condition.all?.length) {
+    return condition.all.map(formatCond).join(" ET ");
+  }
+  if (condition.any?.length) {
+    return condition.any.map(formatCond).join(" OU ");
+  }
   if (condition.predicate) {
     const needle = (condition.value ?? "").trim() || "…";
     const p = condition.predicate;
@@ -462,6 +482,7 @@ export function formatCond(condition: Condition): string {
       if (mods?.ctrl) parts.push("Ctrl");
       if (mods?.alt) parts.push("Alt");
       if (mods?.shift) parts.push("Shift");
+      if (mods?.win) parts.push("Win");
       parts.push(key);
       return `key ${parts.join("+")}`;
     }

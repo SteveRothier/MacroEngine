@@ -39,7 +39,8 @@ type LibRow = {
 
 function captureMods(e: KeyboardEvent): KeyMods {
   return {
-    ctrl: e.ctrlKey || e.metaKey,
+    ctrl: e.ctrlKey,
+    win: e.metaKey,
     alt: e.altKey,
     shift: e.shiftKey,
   };
@@ -208,20 +209,30 @@ export function MacroSettingsPanel({
               hh: String(trigger.hour).padStart(2, "0"),
               mm: String(trigger.minute).padStart(2, "0"),
             })
-          : triggerKind === "foreground_process"
+          : triggerKind === "foreground_process" &&
+              trigger.type === "foreground_process"
             ? trigger.exe || t("macros.settings.triggerForeground")
-            : triggerKind === "window_title"
+            : triggerKind === "window_title" && trigger.type === "window_title"
               ? trigger.pattern || t("macros.settings.triggerWindowTitle")
-              : triggerKind === "file_watch"
+              : triggerKind === "file_watch" && trigger.type === "file_watch"
                 ? trigger.path || t("macros.settings.triggerFileWatch")
-                : triggerKind === "clipboard"
+                : triggerKind === "clipboard" && trigger.type === "clipboard"
                   ? trigger.contains?.trim() ||
                     t("macros.settings.triggerClipboard")
-                  : triggerKind === "idle"
+                  : triggerKind === "idle" && trigger.type === "idle"
                     ? `${trigger.idleMs ?? 60000} ms`
-                    : triggerKind === "pixel"
+                    : triggerKind === "pixel" && trigger.type === "pixel"
                       ? `${trigger.x},${trigger.y} ${trigger.color}`
-                      : t("macros.settings.triggerManual");
+                      : triggerKind === "process_close" &&
+                          trigger.type === "process_close"
+                        ? trigger.exe || t("macros.settings.triggerProcessClose")
+                        : triggerKind === "image" && trigger.type === "image"
+                          ? trigger.path || t("macros.settings.triggerImage")
+                          : triggerKind === "internal_event" &&
+                              trigger.type === "internal_event"
+                            ? trigger.name ||
+                              t("macros.settings.triggerInternalEvent")
+                            : t("macros.settings.triggerManual");
   const executionSummary = continuous
     ? t("macros.settings.repeatInfinite")
     : `× ${doc.repeatCount}`;
@@ -344,6 +355,15 @@ export function MacroSettingsPanel({
                 },
                 { value: "idle", label: t("macros.settings.triggerIdle") },
                 { value: "pixel", label: t("macros.settings.triggerPixel") },
+                {
+                  value: "process_close",
+                  label: t("macros.settings.triggerProcessClose"),
+                },
+                { value: "image", label: t("macros.settings.triggerImage") },
+                {
+                  value: "internal_event",
+                  label: t("macros.settings.triggerInternalEvent"),
+                },
               ]}
               onChange={(v) => {
                 const next = v as MacroTrigger["type"];
@@ -419,15 +439,40 @@ export function MacroSettingsPanel({
                   });
                   return;
                 }
+                if (next === "pixel") {
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "pixel",
+                      x: 0,
+                      y: 0,
+                      color: "#000000",
+                      tolerance: 16,
+                    },
+                  });
+                  return;
+                }
+                if (next === "process_close") {
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "process_close",
+                      exe: "",
+                      match: "contains",
+                    },
+                  });
+                  return;
+                }
+                if (next === "image") {
+                  onChange({
+                    ...doc,
+                    trigger: { type: "image", path: "", threshold: 85 },
+                  });
+                  return;
+                }
                 onChange({
                   ...doc,
-                  trigger: {
-                    type: "pixel",
-                    x: 0,
-                    y: 0,
-                    color: "#000000",
-                    tolerance: 16,
-                  },
+                  trigger: { type: "internal_event", name: "" },
                 });
               }}
             />
@@ -573,7 +618,8 @@ export function MacroSettingsPanel({
               </div>
             </>
           ) : null}
-          {triggerKind === "foreground_process" ? (
+          {triggerKind === "foreground_process" &&
+          trigger.type === "foreground_process" ? (
             <label className="caster-field">
               <span>{t("macros.settings.triggerForeground")}</span>
               <input
@@ -708,6 +754,84 @@ export function MacroSettingsPanel({
                       type: "idle",
                       idleMs: Math.max(1000, Math.floor(n)),
                     },
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {triggerKind === "process_close" && trigger.type === "process_close" ? (
+            <label className="caster-field">
+              <span>{t("macros.settings.triggerProcessClose")}</span>
+              <input
+                type="text"
+                className="caster-macro-settings-input"
+                disabled={locked}
+                value={trigger.exe}
+                placeholder="game.exe"
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    trigger: {
+                      type: "process_close",
+                      exe: e.target.value,
+                      match: trigger.match ?? "contains",
+                    },
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {triggerKind === "image" && trigger.type === "image" ? (
+            <>
+              <label className="caster-field">
+                <span>{t("macros.settings.triggerImagePath")}</span>
+                <input
+                  type="text"
+                  className="caster-macro-settings-input"
+                  disabled={locked}
+                  value={trigger.path}
+                  onChange={(e) =>
+                    onChange({
+                      ...doc,
+                      trigger: { ...trigger, path: e.target.value },
+                    })
+                  }
+                />
+              </label>
+              <label className="caster-field">
+                <span>{t("macros.settings.triggerImageThreshold")}</span>
+                <WheelNumberInput
+                  className="caster-macro-settings-input"
+                  min={1}
+                  max={100}
+                  disabled={locked}
+                  value={trigger.threshold ?? 85}
+                  aria-label={t("macros.settings.triggerImageThreshold")}
+                  onValueChange={(n) =>
+                    onChange({
+                      ...doc,
+                      trigger: {
+                        ...trigger,
+                        threshold: Math.max(1, Math.min(100, Math.floor(n))),
+                      },
+                    })
+                  }
+                />
+              </label>
+            </>
+          ) : null}
+          {triggerKind === "internal_event" && trigger.type === "internal_event" ? (
+            <label className="caster-field">
+              <span>{t("macros.settings.triggerEventName")}</span>
+              <input
+                type="text"
+                className="caster-macro-settings-input"
+                disabled={locked}
+                value={trigger.name}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    trigger: { type: "internal_event", name: e.target.value },
                   })
                 }
               />
@@ -865,15 +989,42 @@ export function MacroSettingsPanel({
                   value: "continue",
                   label: t("macros.settings.onErrorContinue"),
                 },
+                { value: "retry", label: t("macros.settings.onErrorRetry") },
+                {
+                  value: "retryDelay",
+                  label: t("macros.settings.onErrorRetryDelay"),
+                },
               ]}
               onChange={(v) =>
                 onChange({
                   ...doc,
-                  onError: v === "continue" ? "continue" : "stop",
+                  onError:
+                    v === "continue" || v === "retry" || v === "retryDelay"
+                      ? v
+                      : "stop",
                 })
               }
             />
           </label>
+          {(doc.onError ?? "stop") === "retryDelay" ? (
+            <label className="caster-field" style={{ marginTop: 10 }}>
+              <span>{t("macros.settings.retryDelayMs")}</span>
+              <input
+                className="caster-input"
+                type="number"
+                min={0}
+                disabled={locked}
+                value={doc.retryDelayMs ?? 250}
+                aria-label={t("macros.settings.retryDelayMs")}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    retryDelayMs: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+              />
+            </label>
+          ) : null}
         </div>
       </InspectorSection>
       ) : null}

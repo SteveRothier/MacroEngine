@@ -76,6 +76,13 @@ type Props = {
   statusState?: StatusBarState;
   statusLabel?: string | null;
   hotkeyHint?: string | null;
+  paused?: boolean;
+  selectedPath?: ActionPath | null;
+  onDebugStep?: () => void;
+  onDebugResume?: () => void;
+  onDebugUntil?: () => void;
+  onDebugGroup?: () => void;
+  onDebugSkip?: () => void;
 };
 
 export function MacroEditorBottomPanel({
@@ -94,6 +101,13 @@ export function MacroEditorBottomPanel({
   statusState = "idle",
   statusLabel = null,
   hotkeyHint = null,
+  paused = false,
+  selectedPath = null,
+  onDebugStep,
+  onDebugResume,
+  onDebugUntil,
+  onDebugGroup,
+  onDebugSkip,
 }: Props) {
   const t = useT();
   const timerLabel = useRunSessionTimer();
@@ -272,6 +286,8 @@ export function MacroEditorBottomPanel({
                             : step.ok
                               ? t("macros.bottomPanel.stepOk")
                               : "—"}
+                          {step.detail ? ` · ${step.detail}` : ""}
+                          {step.condition ? ` · ${step.condition}` : ""}
                         </span>
                       </li>
                     ))}
@@ -352,7 +368,13 @@ export function MacroEditorBottomPanel({
                           </div>
                         </dl>
                         <ul className="macro-editor-bottom-compare-list">
-                          {compareDiff.rows.map((row) => (
+                          {compareDiff.rows.map((row) => {
+                            const maxDur = Math.max(
+                              row.durationA ?? 0,
+                              row.durationB ?? 0,
+                              1,
+                            );
+                            return (
                             <li
                               key={row.pathLabel}
                               className={
@@ -380,10 +402,29 @@ export function MacroEditorBottomPanel({
                                         side: row.onlyIn.toUpperCase(),
                                       })
                                     : `${row.okA === false ? "✗" : row.okA ? "✓" : "—"} / ${row.okB === false ? "✗" : row.okB ? "✓" : "—"}`}
+                                  {row.detailA || row.detailB
+                                    ? ` · ${row.detailA ?? "—"} → ${row.detailB ?? "—"}`
+                                    : ""}
+                                  {row.conditionA || row.conditionB
+                                    ? ` · ${row.conditionA ?? "—"} → ${row.conditionB ?? "—"}`
+                                    : ""}
+                                </span>
+                                <span className="macro-editor-bottom-compare-bars" aria-hidden>
+                                  <i
+                                    style={{
+                                      width: `${((row.durationA ?? 0) / maxDur) * 100}%`,
+                                    }}
+                                  />
+                                  <i
+                                    style={{
+                                      width: `${((row.durationB ?? 0) / maxDur) * 100}%`,
+                                    }}
+                                  />
                                 </span>
                               </button>
                             </li>
-                          ))}
+                            );
+                          })}
                         </ul>
                       </>
                     ) : null}
@@ -399,6 +440,7 @@ export function MacroEditorBottomPanel({
                     {t("macros.bottomPanel.perfEmpty")}
                   </p>
                 ) : (
+                  <>
                   <dl className="macro-editor-bottom-perf-grid">
                     <div>
                       <dt>{t("macros.bottomPanel.perfDuration")}</dt>
@@ -423,6 +465,25 @@ export function MacroEditorBottomPanel({
                       <dd>{selectedRun.stepsFail}</dd>
                     </div>
                   </dl>
+                  <ul className="macro-editor-bottom-timeline-list">
+                    {[...selectedRun.steps]
+                      .filter((s) => s.durationMs != null)
+                      .sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))
+                      .slice(0, 8)
+                      .map((step, i) => (
+                        <li key={`${step.pathLabel}-slow-${i}`}>
+                          <strong>{step.pathLabel}</strong>
+                          <span>{step.durationMs} ms</span>
+                          <span>{step.detail ?? ""}</span>
+                        </li>
+                      ))}
+                  </ul>
+                  {selectedRun.logs && selectedRun.logs.length > 0 ? (
+                    <pre className="macro-editor-bottom-run-logs">
+                      {selectedRun.logs.join("\n")}
+                    </pre>
+                  ) : null}
+                  </>
                 )}
               </div>
             ) : null}
@@ -504,6 +565,83 @@ export function MacroEditorBottomPanel({
           ) : null}
           <span className="macro-editor-bottom-status-label">{runLabel}</span>
         </div>
+        {running || paused ? (
+          <div className="macro-editor-bottom-debug">
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              onClick={() => onDebugStep?.()}
+            >
+              {t("macros.bottomPanel.debugStep")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!paused}
+              onClick={() => onDebugResume?.()}
+            >
+              {t("macros.bottomPanel.debugResume")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!selectedPath || !onDebugUntil}
+              onClick={() => onDebugUntil?.()}
+            >
+              {t("macros.bottomPanel.debugUntil")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!selectedPath || !onDebugGroup}
+              onClick={() => onDebugGroup?.()}
+            >
+              {t("macros.bottomPanel.debugGroup")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!selectedPath || !onDebugSkip}
+              onClick={() => onDebugSkip?.()}
+            >
+              {t("macros.bottomPanel.debugSkip")}
+            </button>
+          </div>
+        ) : (
+          <div className="macro-editor-bottom-debug">
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              onClick={() => onDebugStep?.()}
+            >
+              {t("macros.bottomPanel.debugStep")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!selectedPath || !onDebugUntil}
+              onClick={() => onDebugUntil?.()}
+            >
+              {t("macros.bottomPanel.debugUntil")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!selectedPath || !onDebugGroup}
+              onClick={() => onDebugGroup?.()}
+            >
+              {t("macros.bottomPanel.debugGroup")}
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={!selectedPath || !onDebugSkip}
+              onClick={() => onDebugSkip?.()}
+            >
+              {t("macros.bottomPanel.debugSkip")}
+            </button>
+          </div>
+        )}
         <div className="macro-editor-bottom-panel-tabs" role="tablist">
           {tabs.map((item) => (
             <button

@@ -738,6 +738,8 @@ function MacroEditorViewImpl({
     let unAction: (() => void) | undefined;
     let unFinished: (() => void) | undefined;
     let unRecord: (() => void) | undefined;
+    let unEnv: (() => void) | undefined;
+    const lastConditionRef = { current: null as string | null };
 
     void (async () => {
       const actionUn = await listen<{
@@ -765,6 +767,7 @@ function MacroEditorViewImpl({
         path?: number[];
         ok?: boolean;
         durationMs?: number;
+        detail?: string;
       }>("engine://action-finished", (e) => {
         if (!activeRef.current) return;
         const path = e.payload.path ?? [e.payload.index];
@@ -776,13 +779,24 @@ function MacroEditorViewImpl({
             path,
             e.payload.ok !== false,
             e.payload.durationMs,
+            e.payload.detail,
+            lastConditionRef.current ?? undefined,
           );
           bumpHistory();
         }
-        if (stepModeRef.current) {
-          void invoke("pause_macro").catch(() => {});
-        }
       });
+      const envUn = await listen<{ condition?: string | null }>(
+        "engine://env",
+        (e) => {
+          lastConditionRef.current = e.payload.condition ?? null;
+        },
+      );
+      if (cancelled) {
+        finishedUn();
+        envUn();
+        return;
+      }
+      unEnv = envUn;
       if (cancelled) {
         finishedUn();
         return;
@@ -808,6 +822,7 @@ function MacroEditorViewImpl({
       unAction?.();
       unFinished?.();
       unRecord?.();
+      unEnv?.();
     };
   }, [applyLiveRecordPreview, bumpHistory]);
 
@@ -815,12 +830,15 @@ function MacroEditorViewImpl({
     if (engineState !== "running" && engineState !== "paused") {
       setActivePath(null);
       if (activeRunIdRef.current) {
-        finishRunRecord(activeRunIdRef.current);
+        finishRunRecord(
+          activeRunIdRef.current,
+          journalLines.map((l) => l.text),
+        );
         bumpHistory();
         setActiveRunId(null);
       }
     }
-  }, [engineState, bumpHistory]);
+  }, [engineState, bumpHistory, journalLines]);
 
   const updateDoc = useCallback(
     (
@@ -982,6 +1000,7 @@ function MacroEditorViewImpl({
       const st = await invoke<EngineStatus>("launch_saved_macro", {
         name: macroIdRef.current,
         dryRun,
+        step: stepModeRef.current,
       });
       onStatus(st);
       const run = startRunRecord(macroIdRef.current, dryRun);
@@ -1006,6 +1025,7 @@ function MacroEditorViewImpl({
     automationPrefs.autoSaveBeforeRun,
     bumpHistory,
     dryRun,
+    stepMode,
     flushAutosave,
     focusValidationBanner,
     focusJournalPanel,
@@ -1034,12 +1054,86 @@ function MacroEditorViewImpl({
 
   const onResumeSession = useCallback(async () => {
     try {
-      const st = await invoke<EngineStatus>("resume_macro");
+      const cmd = stepModeRef.current ? "macro_debug_step" : "resume_macro";
+      const st = await invoke<EngineStatus>(cmd);
       onStatus(st);
     } catch (e) {
       toast.error(errMessage(e, t("macros.toast.resumeFailed")));
     }
   }, [onStatus, t, toast]);
+
+  const launchDebug = useCallback(
+    async (opts: { untilPath?: ActionPath; groupPath?: ActionPath }) => {
+      if (recording) return;
+      try {
+        if (automationPrefs.autoSaveBeforeRun && !lockedRef.current) {
+          await flushAutosave();
+        }
+        const running =
+          engineState === "running" || engineState === "paused";
+        if (running && opts.untilPath) {
+          const st = await invoke<EngineStatus>("macro_debug_run_until", {
+            path: opts.untilPath,
+          });
+          onStatus(st);
+          return;
+        }
+        if (running && opts.groupPath) {
+          const st = await invoke<EngineStatus>("macro_debug_run_group", {
+            path: opts.groupPath,
+          });
+          onStatus(st);
+          return;
+        }
+        const st = await invoke<EngineStatus>("launch_saved_macro", {
+          name: macroIdRef.current,
+          dryRun,
+          untilPath: opts.untilPath,
+          groupPath: opts.groupPath,
+        });
+        onStatus(st);
+        const run = startRunRecord(macroIdRef.current, dryRun);
+        setActiveRunId(run.id);
+        bumpHistory();
+      } catch (e) {
+        toast.error(errMessage(e, t("macros.toast.testFailed")));
+      }
+    },
+    [
+      automationPrefs.autoSaveBeforeRun,
+      bumpHistory,
+      dryRun,
+      engineState,
+      flushAutosave,
+      onStatus,
+      recording,
+      t,
+      toast,
+    ],
+  );
+
+  const onDebugStep = useCallback(async () => {
+    try {
+      if (engineState === "paused") {
+        const st = await invoke<EngineStatus>("macro_debug_step");
+        onStatus(st);
+        return;
+      }
+      if (engineState !== "running") {
+        const st = await invoke<EngineStatus>("launch_saved_macro", {
+          name: macroIdRef.current,
+          dryRun,
+          step: true,
+        });
+        onStatus(st);
+        const run = startRunRecord(macroIdRef.current, dryRun);
+        setActiveRunId(run.id);
+        bumpHistory();
+      }
+    } catch (e) {
+      toast.error(errMessage(e, t("macros.toast.testFailed")));
+    }
+  }, [bumpHistory, dryRun, engineState, onStatus, t, toast]);
 
   const onRunFrom = useCallback(
     async (path: ActionPath) => {
@@ -1222,6 +1316,25 @@ function MacroEditorViewImpl({
       recordPreviewCountRef.current = -1;
       setRecording(false);
       setRecordPaused(false);
+      const recorded = next.actions.slice(recordBaseActionsRef.current.length);
+      const preview = {
+        ...docRef.current,
+        actions: [...recordBaseActionsRef.current, ...recorded],
+      };
+      applyRecordedDoc(preview);
+      const ok = window.confirm(
+        t("macros.toast.capturePreviewConfirm", { count: recorded.length }),
+      );
+      if (!ok) {
+        const restored = {
+          ...docRef.current,
+          actions: [...recordBaseActionsRef.current],
+        };
+        applyRecordedDoc(restored);
+        void persistNow(restored, macroIdRef.current).catch(() => {});
+        toast.success(t("macros.toast.captureDiscarded"));
+        return;
+      }
       applyRecordedDoc(next);
       void persistNow(next, macroIdRef.current).catch(() => {});
       toast.success(t("macros.toast.captureApplied"));
@@ -1928,6 +2041,49 @@ function MacroEditorViewImpl({
                         onRunFrom={
                           recording ? undefined : (path) => void onRunFrom(path)
                         }
+                        onRunUntil={
+                          recording
+                            ? undefined
+                            : (path) => void launchDebug({ untilPath: path })
+                        }
+                        onRunGroup={
+                          recording
+                            ? undefined
+                            : (path) => void launchDebug({ groupPath: path })
+                        }
+                        breakpointWhen={doc.breakpointWhen}
+                        onBreakpointWhen={(actionId, next) => {
+                          const map = { ...(doc.breakpointWhen ?? {}) };
+                          if (!next) delete map[actionId];
+                          else map[actionId] = next;
+                          updateDoc({
+                            ...doc,
+                            breakpointWhen:
+                              Object.keys(map).length > 0 ? map : undefined,
+                          });
+                        }}
+                        actionOnError={doc.actionOnError}
+                        onActionOnError={(actionId, next) => {
+                          const map = { ...(doc.actionOnError ?? {}) };
+                          if (!next) delete map[actionId];
+                          else map[actionId] = next;
+                          updateDoc({
+                            ...doc,
+                            actionOnError:
+                              Object.keys(map).length > 0 ? map : undefined,
+                          });
+                        }}
+                        actionRetryDelayMs={doc.actionRetryDelayMs}
+                        onActionRetryDelay={(actionId, next) => {
+                          const map = { ...(doc.actionRetryDelayMs ?? {}) };
+                          if (next == null) delete map[actionId];
+                          else map[actionId] = next;
+                          updateDoc({
+                            ...doc,
+                            actionRetryDelayMs:
+                              Object.keys(map).length > 0 ? map : undefined,
+                          });
+                        }}
                         onInsertBefore={onInsertBefore}
                         onInsertAfter={onInsertAfter}
                         onPasteAfter={onPasteAfter}
@@ -2024,6 +2180,29 @@ function MacroEditorViewImpl({
               statusState={statusState}
               statusLabel={statusLabel}
               hotkeyHint={hotkeyHint}
+              paused={engineState === "paused"}
+              selectedPath={selectedPath}
+              onDebugStep={() => void onDebugStep()}
+              onDebugResume={() => void onResumeSession()}
+              onDebugUntil={
+                selectedPath
+                  ? () => void launchDebug({ untilPath: selectedPath })
+                  : undefined
+              }
+              onDebugGroup={
+                selectedPath
+                  ? () => void launchDebug({ groupPath: selectedPath })
+                  : undefined
+              }
+              onDebugSkip={
+                selectedPath
+                  ? () => {
+                      const action = getAtPath(docRef.current.actions, selectedPath);
+                      if (!action) return;
+                      void invoke("macro_debug_skip_action", { id: action.id });
+                    }
+                  : undefined
+              }
             />
           ) : null}
           {settingsOpen ? (

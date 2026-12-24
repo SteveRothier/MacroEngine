@@ -36,7 +36,7 @@ describe("rowLabels", () => {
     expect(kindTooltip(baseRow, t)).toBe("Macro · Dossier : Albion");
     expect(
       kindTooltip({ ...baseRow, kind: "clicker", folderLabel: "—" }, t),
-    ).toBe("Clicker preset");
+    ).toBe("Macro");
   });
 
   it("metaTooltip joins trigger folder and last run", () => {

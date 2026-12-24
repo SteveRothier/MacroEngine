@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
+    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
@@ -30,6 +30,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
+    GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     SetForegroundWindow, ShowWindow, DI_NORMAL, HICON, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
     SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE,
@@ -98,6 +99,7 @@ fn key_vk(name: &str) -> Result<VIRTUAL_KEY, InputError> {
         "SHIFT" => 0x10,
         "CTRL" | "CONTROL" => 0x11,
         "ALT" | "MENU" => 0x12,
+        "WIN" | "LWIN" | "RWIN" | "META" | "SUPER" => 0x5B,
         "HOME" => 0x24,
         "END" => 0x23,
         "PAGEUP" | "PRIOR" | "PGUP" => 0x21,
@@ -221,16 +223,7 @@ impl MouseInjector for SendInputInjector {
     }
 
     fn screen_geom(&self) -> Result<ScreenGeom, InputError> {
-        let x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
-        let y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-        let mut w = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
-        let mut h = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
-        if w <= 0 || h <= 0 {
-            w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-            h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-            return Ok(ScreenGeom::from_size(w, h));
-        }
-        Ok(ScreenGeom { x, y, w, h })
+        Ok(virtual_screen_geom())
     }
 
     fn read_pixel(&self, x: i32, y: i32) -> Result<(u8, u8, u8), InputError> {
@@ -292,20 +285,69 @@ impl MouseInjector for SendInputInjector {
     }
 
     fn key_chord_down(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        send_inputs(&chord_inputs(key, ctrl, alt, shift, false)?)
+        self.key_chord_down_win(key, ctrl, alt, shift, false)
     }
 
     fn key_chord_up(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        send_inputs(&chord_inputs(key, ctrl, alt, shift, true)?)
+        self.key_chord_up_win(key, ctrl, alt, shift, false)
     }
 
     fn key_chord_tap(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        self.key_chord_down(key, ctrl, alt, shift)?;
-        self.key_chord_up(key, ctrl, alt, shift)
+        self.key_chord_tap_win(key, ctrl, alt, shift, false)
+    }
+
+    fn key_chord_down_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        send_inputs(&chord_inputs(key, ctrl, alt, shift, win, false)?)
+    }
+
+    fn key_chord_up_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        send_inputs(&chord_inputs(key, ctrl, alt, shift, win, true)?)
+    }
+
+    fn key_chord_tap_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        self.key_chord_down_win(key, ctrl, alt, shift, win)?;
+        self.key_chord_up_win(key, ctrl, alt, shift, win)
+    }
+
+    fn release_held_inputs(&self) -> Result<(), InputError> {
+        let _ = self.mouse_up(MouseButton::Left);
+        let _ = self.mouse_up(MouseButton::Right);
+        let _ = self.mouse_up(MouseButton::Middle);
+        for key in ["CTRL", "ALT", "SHIFT", "WIN"] {
+            if let Ok(vk) = key_vk(key) {
+                let _ = send_inputs(&[key_input(vk, true)]);
+            }
+        }
+        Ok(())
     }
 
     fn mouse_wheel(&self, delta: i32) -> Result<(), InputError> {
         send_inputs(&[mouse_input_data(MOUSEEVENTF_WHEEL, 0, 0, delta)])
+    }
+
+    fn mouse_wheel_h(&self, delta: i32) -> Result<(), InputError> {
+        send_inputs(&[mouse_input_data(MOUSEEVENTF_HWHEEL, 0, 0, delta)])
     }
 
     fn clipboard_set(&self, text: &str) -> Result<(), InputError> {
@@ -326,10 +368,14 @@ fn chord_inputs(
     ctrl: bool,
     alt: bool,
     shift: bool,
+    win: bool,
     up: bool,
 ) -> Result<Vec<INPUT>, InputError> {
     let vk = key_vk(key)?;
     let mut mods = Vec::new();
+    if win {
+        mods.push(key_vk("WIN")?);
+    }
     if ctrl {
         mods.push(key_vk("CTRL")?);
     }
@@ -603,6 +649,20 @@ pub(crate) fn list_visible_process_exe_entries() -> Vec<ProcessExeEntry> {
         .collect()
 }
 
+pub(crate) fn foreground_window_origin() -> Option<(i32, i32)> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut rect = windows::Win32::Foundation::RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+        Some((rect.left, rect.top))
+    }
+}
+
 pub(crate) fn foreground_window_title() -> Option<String> {
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -678,6 +738,20 @@ pub(crate) fn focus_window_by_title(needle: &str) -> bool {
         }
         SetForegroundWindow(hwnd).as_bool()
     }
+}
+
+/// Virtual desktop origin and size in physical pixels.
+pub(crate) fn virtual_screen_geom() -> ScreenGeom {
+    let x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let mut w = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    let mut h = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+    if w <= 0 || h <= 0 {
+        w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        return ScreenGeom::from_size(w, h);
+    }
+    ScreenGeom { x, y, w, h }
 }
 
 /// Capture an RGB screen rectangle via BitBlt (virtual-desktop coords).

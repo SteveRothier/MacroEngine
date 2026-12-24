@@ -230,6 +230,15 @@ pub fn list_preset_summaries(config_dir: &Path) -> Result<Vec<ClickerPresetSumma
                     Trigger::Pixel { .. } => {
                         ("pixel".into(), None, None, None, None, None, None)
                     }
+                    Trigger::ProcessClose { .. } => {
+                        ("process_close".into(), None, None, None, None, None, None)
+                    }
+                    Trigger::Image { .. } => {
+                        ("image".into(), None, None, None, None, None, None)
+                    }
+                    Trigger::InternalEvent { .. } => {
+                        ("internal_event".into(), None, None, None, None, None, None)
+                    }
                 };
                 out.push(ClickerPresetSummary {
                     name: p.name,

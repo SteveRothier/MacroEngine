@@ -1,7 +1,5 @@
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -12,6 +10,7 @@ import {
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ActionDetailCard } from "./ActionDetailCard";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
@@ -56,7 +55,6 @@ import {
   Undo2,
   Variable,
   Workflow,
-  X,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -64,10 +62,8 @@ import { confirmAction } from "../ui";
 import {
   ActionPickerMenu,
   ContextMenu,
-  Tooltip,
   findMenuItem,
   useContextMenuState,
-  usePrefersReducedMotion,
   type ActionPickerEntry,
   type MenuItemDef,
 } from "../ui/shell";
@@ -95,6 +91,7 @@ import {
 import {
   actionColumnSummaries,
   actionHasDisclosure,
+  actionHasInlineEdit,
   actionListCode,
   actionListDetail,
   actionListValueLabel,
@@ -120,10 +117,7 @@ import {
   type DropHit,
 } from "./actionListDnD";
 import { buildActionFilterIndex } from "./actionListPerf";
-
-const ActionDetailCard = lazy(() =>
-  import("./ActionDetailCard").then((m) => ({ default: m.ActionDetailCard })),
-);
+import { ActionInlineValue } from "./ActionInlineValue";
 
 /** ListView row height (`--alv-row-h`). */
 const ACTION_LIST_ROW_H = 28;
@@ -131,6 +125,7 @@ const ACTION_LIST_OVERSCAN = 14;
 
 const ACTION_TYPE_ICONS: Partial<Record<MacroAction["type"], LucideIcon>> = {
   "mouse.click": MousePointerClick,
+  "mouse.multiClick": CircleDot,
   "mouse.move": Move,
   "mouse.down": Pointer,
   "mouse.up": MousePointer2,
@@ -156,6 +151,8 @@ const ACTION_TYPE_ICONS: Partial<Record<MacroAction["type"], LucideIcon>> = {
   "http.request": Globe,
   "macro.run": Play,
   "window.focus": AppWindow,
+  "window.click": MousePointerClick,
+  "window.key": Keyboard,
   "screen.image": Image,
   "screen.capture": Camera,
   "screen.pixel": CircleDot,
@@ -191,6 +188,23 @@ type Props = {
   onMove?: (path: ActionPath, dir: -1 | 1) => void;
   onMoveMany?: (paths: ActionPath[], dir: -1 | 1) => void;
   onRunFrom?: (path: ActionPath) => void;
+  onRunUntil?: (path: ActionPath) => void;
+  onRunGroup?: (path: ActionPath) => void;
+  breakpointWhen?: Record<string, import("./types").Condition>;
+  onBreakpointWhen?: (
+    actionId: string,
+    next: import("./types").Condition | undefined,
+  ) => void;
+  actionOnError?: Record<
+    string,
+    "stop" | "continue" | "retry" | "retryDelay"
+  >;
+  onActionOnError?: (
+    actionId: string,
+    next: "stop" | "continue" | "retry" | "retryDelay" | undefined,
+  ) => void;
+  actionRetryDelayMs?: Record<string, number>;
+  onActionRetryDelay?: (actionId: string, next: number | undefined) => void;
   onInsertBefore?: (path: ActionPath, kind: MacroAction["type"]) => void;
   onInsertAfter?: (path: ActionPath, kind: MacroAction["type"]) => void;
   onPasteAfter?: (path: ActionPath, action: MacroAction | MacroAction[]) => void;
@@ -511,6 +525,7 @@ type ActionRowProps = {
   propsExpanded: boolean;
   isControlFlow: boolean;
   canDisclose: boolean;
+  inlineEdit: boolean;
   canEdit: boolean;
   tone: string;
   typeLabel: string;
@@ -532,6 +547,7 @@ type ActionRowProps = {
   onToggleCollapse: (path: ActionPath) => void;
   onToggleDisclosure: (rowKey: string, path: ActionPath) => void;
   onNoteChange: (path: ActionPath, action: MacroAction, note: string) => void;
+  onActionChange: (path: ActionPath, action: MacroAction) => void;
   onDragHandlePointerDown: (flatIndex: number, e: ReactPointerEvent) => void;
   onAddToBranch?: (
     parent: ActionPath,
@@ -550,6 +566,7 @@ const ActionRow = memo(function ActionRow({
   propsExpanded,
   isControlFlow,
   canDisclose,
+  inlineEdit,
   canEdit,
   tone,
   typeLabel,
@@ -571,6 +588,7 @@ const ActionRow = memo(function ActionRow({
   onToggleCollapse,
   onToggleDisclosure,
   onNoteChange,
+  onActionChange,
   onDragHandlePointerDown,
   onAddToBranch,
 }: ActionRowProps) {
@@ -593,6 +611,7 @@ const ActionRow = memo(function ActionRow({
           isControlFlow ? "action-list-control-row" : "",
           controlCollapsed ? "is-collapsed" : "",
           propsMounted ? "is-props-open" : "",
+          inlineEdit && selected ? "is-inline-edit" : "",
           !actionIsEnabled(row.action) ? "is-step-disabled" : "",
           row.action.breakpoint ? "has-breakpoint" : "",
           isPulsing ? "caster-motion-pulse-once" : "",
@@ -683,7 +702,7 @@ const ActionRow = memo(function ActionRow({
               "lbl",
               "act-type-cell",
               "act-col--command",
-              canDisclose && canEdit && !isControlFlow
+              canDisclose && canEdit
                 ? "act-col--command-editable"
                 : "",
               propsExpanded ? "is-open" : "",
@@ -697,7 +716,16 @@ const ActionRow = memo(function ActionRow({
                 return;
               }
               onSelectRow(row.path, e);
-              if (!canEdit || !canDisclose || isControlFlow) return;
+              if (inlineEdit && canEdit) {
+                window.requestAnimationFrame(() => {
+                  const input = document.querySelector(
+                    `[data-list-path="${CSS.escape(rowKey)}"] .act-col--value input`,
+                  );
+                  if (input instanceof HTMLInputElement) input.focus();
+                });
+                return;
+              }
+              if (!canEdit || !canDisclose) return;
               if (e.ctrlKey || e.metaKey || e.shiftKey) return;
               onToggleDisclosure(rowKey, row.path);
             }}
@@ -748,15 +776,21 @@ const ActionRow = memo(function ActionRow({
             className={[
               "act-col",
               "act-col--value",
-              canDisclose && canEdit && !isControlFlow
+              canDisclose && canEdit
                 ? "act-col--value-editable"
                 : "",
+              inlineEdit && selected ? "is-inline" : "",
               propsExpanded ? "is-open" : "",
             ]
               .filter(Boolean)
               .join(" ")}
             onClick={(e) => {
-              if (!canEdit || !canDisclose || isControlFlow) return;
+              if (inlineEdit) {
+                e.stopPropagation();
+                onSelectRow(row.path, e);
+                return;
+              }
+              if (!canEdit || !canDisclose) return;
               e.stopPropagation();
               if (suppressClickRef.current || marqueeGuardRef.current) {
                 suppressClickRef.current = false;
@@ -767,7 +801,13 @@ const ActionRow = memo(function ActionRow({
               onToggleDisclosure(rowKey, row.path);
             }}
           >
-            {row.action.type === "meta.group" ? (
+            {inlineEdit && selected && canEdit ? (
+              <ActionInlineValue
+                action={row.action}
+                disabled={locked || readOnly}
+                onChange={(next) => onActionChange(row.path, next)}
+              />
+            ) : row.action.type === "meta.group" ? (
               <span className="act-group-value">
                 <span
                   className="act-group-swatch"
@@ -1209,10 +1249,16 @@ export function ActionList({
   onRemove,
   onRemoveMany,
   onDuplicate,
-  onDuplicateMany,
   onMove,
-  onMoveMany,
   onRunFrom,
+  onRunUntil,
+  onRunGroup,
+  breakpointWhen,
+  onBreakpointWhen,
+  actionOnError,
+  onActionOnError,
+  actionRetryDelayMs,
+  onActionRetryDelay,
   onInsertBefore,
   onInsertAfter,
   onPasteAfter,
@@ -1264,10 +1310,10 @@ export function ActionList({
     });
   }, [actions, rows, filterQuery, filterHaystackByPath]);
   const locked = disabled || readOnly;
-  const reducedMotion = usePrefersReducedMotion();
-  /** Mounted detail card (may be closing for exit animation). */
+  /** Mounted floating action detail card. */
   const [disclosureKey, setDisclosureKey] = useState<string | null>(null);
   const [disclosureOpen, setDisclosureOpen] = useState(false);
+  const [detailCardPinned, setDetailCardPinned] = useState(false);
   const [detailCardPos, setDetailCardPos] = useState<{
     left: number;
     width: number;
@@ -1276,9 +1322,6 @@ export function ActionList({
     anchorTop: number;
     anchorBottom: number;
   } | null>(null);
-  const disclosureCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   const disclosureSnapshotRef = useRef<MacroAction | null>(null);
   const disclosurePathRef = useRef<ActionPath | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -1601,26 +1644,6 @@ export function ActionList({
     return () => window.cancelAnimationFrame(id);
   }, [followTail, rows]);
 
-  useEffect(() => {
-    return () => {
-      if (disclosureCloseTimer.current) {
-        clearTimeout(disclosureCloseTimer.current);
-      }
-    };
-  }, []);
-
-  // Mount closed, then open on next paint so opacity can animate.
-  useLayoutEffect(() => {
-    if (!disclosureKey || disclosureOpen || reducedMotion) {
-      if (disclosureKey && reducedMotion && !disclosureOpen) {
-        setDisclosureOpen(true);
-      }
-      return;
-    }
-    const id = window.requestAnimationFrame(() => setDisclosureOpen(true));
-    return () => window.cancelAnimationFrame(id);
-  }, [disclosureKey, disclosureOpen, reducedMotion]);
-
   const updateDetailCardPosition = () => {
     if (!disclosureKey) {
       setDetailCardPos(null);
@@ -1635,12 +1658,26 @@ export function ActionList({
     }
     const r = cmd.getBoundingClientRect();
     const gap = 6;
-    const width = Math.round(Math.min(380, Math.max(300, r.width + 120)));
+    const path = parsePathKey(disclosureKey);
+    const openAction = path ? getAtPath(actions, path) : null;
+    const clickCard = openAction?.type === "mouse.click";
+    const width = Math.round(
+      Math.min(
+        window.innerWidth - 16,
+        clickCard ? 360 : Math.min(520, Math.max(440, r.width + 140)),
+      ),
+    );
     const spaceBelow = window.innerHeight - r.bottom - 8;
     const spaceAbove = r.top - 8;
-    const placeAbove = spaceBelow < 240 && spaceAbove > spaceBelow;
+    const placeAbove = spaceBelow < 320 && spaceAbove > spaceBelow;
     const maxHeight = Math.round(
-      Math.max(160, Math.min(480, placeAbove ? spaceAbove - gap : spaceBelow - gap)),
+      Math.max(
+        280,
+        Math.min(
+          window.innerHeight - 24,
+          placeAbove ? spaceAbove - gap : spaceBelow - gap,
+        ),
+      ),
     );
     let left = Math.round(r.left);
     if (left + width > window.innerWidth - 8) {
@@ -1682,8 +1719,12 @@ export function ActionList({
     function onPointerDown(e: MouseEvent) {
       const t = e.target as HTMLElement | null;
       if (!t) return;
+      if (detailCardPinned) return;
       if (t.closest(".action-list-detail-card")) return;
       if (t.closest(".caster-context-menu")) return;
+      /* Select / menus portaled to body — must stay above the card. */
+      if (t.closest(".caster-menu-popover")) return;
+      if (t.closest(".caster-select-menu")) return;
       if (
         disclosureKey &&
         t.closest(
@@ -1696,25 +1737,13 @@ export function ActionList({
     }
     document.addEventListener("mousedown", onPointerDown, true);
     return () => document.removeEventListener("mousedown", onPointerDown, true);
-  }, [disclosureKey, disclosureOpen]);
+  }, [disclosureKey, disclosureOpen, detailCardPinned]);
 
   function closeDisclosure() {
     if (!disclosureKey) return;
-    if (disclosureCloseTimer.current) {
-      clearTimeout(disclosureCloseTimer.current);
-      disclosureCloseTimer.current = null;
-    }
     setDisclosureOpen(false);
-    if (reducedMotion) {
-      setDisclosureKey(null);
-      setDetailCardPos(null);
-      return;
-    }
-    disclosureCloseTimer.current = setTimeout(() => {
-      setDisclosureKey(null);
-      setDetailCardPos(null);
-      disclosureCloseTimer.current = null;
-    }, 160);
+    setDisclosureKey(null);
+    setDetailCardPos(null);
   }
 
   function commitDisclosure() {
@@ -1743,10 +1772,6 @@ export function ActionList({
   }
 
   function forceOpenDisclosure(key: string, path: ActionPath) {
-    if (disclosureCloseTimer.current) {
-      clearTimeout(disclosureCloseTimer.current);
-      disclosureCloseTimer.current = null;
-    }
     const action = getAtPath(actions, path);
     if (action) {
       disclosureSnapshotRef.current = structuredClone(action);
@@ -1756,8 +1781,8 @@ export function ActionList({
       disclosurePathRef.current = null;
     }
     if (disclosureKey === key && disclosureOpen) return;
-    setDisclosureOpen(false);
     setDisclosureKey(key);
+    setDisclosureOpen(true);
   }
 
   useEffect(() => {
@@ -1914,6 +1939,20 @@ export function ActionList({
         icon: <Play size={14} />,
         disabled: !onRunFrom,
         onSelect: () => onRunFrom?.(ctxPath),
+      },
+      {
+        id: "run-until",
+        label: t("macros.menu.ctx.runUntil"),
+        icon: <Play size={14} />,
+        disabled: !onRunUntil,
+        onSelect: () => onRunUntil?.(ctxPath),
+      },
+      {
+        id: "run-group",
+        label: t("macros.menu.ctx.runGroup"),
+        icon: <Play size={14} />,
+        disabled: !onRunGroup,
+        onSelect: () => onRunGroup?.(ctxPath),
       },
       {
         id: "copy",
@@ -2200,6 +2239,8 @@ export function ActionList({
     onRedo,
     onRemove,
     onRunFrom,
+    onRunUntil,
+    onRunGroup,
     onSelect,
     onUndo,
     readOnly,
@@ -3059,31 +3100,49 @@ export function ActionList({
           listRef.current?.closest(".caster-root") ?? document.body;
         const gap = 6;
         return createPortal(
-          <Suspense fallback={null}>
-            <ActionDetailCard
-              action={action}
-              open={disclosureOpen}
-              disabled={locked || readOnly}
-              onChange={(next) => onChangeAction(path, next)}
-              onApply={commitDisclosure}
-              onReset={resetDisclosure}
-              onCancel={cancelDisclosure}
-              style={{
-                position: "fixed",
-                left: detailCardPos.left,
-                width: detailCardPos.width,
-                maxHeight: detailCardPos.maxHeight,
-                zIndex: 12100,
-                ...(detailCardPos.placeAbove
-                  ? {
-                      top: "auto",
-                      bottom:
-                        window.innerHeight - detailCardPos.anchorTop + gap,
-                    }
-                  : { top: detailCardPos.anchorBottom + gap, bottom: "auto" }),
-              }}
-            />
-          </Suspense>,
+          <ActionDetailCard
+            action={action}
+            open={disclosureOpen}
+            disabled={locked || readOnly}
+            onChange={(next) => onChangeAction(path, next)}
+            breakpointWhen={breakpointWhen?.[action.id]}
+            onBreakpointWhenChange={
+              onBreakpointWhen
+                ? (next) => onBreakpointWhen(action.id, next)
+                : undefined
+            }
+            actionOnError={actionOnError?.[action.id]}
+            onActionOnErrorChange={
+              onActionOnError
+                ? (next) => onActionOnError(action.id, next)
+                : undefined
+            }
+            actionRetryDelayMs={actionRetryDelayMs?.[action.id]}
+            onActionRetryDelayChange={
+              onActionRetryDelay
+                ? (next) => onActionRetryDelay(action.id, next)
+                : undefined
+            }
+            onApply={commitDisclosure}
+            onReset={resetDisclosure}
+            onCancel={cancelDisclosure}
+            pinned={detailCardPinned}
+            onPinnedChange={setDetailCardPinned}
+            style={{
+              position: "fixed",
+              left: detailCardPos.left,
+              width: detailCardPos.width,
+              maxHeight: detailCardPos.maxHeight,
+              zIndex: 12100,
+              ...(detailCardPos.placeAbove
+                ? {
+                    top: "auto",
+                    bottom:
+                      window.innerHeight - detailCardPos.anchorTop + gap,
+                  }
+                : { top: detailCardPos.anchorBottom + gap, bottom: "auto" }),
+            }}
+          />,
           portalParent,
         );
       })()}
@@ -3208,6 +3267,7 @@ export function ActionList({
           const rowIssues = issuesByPath.get(rowKey) ?? issuesForPath(issues, rowKey);
           const rowErrors = rowIssues.filter((i) => i.severity === "error");
           const canDisclose = actionHasDisclosure(row.action.type);
+          const inlineEdit = actionHasInlineEdit(row.action.type);
           const propsMounted = disclosureKey === rowKey;
           const propsExpanded = propsMounted && disclosureOpen;
           const noteValue = row.action.note ?? "";
@@ -3225,6 +3285,7 @@ export function ActionList({
               propsExpanded={propsExpanded}
               isControlFlow={isControlFlow}
               canDisclose={canDisclose}
+              inlineEdit={inlineEdit}
               canEdit={canEdit}
               tone={tone}
               typeLabel={typeLabel}
@@ -3246,6 +3307,7 @@ export function ActionList({
               onToggleCollapse={onToggleCollapse}
               onToggleDisclosure={onToggleDisclosure}
               onNoteChange={onNoteChange}
+              onActionChange={(path, next) => onChangeAction?.(path, next)}
               onDragHandlePointerDown={onDragHandlePointerDownStable}
               onAddToBranch={onAddToBranch}
             />

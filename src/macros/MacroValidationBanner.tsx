@@ -17,6 +17,7 @@ const SHORT_LABEL: Record<ActionIssueCode, string> = {
   offscreen: "macros.validation.chipOffscreen",
   negative_delay: "macros.validation.chipNegativeDelay",
   empty_required: "macros.validation.chipEmptyRequired",
+  multi_click_points: "macros.validation.chipMultiClickPoints",
 };
 
 function issueIndexPad(issue: ActionIssue): string {

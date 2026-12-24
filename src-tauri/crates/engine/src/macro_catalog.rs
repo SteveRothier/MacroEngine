@@ -18,8 +18,15 @@ pub fn execute_catalog_action(
     cancel: &CancellationToken,
     allow_process: bool,
     allow_network: bool,
+    delay_scale: f64,
+    bus: &crate::event_bus::EventBus,
     trace: &mut Vec<String>,
 ) -> Result<(), ActionError> {
+    let delay_scale = if delay_scale.is_finite() && delay_scale > 0.0 {
+        delay_scale.clamp(0.05, 20.0)
+    } else {
+        1.0
+    };
     let _ = allow_network;
     match action {
         ActionNode::WaitUntil {
@@ -81,7 +88,7 @@ pub fn execute_catalog_action(
                         0.0
                     }
                 }
-                None => 0.0,
+                Some(MacroValue::List(_)) | Some(MacroValue::Object(_)) | None => 0.0,
             };
             let rhs = match value {
                 MacroValue::Number(n) => *n,
@@ -96,6 +103,7 @@ pub fn execute_catalog_action(
                         0.0
                     }
                 }
+                MacroValue::List(_) | MacroValue::Object(_) => 0.0,
             };
             let next = match op.trim().to_ascii_lowercase().as_str() {
                 "add" | "+" => cur + rhs,
@@ -229,6 +237,81 @@ pub fn execute_catalog_action(
             env.set(format!("{p}w"), MacroValue::Number(rect.w as f64));
             env.set(format!("{p}h"), MacroValue::Number(rect.h as f64));
             trace.push(format!("window.get:{id}"));
+        }
+        ActionNode::WindowClick {
+            id,
+            title,
+            x,
+            y,
+            button,
+            count,
+            exe,
+            ..
+        } => {
+            let title = env.interpolate(title);
+            let exe = exe
+                .as_ref()
+                .map(|e| env.interpolate(e))
+                .filter(|e| !e.trim().is_empty());
+            let btn = window_ops::PostMouseButton::parse(button);
+            window_ops::click_window_at_ex(&title, exe.as_deref(), *x, *y, btn, *count).map_err(
+                |e| ActionError::Message(format!("window.click: {e}")),
+            )?;
+            trace.push(format!("window.click:{id}"));
+        }
+        ActionNode::WindowKey {
+            id,
+            title,
+            key,
+            mods,
+            exe,
+            ..
+        } => {
+            let title = env.interpolate(title);
+            let key = env.interpolate(key);
+            let exe = exe
+                .as_ref()
+                .map(|e| env.interpolate(e))
+                .filter(|e| !e.trim().is_empty());
+            window_ops::key_window_ex(&title, exe.as_deref(), &key, mods.ctrl, mods.alt, mods.shift)
+                .map_err(|e| ActionError::Message(format!("window.key: {e}")))?;
+            trace.push(format!("window.key:{id}"));
+        }
+        ActionNode::MouseMultiClick {
+            id,
+            points,
+            title,
+            exe,
+            post_delay_ms,
+            ..
+        } => {
+            let title = title
+                .as_ref()
+                .map(|t| env.interpolate(t))
+                .filter(|t| !t.trim().is_empty());
+            let exe = exe
+                .as_ref()
+                .map(|e| env.interpolate(e))
+                .filter(|e| !e.trim().is_empty());
+            let targets: Vec<window_ops::PostClickTarget> = points
+                .iter()
+                .map(|p| window_ops::PostClickTarget {
+                    screen_x: p.x,
+                    screen_y: p.y,
+                    button: window_ops::PostMouseButton::parse(&p.button),
+                })
+                .collect();
+            window_ops::multi_click_parallel_ex(title.as_deref(), exe.as_deref(), &targets)
+                .map_err(|e| ActionError::Message(format!("mouse.multiClick: {e}")))?;
+            if let Some(ms) = post_delay_ms.filter(|m| *m > 0) {
+                let scaled = ((ms as f64) * delay_scale).round().max(0.0) as u64;
+                if scaled > 0
+                    && !wait_until(Instant::now() + Duration::from_millis(scaled), cancel)
+                {
+                    return Err(ActionError::Cancelled);
+                }
+            }
+            trace.push(format!("mouse.multiClick:{id}:{}", points.len()));
         }
         ActionNode::FileMove { id, from, to, .. }
         | ActionNode::FileRename { id, from, to, .. } => {
@@ -599,6 +682,7 @@ pub fn execute_catalog_action(
                                 left: crate::schema::Operand::default(),
                                 op: crate::schema::CompareOp::Eq,
                                 right: crate::schema::Operand::default(),
+                                ..Default::default()
                             })? {
                                 return Ok(true);
                             }
@@ -824,6 +908,120 @@ pub fn execute_catalog_action(
                 env.set(v.clone(), MacroValue::String(last));
             }
             trace.push(format!("wait.ocr:{id}"));
+        }
+        ActionNode::MouseMoveRelative { id, dx, dy, .. } => {
+            let cur = injector
+                .cursor_position()
+                .map_err(|e| ActionError::Message(e.to_string()))?;
+            injector
+                .move_to(Point {
+                    x: cur.x + *dx,
+                    y: cur.y + *dy,
+                })
+                .map_err(|e| ActionError::Message(e.to_string()))?;
+            trace.push(format!("moverel:{id}:{dx},{dy}"));
+        }
+        ActionNode::TimerStart { id, name, .. } => {
+            let name = env.interpolate(name);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as f64)
+                .unwrap_or(0.0);
+            env.set(format!("__timer_{name}"), MacroValue::Number(now));
+            trace.push(format!("timer.start:{id}:{name}"));
+        }
+        ActionNode::TimerRead { id, name, dest_var, .. } => {
+            let name = env.interpolate(name);
+            let start = match env.get(&format!("__timer_{name}")) {
+                Some(MacroValue::Number(n)) => *n,
+                _ => {
+                    return Err(ActionError::Message(format!(
+                        "timer.read: « {name} » non démarré"
+                    )));
+                }
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as f64)
+                .unwrap_or(0.0);
+            env.set(dest_var.clone(), MacroValue::Number((now - start).max(0.0)));
+            trace.push(format!("timer.read:{id}:{name}"));
+        }
+        ActionNode::LogWrite { id, message, .. } => {
+            let message = env.interpolate(message);
+            bus.publish(crate::event_bus::EngineEvent::Log {
+                level: crate::event_bus::LogLevel::Info,
+                message: message.clone(),
+            });
+            trace.push(format!("log:{id}:{message}"));
+        }
+        ActionNode::FileExists { id, path, dest_var, .. } => {
+            require_process(allow_process, "file.exists")?;
+            let path = env.interpolate(path);
+            let exists = Path::new(&path).exists();
+            env.set(dest_var.clone(), MacroValue::Bool(exists));
+            trace.push(format!("file.exists:{id}:{exists}"));
+        }
+        ActionNode::InputUntil {
+            id,
+            kind,
+            key,
+            button,
+            condition,
+            timeout_ms,
+            poll_ms,
+            ..
+        } => {
+            let poll = (*poll_ms).max(10);
+            let deadline = Instant::now() + Duration::from_millis(*timeout_ms);
+            let is_mouse = kind.eq_ignore_ascii_case("mouse");
+            if is_mouse {
+                injector
+                    .mouse_down(match button.to_ascii_lowercase().as_str() {
+                        "right" => MouseButton::Right,
+                        "middle" => MouseButton::Middle,
+                        _ => MouseButton::Left,
+                    })
+                    .map_err(|e| ActionError::Message(e.to_string()))?;
+            } else {
+                let key = env.interpolate(key);
+                injector
+                    .key_chord_down(&key, false, false, false)
+                    .map_err(|e| ActionError::Message(e.to_string()))?;
+            }
+            let release = |inj: &dyn MouseInjector| {
+                if is_mouse {
+                    let _ = inj.mouse_up(match button.to_ascii_lowercase().as_str() {
+                        "right" => MouseButton::Right,
+                        "middle" => MouseButton::Middle,
+                        _ => MouseButton::Left,
+                    });
+                } else {
+                    let key = env.interpolate(key);
+                    let _ = inj.key_chord_up(&key, false, false, false);
+                }
+            };
+            loop {
+                if cancel.is_cancelled() {
+                    release(injector);
+                    return Err(ActionError::Cancelled);
+                }
+                if env.eval_condition(condition)? {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    release(injector);
+                    return Err(ActionError::Message(format!(
+                        "input.until {id}: timeout ({timeout_ms} ms)"
+                    )));
+                }
+                if !wait_until(Instant::now() + Duration::from_millis(poll), cancel) {
+                    release(injector);
+                    return Err(ActionError::Cancelled);
+                }
+            }
+            release(injector);
+            trace.push(format!("input.until:{id}"));
         }
         _ => {
             return Err(ActionError::Message(format!(

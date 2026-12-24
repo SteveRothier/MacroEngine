@@ -347,13 +347,11 @@
 
 .caster-lib-nav-row:hover {
   background: var(--lib-hover);
-  color: var(--caster-text-primary);
 }
 
 /* During DnD, suppress row hover fill — keep folder/unfiled drop chrome. */
 body.is-lib-dragging .caster-lib-nav-row:hover:not(.is-drop-target) {
   background: transparent;
-  color: inherit;
 }
 
 body.is-lib-dragging .caster-lib-nav-row.is-active:hover:not(.is-drop-target) {
@@ -488,7 +486,7 @@ body.is-lib-dragging * {
   color: var(--caster-text-secondary);
 }
 
-.caster-lib-nav-row--folder:is(:hover, .is-active, .is-selected) {
+.caster-lib-nav-row--folder:is(.is-active, .is-selected) {
   color: var(--caster-text-primary);
 }
 

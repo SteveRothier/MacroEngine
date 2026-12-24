@@ -76,4 +76,31 @@ describe("diffRuns", () => {
     expect(onlyB?.onlyIn).toBe("b");
     expect(onlyB?.divergent).toBe(true);
   });
+
+  it("flags condition divergences", () => {
+    const a = run("a", [
+      {
+        path: [0],
+        pathLabel: "1",
+        startedAt: 1,
+        durationMs: 5,
+        ok: true,
+        condition: "n == 1",
+      },
+    ]);
+    const b = run("b", [
+      {
+        path: [0],
+        pathLabel: "1",
+        startedAt: 1,
+        durationMs: 5,
+        ok: true,
+        condition: "n == 2",
+      },
+    ]);
+    const diff = diffRuns(a, b);
+    expect(diff.rows[0]?.divergent).toBe(true);
+    expect(diff.rows[0]?.conditionA).toBe("n == 1");
+    expect(diff.rows[0]?.conditionB).toBe("n == 2");
+  });
 });

@@ -1,13 +1,13 @@
 # Guide utilisateur — Caster
 
-Caster est une application Windows locale : autoclicker, séquenceur de macros et scripts JavaScript/TypeScript. Le workspace combine une **bibliothèque latérale** et un **éditeur** (onglets). Thème sombre Lavender par défaut (accent modifiable dans Paramètres → Apparence).
+Caster est une application Windows locale : autoclicker et séquenceur de macros. Le workspace combine une **bibliothèque latérale** et un **éditeur** (onglets). Thème sombre Lavender par défaut (accent modifiable dans Paramètres → Apparence).
 
 ## Bibliothèque
 
-- **Panneau gauche** (repliable) : Favoris, Récents, dossiers imbriqués ; recherche et `+ Créer` (macro / clicker / script / dossier).
+- **Panneau gauche** (repliable) : Favoris, Récents, dossiers imbriqués ; recherche et `+ Créer` (macro / clicker / dossier).
 - **Création dans un dossier** : avec un dossier focusé, `+` crée l’automation (ou un sous-dossier) directement dedans.
 - **Ouverture** : clic / Entrée ouvre l’éditeur à droite ; empty state si aucun document.
-- **Types** : icônes discrètes macro / clicker / script.
+- **Types** : icônes discrètes macro / clicker.
 - **Suppression** : définitive depuis le menu contextuel (plus de corbeille dans le panneau).
 - **Exécution** : bouton Play / Stop dans la titlebar de chaque éditeur, ou déclencheur / raccourci global.
 
@@ -25,25 +25,22 @@ Caster est une application Windows locale : autoclicker, séquenceur de macros e
 
 ## Macros
 
-- **Bibliothèque** : créer, renommer, dupliquer, favoris, verrou.
-- **Capture** : bouton Capturer ; pause/reprise sans fermer la session ; options souris seule / clavier seul ; fusion automatique des petits délais à l’arrêt.
-- **Éditeur** : liste d’actions (séquence + édition cellules) ; branches `Si` / `Tant que` avec glisser-déposer et repli.
-- **Déclencheurs** : manuel, raccourci, **horaire** (heure locale + jours), **processus au premier plan**, ou **titre de fenêtre** (front montant, filtre exe optionnel).
+- **Bibliothèque** : créer, renommer, dupliquer, favoris, verrou. Un document peut être une **fonction** réutilisable (`function.call`).
+- **Capture** : bouton Capturer ; pause/reprise sans fermer la session ; options souris seule / clavier seul ; coords absolues ou relatives à la fenêtre ; seuil de mouvement ; fusion automatique des petits délais ; aperçu puis confirmation avant insertion.
+- **Éditeur** : liste d’actions (séquence + édition cellules) ; branches `Si` / `Tant que` avec glisser-déposer et repli. Un groupe peut être converti en fonction.
+- **Déclencheurs** : manuel, raccourci, **horaire**, **processus au premier plan**, **titre de fenêtre**, fichier, presse-papiers, inactivité, **pixel**, **fermeture de processus**, **image**, **événement interne**.
 - **Conditions** : comparaisons classiques ou prédicats `process.eq` / `process.contains` sur la fenêtre active.
 - **Boucle** : action `control.while` avec limite `maxIterations`.
 - **Processus** : action `process.run` ; `wait: false` pour lancer sans attendre ; `timeoutMs` optionnel.
 - **Filtre par macro** : `processFilter` = `inherit` (global), `off`, ou `local` (+ `localProcessFilter`).
-
-## Scripts
-
-- **Bibliothèque** : scripts JS/TS dans `%APPDATA%/com.steverothier.caster/scripts/` ; créer, renommer, dupliquer, verrou.
-- **Éditeur** : CodeMirror (`ScriptSourceEditor`), console sous l’éditeur (`engine://log`).
-- **Permissions** : `allowNetwork`, `allowClipboard`, `allowFs`, `allowMacroControl`, `allowInput` (souris/clavier + fenêtres), `allowProcess` — refus → toast avec indication du flag manquant.
-- **Dry-run** : bascule titlebar ; exécution sans effets host (journaux `dry-run skipped …`).
-- **Déclencheurs** : par script (manuel, raccourci, horaire, FG, titre) — chip titlebar. Le raccourci global « dernier script » (Paramètres) reste un **fallback** si aucun trigger hotkey dédié ne correspond.
-- **Lancement** : bouton **Run** titlebar, trigger dédié, raccourci global dernier script, ou depuis Favoris / Récents.
-- **Fenêtres** : `caster.listWindows()` / `activateWindow({ title?, exe?, match? })` sous `allowInput` (pas de move/resize HWND).
-- **Conversion** : menu bibliothèque — macro ↔ script ; script→clicker extrait les `click`/`moveTo` en points (logique JS non transcrite).
+- **Clic** : répétition par nombre ou **CPS**, délai initial, variation de délai, durée de maintien, multi-clic, clic / touche en arrière-plan (`window.click` / `window.key`).
+- **Clavier** : modificateur **Win**, maintien sur `key.tap`, intervalle / aléa sur `text.type`.
+- **Variables** : scalaires, listes et objets JSON.
+- **En cas d’erreur** : arrêter, continuer, réessayer, ou réessayer après un délai — au niveau macro et, en option, par action.
+- **Debugger** : pas à pas, reprendre, exécuter jusqu’à la sélection, exécuter un groupe, ignorer temporairement une étape ; points d’arrêt éventuellement conditionnels ; journal début / fin / durée / valeurs.
+- **Mode test** : exécute la macro sans injection réelle (`SendInput`).
+- **Input Lab** : timeline souris et clavier, overlay d’aperçu, curseur live, zones de détection, comparaison de trajectoires.
+- **Arrêt** : F8 relâche les touches et boutons encore maintenus.
 
 ## Raccourcis par défaut
 
@@ -51,9 +48,8 @@ Caster est une application Windows locale : autoclicker, séquenceur de macros e
 |--------|--------|
 | F6 | Clicker |
 | F9 | Macro (fallback si pas de trigger dédié) |
-| F10 | Dernier script (fallback si pas de trigger hotkey dédié) |
 | F8 | Arrêt d’urgence |
 
 ## Journal d’exécution
 
-Icône presse-papiers dans la barre Macros : lignes de macro et messages clicker (démarrages, arrêts zones, etc.).
+Icône presse-papiers dans la barre Macros : lignes de macro et messages clicker (démarrages, arrêts zones, etc.). L’historique d’exécution conserve les logs de chaque run.

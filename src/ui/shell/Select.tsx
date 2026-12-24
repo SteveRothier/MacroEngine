@@ -119,7 +119,7 @@ export function Select({
         minWidth: t.width,
         right: "auto",
         transformOrigin: origin,
-        zIndex: 12000,
+        zIndex: 13000,
       });
     };
 

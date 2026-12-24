@@ -32,6 +32,8 @@ type Props = {
   orbitHint?: { cx: number; cy: number; rx: number; ry: number } | null;
   /** Scene waypoint markers (screen coords). */
   waypoints?: { x: number; y: number }[];
+  liveCursor?: { x: number; y: number } | null;
+  detectZones?: { x: number; y: number; w: number; h: number }[];
 };
 
 const KIND_COLOR: Record<LabPathPoint["kind"], string> = {
@@ -83,6 +85,8 @@ export function LabPathCanvas({
   showGrid = false,
   orbitHint = null,
   waypoints = [],
+  liveCursor = null,
+  detectZones = [],
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const g =
@@ -349,6 +353,30 @@ export function LabPathCanvas({
             onPointerDown={dragHandle("c2")}
           />
         </>
+      ) : null}
+      {detectZones.map((z, i) => {
+        const a = toPct(z.x, z.y);
+        const b = toPct(z.x + z.w, z.y + z.h);
+        return (
+          <div
+            key={`zone-${i}`}
+            className="macro-lab-detect-zone"
+            style={{
+              left: a.left,
+              top: a.top,
+              width: `calc(${b.left} - ${a.left})`,
+              height: `calc(${b.top} - ${a.top})`,
+            }}
+            aria-hidden
+          />
+        );
+      })}
+      {liveCursor ? (
+        <div
+          className="macro-lab-live-cursor"
+          style={toPct(liveCursor.x, liveCursor.y)}
+          aria-hidden
+        />
       ) : null}
       {ghost ? (
         <div

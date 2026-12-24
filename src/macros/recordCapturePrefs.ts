@@ -6,12 +6,16 @@ export type RecordCapturePrefs = {
   source: RecordCaptureSource;
   ignoreMouseMoves: boolean;
   cleanup: boolean;
+  windowRelative: boolean;
+  moveThresholdPx: number;
 };
 
 export const DEFAULT_RECORD_CAPTURE_PREFS: RecordCapturePrefs = {
   source: "both",
   ignoreMouseMoves: true,
   cleanup: true,
+  windowRelative: false,
+  moveThresholdPx: 8,
 };
 
 function isSource(v: unknown): v is RecordCaptureSource {
@@ -35,6 +39,15 @@ export function loadRecordCapturePrefs(): RecordCapturePrefs {
         typeof parsed.cleanup === "boolean"
           ? parsed.cleanup
           : DEFAULT_RECORD_CAPTURE_PREFS.cleanup,
+      windowRelative:
+        typeof parsed.windowRelative === "boolean"
+          ? parsed.windowRelative
+          : DEFAULT_RECORD_CAPTURE_PREFS.windowRelative,
+      moveThresholdPx:
+        typeof parsed.moveThresholdPx === "number" &&
+        Number.isFinite(parsed.moveThresholdPx)
+          ? Math.max(1, Math.min(64, Math.floor(parsed.moveThresholdPx)))
+          : DEFAULT_RECORD_CAPTURE_PREFS.moveThresholdPx,
     };
   } catch {
     return { ...DEFAULT_RECORD_CAPTURE_PREFS };
@@ -58,6 +71,7 @@ export function recordPrefsToStartArgs(prefs: RecordCapturePrefs) {
     ignoreMouseMoves: prefs.ignoreMouseMoves,
     mergeDelayBelowMs: prefs.cleanup ? 40 : 0,
     normalizeDelayMs: prefs.cleanup ? 10 : 0,
-    windowRelative: false as const,
+    windowRelative: prefs.windowRelative,
+    moveThresholdPx: prefs.moveThresholdPx,
   };
 }

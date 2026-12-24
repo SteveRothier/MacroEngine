@@ -41,6 +41,8 @@ function stepDurationMs(action: MacroAction): number {
   }
   if (action.type === "key.tap") return 50;
   if (action.type === "key.down" || action.type === "key.up") return 16;
+  if (action.type === "text.type") return Math.max(50, action.text.length * 20);
+  if (action.type === "input.until") return Math.max(16, action.timeoutMs ?? 200);
   // Instant for most mouse points; small pad so scrub hits the marker.
   if (
     action.type === "mouse.down" ||
@@ -86,7 +88,9 @@ function pointOf(action: MacroAction): {
   if (
     action.type === "key.tap" ||
     action.type === "key.down" ||
-    action.type === "key.up"
+    action.type === "key.up" ||
+    action.type === "text.type" ||
+    action.type === "input.until"
   ) {
     return { kind: "key" };
   }
@@ -100,6 +104,12 @@ function keyLabelOf(action: MacroAction): string | undefined {
     action.type === "key.up"
   ) {
     return formatKeyChord(action.key, action.mods);
+  }
+  if (action.type === "text.type") return action.text.slice(0, 24) || "texte";
+  if (action.type === "input.until") {
+    return action.kind === "mouse"
+      ? `souris ${action.button ?? "left"}`
+      : formatKeyChord(action.key ?? "?");
   }
   return undefined;
 }
@@ -250,6 +260,8 @@ export function buildLabTimeline(actions: MacroAction[]): {
       y: pt.y,
       kind: pt.kind,
       label: String(order),
+      keyLabel: pt.kind === "key" ? keyLabelOf(a) : undefined,
+      keyPhase: pt.kind === "key" ? "tap" : undefined,
     });
     t += hold;
   }

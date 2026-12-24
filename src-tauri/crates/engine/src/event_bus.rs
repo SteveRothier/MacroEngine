@@ -71,6 +71,8 @@ pub enum EngineEvent {
         repeat: u32,
         ok: bool,
         duration_ms: u64,
+        /// Values used + result summary for the debugger journal.
+        detail: Option<String>,
     },
     /// Native breakpoint: VM already paused the gate; shell should transition to Paused.
     BreakpointHit {
@@ -80,6 +82,8 @@ pub enum EngineEvent {
     /// Runtime variable snapshot (name → display string) during macro playback.
     EnvSnapshot {
         vars: Vec<(String, String)>,
+        types: Vec<(String, String)>,
+        condition: Option<String>,
     },
     RecordProgress {
         count: usize,

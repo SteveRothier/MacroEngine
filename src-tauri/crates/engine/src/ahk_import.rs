@@ -141,6 +141,7 @@ fn emit_send(text: &str, actions: &mut Vec<ActionNode>, warnings: &mut Vec<AhkIm
             breakpoint: None,
             key,
             mods: KeyMods::default(),
+            hold_ms: None,
         });
         return;
     }
@@ -171,11 +172,7 @@ fn emit_send(text: &str, actions: &mut Vec<ActionNode>, warnings: &mut Vec<AhkIm
         }
     }
     if win {
-        warnings.push(AhkImportWarning {
-            line,
-            message: "Win (#) modifier not supported — ignored".into(),
-            severity: "info".into(),
-        });
+        mods.win = true;
     }
     if rest.starts_with('{') && rest.ends_with('}') {
         emit_send(rest, actions, warnings, line);
@@ -184,7 +181,7 @@ fn emit_send(text: &str, actions: &mut Vec<ActionNode>, warnings: &mut Vec<AhkIm
         }
         return;
     }
-    if rest.len() == 1 && (mods.ctrl || mods.alt || mods.shift) {
+    if rest.len() == 1 && (mods.ctrl || mods.alt || mods.shift || mods.win) {
         actions.push(ActionNode::KeyTap {
             id: new_id(),
             enabled: None,
@@ -193,6 +190,7 @@ fn emit_send(text: &str, actions: &mut Vec<ActionNode>, warnings: &mut Vec<AhkIm
             breakpoint: None,
             key: rest.to_string(),
             mods,
+            hold_ms: None,
         });
         return;
     }
@@ -203,6 +201,8 @@ fn emit_send(text: &str, actions: &mut Vec<ActionNode>, warnings: &mut Vec<AhkIm
         note: None,
         breakpoint: None,
         text: t.to_string(),
+        interval_ms: None,
+        jitter_ms: None,
     });
 }
 
@@ -322,6 +322,11 @@ pub fn import_ahk_source(source: &str, name_hint: &str) -> Result<AhkImportResul
         tags: vec!["ahk-import".into()],
         kind: None,
         params: vec![],
+        retry_delay_ms: 250,
+        breakpoint_when: Default::default(),
+        action_on_error: Default::default(),
+        action_retry_delay_ms: Default::default(),
+        window_relative: false,
         actions,
     };
 
@@ -481,6 +486,11 @@ fn parse_command(
             post_delay_ms: None,
             jitter_px: None,
             return_to_position: None,
+            repeat_mode: None,
+            cps: None,
+            initial_delay_ms: None,
+            jitter_ms: None,
+            hold_ms: None,
         });
         return;
     }

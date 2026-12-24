@@ -58,12 +58,20 @@ export function RuntimeVarsPanel({ actions, live = false }: Props) {
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [actions, activeVars]);
   const [liveVars, setLiveVars] = useState<Record<string, string>>({});
+  const [liveTypes, setLiveTypes] = useState<Record<string, string>>({});
+  const [lastCondition, setLastCondition] = useState<string | null>(null);
 
   useEffect(() => {
     if (!live) return;
     let un: (() => void) | undefined;
-    void listen<{ vars: Record<string, string> }>("engine://env", (e) => {
+    void listen<{
+      vars: Record<string, string>;
+      types?: Record<string, string>;
+      condition?: string | null;
+    }>("engine://env", (e) => {
       setLiveVars(e.payload.vars ?? {});
+      setLiveTypes(e.payload.types ?? {});
+      setLastCondition(e.payload.condition ?? null);
     }).then((fn) => {
       un = fn;
     });
@@ -88,6 +96,11 @@ export function RuntimeVarsPanel({ actions, live = false }: Props) {
         {t("macros.editorTabs.variablesLead")}
         {activeProfile ? ` · ${activeProfile.name}` : null}
       </p>
+      {live && lastCondition ? (
+        <p className="caster-runtime-vars-lead">
+          {t("macros.bottomPanel.lastCondition")} · {lastCondition}
+        </p>
+      ) : null}
       {rows.length === 0 ? (
         <p className="caster-runtime-vars-empty">
           {t("macros.editorTabs.variablesEmpty")}
@@ -97,6 +110,11 @@ export function RuntimeVarsPanel({ actions, live = false }: Props) {
           {rows.map(({ name, value }) => (
             <li key={name}>
               <code>{name}</code>
+              {live && liveTypes[name] ? (
+                <span className="caster-runtime-vars-type">
+                  {liveTypes[name]}
+                </span>
+              ) : null}
               {value != null && value !== "" ? (
                 <span className="caster-runtime-vars-value">{value}</span>
               ) : null}

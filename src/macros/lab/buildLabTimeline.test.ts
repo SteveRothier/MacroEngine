@@ -48,4 +48,14 @@ describe("buildLabTimeline", () => {
     const mid = keysAt(events, 50);
     expect(mid.some((k) => k.keyLabel === "Shift" && k.held)).toBe(true);
   });
+
+  it("includes text.type as a key event", () => {
+    const actions: MacroAction[] = [
+      { id: "t", type: "text.type", text: "Hi" },
+    ];
+    const { events } = buildLabTimeline(actions);
+    expect(events.some((e) => e.kind === "key" && e.keyLabel === "Hi")).toBe(
+      true,
+    );
+  });
 });

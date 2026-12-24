@@ -24,6 +24,9 @@ pub enum ActionError {
     /// Jump to `control.label` in the current action list.
     #[error("control.goto {0}")]
     FlowGoto(String),
+    /// Jump playback to a saved checkpoint path.
+    #[error("checkpoint.jump")]
+    FlowCheckpoint(Vec<usize>),
 }
 
 pub struct ActionContext<'a> {

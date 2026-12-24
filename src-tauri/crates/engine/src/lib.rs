@@ -47,7 +47,7 @@ pub mod zone_native_overlay;
 pub use actions::{
     ActionContext, ActionError, ActionHandler, ActionRegistry, LogHandler, NoopHandler,
 };
-pub use app_state::AppState;
+pub use app_state::{AppState, MacroDebugLaunch};
 pub use cancel::CancellationToken;
 pub use clicker::{
     rate_to_per_second, ClickKind, ClickMode, ClickPoint, ClickTarget, ClickZoneOrder, ClickerConfig,
@@ -93,8 +93,8 @@ pub use env::MacroEnv;
 pub use event_bus::{EngineEvent, EventBus, LogLevel, PixelFeedbackKind, ZoneFeedbackKind};
 pub use hotkeys::{default_bindings, HotkeyBindings, HotkeyCallbacks, HotkeyHook};
 pub use input::{
-    default_injector, list_visible_process_exe_entries, list_visible_process_exes, InputError,
-    MouseButton, MouseInjector, Point, ProcessExeEntry, RecordingInjector,
+    default_injector, list_visible_process_exe_entries, list_visible_process_exes, virtual_screen_geom,
+    InputError, MouseButton, MouseInjector, Point, ProcessExeEntry, RecordingInjector,
 };
 #[cfg(windows)]
 pub use input::SendInputInjector;
@@ -114,7 +114,7 @@ pub use quick_access::{
     Favorites, QuickAccess, QuickAccessError, QuickKind, RecentEntry, RecentRunStatus, MAX_RECENT,
 };
 pub use record::{postprocess_actions, RecordOptions, RecordPostProcess, RecordSession};
-pub use screen_match::{capture_template_png_at, ScreenMatchError};
+pub use screen_match::{capture_screen_region_png, capture_template_png_at, ScreenMatchError};
 pub use ocr_ops::{ocr_screen_region, OcrError};
 pub use ahk_import::{
     import_ahk_from_path, import_ahk_source, AhkImportError, AhkImportResult, AhkImportWarning,
@@ -127,7 +127,7 @@ pub use schema::{
     macro_to_json, macro_to_json_pretty, parse_macro_json, ActionNode, CompareOp, Condition, HttpHeader, KeyMods,
     MacroDocument, MacroProcessFilterMode, MacroValue, Operand, SchemaError, Trigger,
     SCHEMA_VERSION_CURRENT,
-    SCHEMA_VERSION_V1, SCHEMA_VERSION_V4, SCHEMA_VERSION_V5,
+    SCHEMA_VERSION_V1, SCHEMA_VERSION_V4, SCHEMA_VERSION_V5, SCHEMA_VERSION_V10, SCHEMA_VERSION_V11,
 };
 pub use settings::{
     clamp_overlay_opacity, load_settings, normalize_app_settings, save_settings, settings_path,

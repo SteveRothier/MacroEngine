@@ -143,6 +143,34 @@ pub fn capture_template_png_at(
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Capture a screen rectangle and return a base64 PNG. Does not write a file.
+pub fn capture_screen_region_png(
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+) -> Result<String, ScreenMatchError> {
+    let w = w.clamp(32, 640);
+    let h = h.clamp(32, 480);
+    let img = capture_screen_rgb(x, y, w, h).ok_or_else(|| {
+        ScreenMatchError::Message("screen region capture failed".into())
+    })?;
+    let mut bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut bytes, img.width, img.height);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().map_err(|e| {
+            ScreenMatchError::Message(format!("region png: {e}"))
+        })?;
+        writer.write_image_data(&img.pixels).map_err(|e| {
+            ScreenMatchError::Message(format!("region png data: {e}"))
+        })?;
+    }
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 /// Match template at screen (x,y). Returns similarity percent or error.
 pub fn match_template_at(
     template_path: &Path,

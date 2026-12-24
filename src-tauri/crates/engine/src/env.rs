@@ -74,6 +74,25 @@ impl MacroEnv {
     }
 
     pub fn eval_condition(&self, cond: &Condition) -> Result<bool, ActionError> {
+        if let Some(inner) = cond.not.as_deref() {
+            return Ok(!self.eval_condition(inner)?);
+        }
+        if let Some(list) = cond.all.as_ref() {
+            for c in list {
+                if !self.eval_condition(c)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        if let Some(list) = cond.any.as_ref() {
+            for c in list {
+                if self.eval_condition(c)? {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
         if let Some(pred) = cond.predicate.as_deref() {
             return self.eval_predicate(pred, cond);
         }
@@ -504,6 +523,9 @@ fn value_to_string(v: &MacroValue) -> String {
             }
         }
         MacroValue::String(s) => s.clone(),
+        MacroValue::List(_) | MacroValue::Object(_) => {
+            serde_json::to_string(v).unwrap_or_else(|_| String::new())
+        }
     }
 }
 
@@ -516,6 +538,7 @@ fn as_number(v: &MacroValue) -> Option<f64> {
         MacroValue::Number(n) => Some(*n),
         MacroValue::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
         MacroValue::String(s) => s.parse().ok(),
+        MacroValue::List(_) | MacroValue::Object(_) => None,
     }
 }
 
@@ -586,6 +609,9 @@ mod tests {
             left,
             op,
             right,
+            all: None,
+            any: None,
+            not: None,
         }
     }
 
@@ -658,6 +684,9 @@ mod tests {
             left: Operand::Literal(MacroValue::Bool(false)),
             op: CompareOp::Eq,
             right: Operand::Literal(MacroValue::Bool(false)),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -673,6 +702,9 @@ mod tests {
             left: Operand::Literal(MacroValue::Bool(false)),
             op: CompareOp::Eq,
             right: Operand::Literal(MacroValue::Bool(false)),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -691,6 +723,9 @@ mod tests {
             left: Operand::default(),
             op: CompareOp::Eq,
             right: Operand::default(),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -710,6 +745,9 @@ mod tests {
             left: Operand::default(),
             op: CompareOp::Eq,
             right: Operand::default(),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -733,6 +771,9 @@ mod tests {
             left: Operand::default(),
             op: CompareOp::Eq,
             right: Operand::default(),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -751,6 +792,9 @@ mod tests {
             left: Operand::default(),
             op: CompareOp::Eq,
             right: Operand::default(),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -769,6 +813,9 @@ mod tests {
             left: Operand::default(),
             op: CompareOp::Eq,
             right: Operand::default(),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -794,6 +841,9 @@ mod tests {
             left: Operand::default(),
             op: CompareOp::Eq,
             right: Operand::default(),
+            all: None,
+            any: None,
+            not: None,
         };
         assert!(env.eval_condition(&cond).unwrap());
     }
@@ -820,6 +870,9 @@ mod tests {
                 left: Operand::default(),
                 op: CompareOp::Eq,
                 right: Operand::default(),
+                all: None,
+                any: None,
+                not: None,
             })
             .unwrap());
         assert!(env
@@ -830,6 +883,9 @@ mod tests {
                 left: Operand::default(),
                 op: CompareOp::Eq,
                 right: Operand::default(),
+                all: None,
+                any: None,
+                not: None,
             })
             .unwrap());
     }
@@ -850,6 +906,9 @@ mod tests {
                 left: Operand::default(),
                 op: CompareOp::Eq,
                 right: Operand::default(),
+                all: None,
+                any: None,
+                not: None,
             })
             .unwrap());
         assert!(env
@@ -860,6 +919,9 @@ mod tests {
                 left: Operand::default(),
                 op: CompareOp::Eq,
                 right: Operand::default(),
+                all: None,
+                any: None,
+                not: None,
             })
             .unwrap());
         assert!(!env
@@ -870,6 +932,9 @@ mod tests {
                 left: Operand::default(),
                 op: CompareOp::Eq,
                 right: Operand::default(),
+                all: None,
+                any: None,
+                not: None,
             })
             .unwrap());
     }
@@ -889,7 +954,41 @@ mod tests {
                 left: Operand::default(),
                 op: CompareOp::Eq,
                 right: Operand::default(),
+                all: None,
+                any: None,
+                not: None,
             })
             .unwrap());
+    }
+
+    #[test]
+    fn compound_and_or_not() {
+        let mut env = MacroEnv::new();
+        env.set("n", MacroValue::Number(3.0));
+        let gt = cond_compare(
+            Operand::Var { var: "n".into() },
+            CompareOp::Gt,
+            Operand::Literal(MacroValue::Number(1.0)),
+        );
+        let lt = cond_compare(
+            Operand::Var { var: "n".into() },
+            CompareOp::Lt,
+            Operand::Literal(MacroValue::Number(2.0)),
+        );
+        let and = Condition {
+            all: Some(vec![gt.clone(), lt.clone()]),
+            ..Default::default()
+        };
+        assert!(!env.eval_condition(&and).unwrap());
+        let or = Condition {
+            any: Some(vec![gt.clone(), lt.clone()]),
+            ..Default::default()
+        };
+        assert!(env.eval_condition(&or).unwrap());
+        let not = Condition {
+            not: Some(Box::new(lt)),
+            ..Default::default()
+        };
+        assert!(env.eval_condition(&not).unwrap());
     }
 }

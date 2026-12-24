@@ -8,35 +8,45 @@
   "properties": {
     "schemaVersion": {
       "type": "integer",
-      "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     },
     "name": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "kind": { "type": "string", "enum": ["macro", "function"] },
+    "params": { "type": "array", "items": { "type": "string" } },
     "repeatCount": {
       "type": "integer",
       "minimum": 0,
       "default": 1
     },
-    "trigger": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["type", "key"],
-          "additionalProperties": false,
-          "properties": {
-            "type": { "const": "hotkey" },
-            "key": { "type": "string", "minLength": 1 }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["type"],
-          "additionalProperties": false,
-          "properties": {
-            "type": { "const": "manual" }
-          }
-        }
-      ]
+    "processFilter": { "type": "string", "enum": ["inherit", "off", "local"] },
+    "localProcessFilter": { "type": "object" },
+    "allowNetwork": { "type": "boolean" },
+    "allowProcess": { "type": "boolean" },
+    "delayScale": { "type": "number" },
+    "onError": {
+      "type": "string",
+      "enum": ["stop", "continue", "retry", "retryDelay"]
     },
+    "retryDelayMs": { "type": "integer", "minimum": 0, "default": 250 },
+    "breakpointWhen": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/condition" }
+    },
+    "actionOnError": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["stop", "continue", "retry", "retryDelay"]
+      }
+    },
+    "actionRetryDelayMs": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "windowRelative": { "type": "boolean" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "trigger": { "$ref": "#/$defs/trigger" },
     "actions": {
       "type": "array",
       "items": { "$ref": "#/$defs/action" }
@@ -47,7 +57,12 @@
       "oneOf": [
         { "type": "boolean" },
         { "type": "number" },
-        { "type": "string" }
+        { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/$defs/macroValue" } },
+        {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/macroValue" }
+        }
       ]
     },
     "operand": {
@@ -65,7 +80,6 @@
     },
     "condition": {
       "type": "object",
-      "required": ["left", "op", "right"],
       "additionalProperties": false,
       "properties": {
         "predicate": { "type": "string" },
@@ -87,7 +101,16 @@
             "empty"
           ]
         },
-        "right": { "$ref": "#/$defs/operand" }
+        "right": { "$ref": "#/$defs/operand" },
+        "all": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/condition" }
+        },
+        "any": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/condition" }
+        },
+        "not": { "$ref": "#/$defs/condition" }
       }
     },
     "keyMods": {
@@ -96,308 +119,207 @@
       "properties": {
         "ctrl": { "type": "boolean", "default": false },
         "alt": { "type": "boolean", "default": false },
-        "shift": { "type": "boolean", "default": false }
+        "shift": { "type": "boolean", "default": false },
+        "win": { "type": "boolean", "default": false }
       }
     },
-    "httpHeader": {
-      "type": "object",
-      "required": ["name", "value"],
-      "additionalProperties": false,
-      "properties": {
-        "name": { "type": "string" },
-        "value": { "type": "string" }
-      }
-    },
-    "action": {
+    "trigger": {
       "oneOf": [
         {
           "type": "object",
-          "required": ["id", "type"],
-          "additionalProperties": false,
+          "required": ["type", "key"],
           "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "mouse.click" },
-            "button": {
-              "type": "string",
-              "enum": ["left", "right", "middle"],
-              "default": "left"
-            },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" }
+            "type": { "const": "hotkey" },
+            "key": { "type": "string", "minLength": 1 },
+            "mods": { "$ref": "#/$defs/keyMods" }
           }
         },
         {
           "type": "object",
-          "required": ["id", "type", "x", "y"],
-          "additionalProperties": false,
+          "required": ["type"],
           "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "mouse.move" },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" }
+            "type": { "const": "manual" }
           }
         },
-        {
-          "type": "object",
-          "required": ["id", "type"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "mouse.down" },
-            "button": {
-              "type": "string",
-              "enum": ["left", "right", "middle"],
-              "default": "left"
-            },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" }
-          }
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "mouse" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "schedule" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "foreground_process" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "window_title" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "file_watch" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "clipboard" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "idle" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "pixel" } } },
+        { "type": "object", "required": ["type", "exe"], "properties": { "type": { "const": "process_close" } } },
+        { "type": "object", "required": ["type", "path"], "properties": { "type": { "const": "image" } } },
+        { "type": "object", "required": ["type", "name"], "properties": { "type": { "const": "internal_event" } } }
+      ]
+    },
+    "action": {
+      "type": "object",
+      "required": ["id", "type"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "mouse.click",
+            "mouse.multiClick",
+            "mouse.move",
+            "mouse.moveRelative",
+            "mouse.down",
+            "mouse.up",
+            "mouse.wheel",
+            "mouse.drag",
+            "delay",
+            "process.run",
+            "http.request",
+            "json.path",
+            "macro.run",
+            "clicker.start",
+            "key.tap",
+            "key.down",
+            "key.up",
+            "clipboard.set",
+            "clipboard.get",
+            "clipboard.clear",
+            "clipboard.math",
+            "var.set",
+            "var.math",
+            "var.datetime",
+            "control.if",
+            "control.while",
+            "control.break",
+            "control.continue",
+            "control.label",
+            "control.goto",
+            "window.focus",
+            "window.close",
+            "window.click",
+            "window.key",
+            "window.state",
+            "window.visibility",
+            "window.move",
+            "window.resize",
+            "window.get",
+            "app.notify",
+            "app.launch",
+            "app.url",
+            "app.beep",
+            "file.copy",
+            "file.move",
+            "file.delete",
+            "file.rename",
+            "file.read",
+            "file.write",
+            "file.append",
+            "file.exists",
+            "folder.create",
+            "folder.delete",
+            "folder.zip",
+            "folder.unzip",
+            "checkpoint.save",
+            "checkpoint.resume",
+            "screen.image",
+            "screen.pixel",
+            "screen.findPixel",
+            "screen.capture",
+            "screen.ocr",
+            "text.type",
+            "text.replace",
+            "text.transform",
+            "text.typeDate",
+            "text.typeEnv",
+            "wait.until",
+            "wait.window",
+            "wait.process",
+            "wait.pixel",
+            "wait.image",
+            "wait.user",
+            "wait.ocr",
+            "dialog.message",
+            "dialog.confirm",
+            "dialog.prompt",
+            "system.shutdown",
+            "system.sleep",
+            "uia.click",
+            "uia.setValue",
+            "meta.comment",
+            "meta.group",
+            "function.call",
+            "event.emit",
+            "event.wait",
+            "click.loop",
+            "click.point",
+            "click.zone",
+            "click.pixelGate",
+            "input.until",
+            "timer.start",
+            "timer.read",
+            "log.write"
+          ]
         },
+        "enabled": { "type": "boolean" },
+        "repeat": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string" },
+        "breakpoint": { "type": "boolean" },
+        "button": { "type": "string", "enum": ["left", "right", "middle"] },
+        "x": { "type": ["integer", "null"] },
+        "y": { "type": ["integer", "null"] },
+        "count": { "type": "integer", "minimum": 1 },
+        "repeatMode": { "type": "string", "enum": ["count", "cps"] },
+        "cps": { "type": "number", "minimum": 0.1, "maximum": 100 },
+        "initialDelayMs": { "type": "integer", "minimum": 0 },
+        "jitterMs": { "type": "integer", "minimum": 0 },
+        "jitterPx": { "type": "integer", "minimum": 0 },
+        "postDelayMs": { "type": "integer", "minimum": 0 },
+        "holdMs": { "type": "integer", "minimum": 0 },
+        "returnToPosition": { "type": "boolean" },
+        "axis": { "type": "string", "enum": ["vertical", "horizontal"] },
+        "delta": { "type": "integer" },
+        "dx": { "type": "integer" },
+        "dy": { "type": "integer" },
+        "ms": { "type": "integer" },
+        "points": { "type": "array" },
+        "title": { "type": "string" },
+        "exe": { "type": ["string", "null"] },
+        "key": { "type": "string" },
+        "mods": { "$ref": "#/$defs/keyMods" },
+        "condition": { "$ref": "#/$defs/condition" },
+        "then": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "else": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "body": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "maxIterations": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string" },
+        "timeoutMs": { "type": "integer", "minimum": 0 },
+        "pollMs": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string" },
+        "destVar": { "type": "string" },
+        "message": { "type": "string" },
+        "path": { "type": "string" }
+      },
+      "allOf": [
         {
-          "type": "object",
-          "required": ["id", "type"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "mouse.up" },
-            "button": {
-              "type": "string",
-              "enum": ["left", "right", "middle"],
-              "default": "left"
-            },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "delta"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "mouse.wheel" },
-            "delta": { "type": "integer" },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "ms"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "delay" },
-            "ms": { "type": "integer", "minimum": 0 }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "command"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "process.run" },
-            "command": { "type": "string", "minLength": 1 },
-            "args": {
-              "type": "array",
-              "items": { "type": "string" },
-              "default": []
+          "if": { "properties": { "type": { "const": "mouse.click" } } },
+          "then": {
+            "properties": {
+              "repeatMode": { "enum": ["count", "cps"] },
+              "cps": { "type": "number" }
             }
           }
         },
         {
-          "type": "object",
-          "required": ["id", "type", "url"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "http.request" },
-            "method": { "type": "string", "default": "GET" },
-            "url": { "type": "string", "minLength": 1 },
-            "body": { "type": "string" },
-            "timeoutMs": { "type": "integer", "minimum": 1, "default": 10000 },
-            "headers": {
-              "type": "array",
-              "items": { "$ref": "#/$defs/httpHeader" },
-              "default": []
-            },
-            "statusVar": { "type": "string" },
-            "bodyVar": { "type": "string" },
-            "failOnStatus": { "type": "boolean", "default": false }
-          }
+          "if": { "properties": { "type": { "const": "mouse.multiClick" } } },
+          "then": { "required": ["points"] }
         },
         {
-          "type": "object",
-          "required": ["id", "type", "sourceVar", "path", "destVar"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "json.path" },
-            "sourceVar": { "type": "string", "minLength": 1 },
-            "path": { "type": "string" },
-            "destVar": { "type": "string", "minLength": 1 }
-          }
+          "if": { "properties": { "type": { "const": "window.click" } } },
+          "then": { "required": ["title", "x", "y"] }
         },
         {
-          "type": "object",
-          "required": ["id", "type"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "script.run" },
-            "source": { "type": "string", "default": "" },
-            "scriptId": { "type": "string" },
-            "timeoutMs": { "type": "integer", "minimum": 1, "default": 10000 }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "key"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "key.tap" },
-            "key": { "type": "string", "minLength": 1 },
-            "mods": { "$ref": "#/$defs/keyMods" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "key"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "key.down" },
-            "key": { "type": "string", "minLength": 1 },
-            "mods": { "$ref": "#/$defs/keyMods" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "key"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "key.up" },
-            "key": { "type": "string", "minLength": 1 },
-            "mods": { "$ref": "#/$defs/keyMods" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "text"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "clipboard.set" },
-            "text": { "type": "string" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "name"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "clipboard.get" },
-            "name": { "type": "string", "minLength": 1 }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "name", "value"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "var.set" },
-            "name": { "type": "string", "minLength": 1 },
-            "value": { "$ref": "#/$defs/macroValue" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "condition", "then"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "control.if" },
-            "condition": { "$ref": "#/$defs/condition" },
-            "then": {
-              "type": "array",
-              "items": { "$ref": "#/$defs/action" }
-            },
-            "else": {
-              "type": "array",
-              "items": { "$ref": "#/$defs/action" },
-              "default": []
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "config"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "click.loop" },
-            "config": { "type": "object" },
-            "actions": {
-              "type": "array",
-              "items": { "$ref": "#/$defs/action" },
-              "default": []
-            },
-            "enabled": { "type": "boolean" },
-            "note": { "type": "string" },
-            "breakpoint": { "type": "boolean" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "x", "y"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "click.point" },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" },
-            "clicks": { "type": "integer", "minimum": 1, "default": 1 },
-            "radius": { "type": "integer", "minimum": 0, "default": 0 },
-            "pauseAfterMs": { "type": "integer", "minimum": 0, "default": 0 },
-            "enabled": { "type": "boolean" },
-            "note": { "type": "string" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "zone"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "click.zone" },
-            "zone": { "type": "object" },
-            "enabled": { "type": "boolean" },
-            "note": { "type": "string" }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["id", "type", "x", "y", "r", "g", "b"],
-          "additionalProperties": false,
-          "properties": {
-            "id": { "type": "string" },
-            "type": { "const": "click.pixelGate" },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" },
-            "r": { "type": "integer", "minimum": 0, "maximum": 255 },
-            "g": { "type": "integer", "minimum": 0, "maximum": 255 },
-            "b": { "type": "integer", "minimum": 0, "maximum": 255 },
-            "tolerance": { "type": "integer", "minimum": 0, "maximum": 255 },
-            "action": { "type": "string", "enum": ["stop", "pause"] },
-            "gateEnabled": { "type": "boolean" },
-            "enabled": { "type": "boolean" },
-            "note": { "type": "string" }
-          }
+          "if": { "properties": { "type": { "const": "window.key" } } },
+          "then": { "required": ["title", "key"] }
         }
       ]
     }

@@ -250,7 +250,7 @@ export function ClickLoopProps({
       footer={<DisclosureFooter disabled={disabled} {...footer} />}
     >
       <InspectorSection
-        title={t("clicker.entry.title")}
+        title={t("macros.detailCard.general")}
         icon={<Crosshair size={14} />}
       >
         <div className="inline-click-row">
@@ -335,7 +335,7 @@ export function ClickLoopProps({
       </InspectorSection>
 
       <InspectorSection
-        title={t("clicker.entry.timingTitle")}
+        title={t("macros.detailCard.repetition")}
         icon={<SlidersHorizontal size={14} />}
       >
         <div className="inline-click-row">
@@ -428,7 +428,7 @@ export function ClickLoopProps({
             </InlineField>
           ) : null}
         </div>
-        <details className="inline-click-advanced">
+        <details className="inline-click-advanced click-loop-advanced-park">
           <summary className="inline-click-advanced-summary">
             <SlidersHorizontal size={13} aria-hidden />
             {t("clicker.entry.advancedTiming")}

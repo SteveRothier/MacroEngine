@@ -15,14 +15,15 @@
 }
 
 .caster-root .action-list--listview .act-col--value-editable:hover {
-  background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
+  background: transparent;
 }
 
-.caster-root
-  .action-list--listview
-  .action-list-item.is-props-open
-  .act-col--value-editable {
-  background: color-mix(in srgb, var(--caster-accent) 12%, transparent);
+.caster-root .action-list--listview .act-col--value-editable:hover .act-params-summary {
+  overflow: visible !important;
+  text-decoration: underline !important;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
 .caster-root .action-list--listview .act-col--value > .act-params-summary,
@@ -40,4 +41,67 @@
   white-space: nowrap !important;
   text-align: left !important;
   line-height: 16px !important;
+}
+
+.caster-root .action-list--listview > li.action-list-item.is-inline-edit,
+.caster-root .action-list--listview > li.action-list-item.is-inline-edit > .action-list-item-main {
+  height: auto !important;
+  min-height: var(--alv-row-h) !important;
+  overflow: visible !important;
+}
+
+.caster-root .action-list--listview .act-col--value.is-inline {
+  align-items: stretch !important;
+  overflow: visible !important;
+  padding: 3px 0;
+}
+
+.caster-root .action-inline-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.caster-root .action-inline-input {
+  flex: 1 1 4.5rem;
+  width: auto !important;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px !important;
+}
+
+.caster-root .action-inline-input--num {
+  flex: 0 0 3.4rem;
+  width: 3.4rem !important;
+  max-width: 3.4rem;
+}
+
+.caster-root .action-inline-unit,
+.caster-root .action-inline-repeat,
+.caster-root .action-inline-mods {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  color: var(--caster-text-muted);
+  font-size: 11px;
+}
+
+.caster-root .action-inline-mod {
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--caster-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.caster-root .action-inline-mod.is-on {
+  background: color-mix(in srgb, var(--caster-accent) 18%, transparent);
+  color: var(--caster-text-primary);
 }

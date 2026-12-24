@@ -3,6 +3,7 @@
 //! Production path uses Win32 `SendInput`. Tests use [`RecordingInjector`].
 
 mod recording;
+mod tracking;
 #[cfg(windows)]
 mod win32;
 
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use recording::RecordingInjector;
+pub use tracking::TrackingInjector;
 #[cfg(windows)]
 pub use win32::SendInputInjector;
 
@@ -27,7 +29,7 @@ pub struct ProcessExeEntry {
     /// `data:image/png;base64,...` when extraction succeeds.
     pub icon_data_url: Option<String>,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MouseButton {
     Left,
@@ -114,23 +116,65 @@ pub trait MouseInjector: Send + Sync {
     }
 
     fn key_chord_down(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        let _ = (key, ctrl, alt);
-        self.key_down_shifted(key, shift)
+        self.key_chord_down_win(key, ctrl, alt, shift, false)
     }
 
     fn key_chord_up(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        let _ = (key, ctrl, alt);
-        self.key_up_shifted(key, shift)
+        self.key_chord_up_win(key, ctrl, alt, shift, false)
     }
 
     fn key_chord_tap(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        self.key_chord_down(key, ctrl, alt, shift)?;
-        self.key_chord_up(key, ctrl, alt, shift)
+        self.key_chord_tap_win(key, ctrl, alt, shift, false)
+    }
+
+    fn key_chord_down_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        let _ = (key, ctrl, alt, win);
+        self.key_down_shifted(key, shift)
+    }
+
+    fn key_chord_up_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        let _ = (key, ctrl, alt, win);
+        self.key_up_shifted(key, shift)
+    }
+
+    fn key_chord_tap_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        self.key_chord_down_win(key, ctrl, alt, shift, win)?;
+        self.key_chord_up_win(key, ctrl, alt, shift, win)
+    }
+
+    /// Release any keys / buttons still held after stop or F8.
+    fn release_held_inputs(&self) -> Result<(), InputError> {
+        Ok(())
     }
 
     fn mouse_wheel(&self, delta: i32) -> Result<(), InputError> {
         let _ = delta;
         Err(InputError::UnsupportedPlatform)
+    }
+
+    fn mouse_wheel_h(&self, delta: i32) -> Result<(), InputError> {
+        self.mouse_wheel(delta)
     }
 
     fn clipboard_set(&self, text: &str) -> Result<(), InputError> {
@@ -184,6 +228,18 @@ pub fn list_visible_process_exe_entries() -> Vec<ProcessExeEntry> {
     }
 }
 
+/// Top-left of the foreground window (Windows).
+pub fn foreground_window_origin() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        win32::foreground_window_origin()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Foreground window title (Windows).
 pub fn foreground_window_title() -> Option<String> {
     #[cfg(windows)]
@@ -206,6 +262,18 @@ pub fn focus_window_by_title(title: &str) -> bool {
     {
         let _ = title;
         false
+    }
+}
+
+/// Virtual desktop geometry, or a 1920×1080 fallback off Windows.
+pub fn virtual_screen_geom() -> ScreenGeom {
+    #[cfg(windows)]
+    {
+        win32::virtual_screen_geom()
+    }
+    #[cfg(not(windows))]
+    {
+        ScreenGeom::from_size(1920, 1080)
     }
 }
 

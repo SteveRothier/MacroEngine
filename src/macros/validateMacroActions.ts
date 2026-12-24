@@ -17,7 +17,8 @@ export type ActionIssueSeverity = "error" | "warning";
 export type ActionIssueCode =
   | "offscreen"
   | "negative_delay"
-  | "empty_required";
+  | "empty_required"
+  | "multi_click_points";
 
 export type ActionIssueFix = {
   /** i18n key under macros.validation.* */
@@ -216,6 +217,54 @@ function validateAction(
           "",
         );
       }
+      break;
+    case "window.click":
+      emptyRequired(issues, path, pathKey, "title", action.title);
+      pushOffscreenPair(
+        issues,
+        path,
+        pathKey,
+        action.x,
+        action.y,
+        bounds,
+        (a, nx, ny) =>
+          a.type === "window.click" ? { ...a, x: nx, y: ny } : a,
+        "",
+      );
+      break;
+    case "window.key":
+      emptyRequired(issues, path, pathKey, "title", action.title);
+      emptyRequired(issues, path, pathKey, "key", action.key);
+      break;
+    case "mouse.multiClick":
+      if (action.points.length < 2) {
+        issues.push({
+          id: `${pathKey}:multi_click_points`,
+          path,
+          pathKey,
+          code: "multi_click_points",
+          severity: "error",
+          messageKey: "macros.validation.multiClickMinPoints",
+        });
+      }
+      action.points.forEach((pt, i) => {
+        pushOffscreenPair(
+          issues,
+          path,
+          `${pathKey}:p${i}`,
+          pt.x,
+          pt.y,
+          bounds,
+          (a, nx, ny) => {
+            if (a.type !== "mouse.multiClick") return a;
+            const points = a.points.map((p, j) =>
+              j === i ? { ...p, x: nx, y: ny } : p,
+            );
+            return { ...a, points };
+          },
+          `:p${i}`,
+        );
+      });
       break;
     case "mouse.drag":
       pushOffscreenPair(

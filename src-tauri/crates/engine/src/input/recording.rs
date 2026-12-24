@@ -2,8 +2,11 @@ use std::sync::Mutex;
 
 use super::{InputError, MouseButton, MouseInjector, Point};
 
-fn chord_label(key: &str, ctrl: bool, alt: bool, shift: bool) -> String {
+fn chord_label(key: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> String {
     let mut parts = Vec::new();
+    if win {
+        parts.push("Win");
+    }
     if ctrl {
         parts.push("Ctrl");
     }
@@ -182,26 +185,67 @@ impl MouseInjector for RecordingInjector {
     }
 
     fn key_chord_down(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        self.keys
-            .lock()
-            .expect("recording lock")
-            .push(format!("down:{}", chord_label(key, ctrl, alt, shift)));
-        Ok(())
+        self.key_chord_down_win(key, ctrl, alt, shift, false)
     }
 
     fn key_chord_up(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
-        self.keys
-            .lock()
-            .expect("recording lock")
-            .push(format!("up:{}", chord_label(key, ctrl, alt, shift)));
-        Ok(())
+        self.key_chord_up_win(key, ctrl, alt, shift, false)
     }
 
     fn key_chord_tap(&self, key: &str, ctrl: bool, alt: bool, shift: bool) -> Result<(), InputError> {
+        self.key_chord_tap_win(key, ctrl, alt, shift, false)
+    }
+
+    fn key_chord_down_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
         self.keys
             .lock()
             .expect("recording lock")
-            .push(chord_label(key, ctrl, alt, shift));
+            .push(format!("down:{}", chord_label(key, ctrl, alt, shift, win)));
+        Ok(())
+    }
+
+    fn key_chord_up_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        self.keys
+            .lock()
+            .expect("recording lock")
+            .push(format!("up:{}", chord_label(key, ctrl, alt, shift, win)));
+        Ok(())
+    }
+
+    fn key_chord_tap_win(
+        &self,
+        key: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<(), InputError> {
+        self.keys
+            .lock()
+            .expect("recording lock")
+            .push(chord_label(key, ctrl, alt, shift, win));
+        Ok(())
+    }
+
+    fn release_held_inputs(&self) -> Result<(), InputError> {
+        self.keys
+            .lock()
+            .expect("recording lock")
+            .push("release_all".into());
         Ok(())
     }
 

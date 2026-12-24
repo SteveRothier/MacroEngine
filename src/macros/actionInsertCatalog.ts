@@ -88,11 +88,14 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
         icon: MousePointerClick,
         items: [
           { kind: "mouse.click", labelKey: "macros.menu.add.click", icon: MousePointerClick },
+          { kind: "mouse.multiClick", labelKey: "macros.menu.add.multiClick", icon: CircleDot },
           { kind: "mouse.move", labelKey: "macros.menu.add.move", icon: Move },
           { kind: "mouse.down", labelKey: "macros.menu.add.down", icon: Pointer },
           { kind: "mouse.up", labelKey: "macros.menu.add.up", icon: MousePointer2 },
           { kind: "mouse.wheel", labelKey: "macros.menu.add.wheel", icon: ScrollText },
           { kind: "mouse.drag", labelKey: "macros.action.title.mouseDrag", icon: Hand },
+          { kind: "mouse.moveRelative", labelKey: "macros.action.title.mouseMoveRelative", icon: Move },
+          { kind: "input.until", labelKey: "macros.action.title.inputUntil", icon: Keyboard },
         ],
       },
       {
@@ -181,6 +184,8 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
         icon: AppWindow,
         items: [
           { kind: "window.focus", labelKey: "macros.menu.add.windowFocus", icon: AppWindow },
+          { kind: "window.click", labelKey: "macros.menu.add.windowClick", icon: MousePointerClick },
+          { kind: "window.key", labelKey: "macros.menu.add.windowKey", icon: Keyboard },
           { kind: "window.close", labelKey: "macros.action.title.windowClose", icon: Square },
           { kind: "window.state", labelKey: "macros.action.title.windowState", icon: Maximize2 },
           { kind: "window.visibility", labelKey: "macros.action.title.windowVisibility", icon: Eye },
@@ -249,6 +254,10 @@ export const INSERT_CATEGORY_CLUSTERS: InsertCategoryCluster[] = [
           { kind: "uia.setValue", labelKey: "macros.action.title.uiaSetValue", icon: Type },
           { kind: "checkpoint.save", labelKey: "macros.menu.add.checkpointSave", icon: Tag },
           { kind: "checkpoint.resume", labelKey: "macros.menu.add.checkpointResume", icon: CornerDownLeft },
+          { kind: "timer.start", labelKey: "macros.action.title.timerStart", icon: Clock },
+          { kind: "timer.read", labelKey: "macros.action.title.timerRead", icon: Clock },
+          { kind: "log.write", labelKey: "macros.action.title.logWrite", icon: FileText },
+          { kind: "file.exists", labelKey: "macros.action.title.fileExists", icon: FileText },
         ],
       },
       {

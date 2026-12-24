@@ -101,6 +101,58 @@ export function ConditionEditor({
   const stack = layout === "stack";
   const hideRight = condition.op === "empty";
 
+  const compose = (
+    <div className="caster-condition-compose">
+      <button
+        type="button"
+        className="caster-btn caster-btn-ghost"
+        disabled={disabled}
+        onClick={() =>
+          onChange({
+            ...condition,
+            all: [...(condition.all ?? [condition]), { ...condition, all: undefined, any: undefined, not: undefined }],
+            any: undefined,
+            not: undefined,
+          })
+        }
+      >
+        {t("macros.params.condAll")}
+      </button>
+      <button
+        type="button"
+        className="caster-btn caster-btn-ghost"
+        disabled={disabled}
+        onClick={() =>
+          onChange({
+            ...condition,
+            any: [...(condition.any ?? [condition]), { ...condition, all: undefined, any: undefined, not: undefined }],
+            all: undefined,
+            not: undefined,
+          })
+        }
+      >
+        {t("macros.params.condAny")}
+      </button>
+      <button
+        type="button"
+        className="caster-btn caster-btn-ghost"
+        disabled={disabled}
+        onClick={() =>
+          onChange({
+            ...condition,
+            not: condition.not
+              ? undefined
+              : { ...condition, all: undefined, any: undefined, not: undefined },
+            all: undefined,
+            any: undefined,
+          })
+        }
+      >
+        {t("macros.params.condNot")}
+      </button>
+    </div>
+  );
+
   if (stack) {
     return (
       <div
@@ -108,6 +160,7 @@ export function ConditionEditor({
         role="group"
         aria-label={t("macros.params.ifOperator")}
       >
+        {compose}
         <ConditionField label={t("macros.params.ifLeft")}>
           <OperandField
             value={condition.left}
@@ -150,6 +203,7 @@ export function ConditionEditor({
       role="group"
       aria-label={t("macros.params.ifOperator")}
     >
+      {compose}
       <OperandField
         value={condition.left}
         disabled={disabled}

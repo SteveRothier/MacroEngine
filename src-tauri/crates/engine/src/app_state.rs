@@ -97,6 +97,23 @@ enum ContextTrigger {
         color: String,
         tolerance: u8,
     },
+    ProcessClose {
+        target: ContextTarget,
+        name: String,
+        exe: String,
+        match_mode: ExeMatchMode,
+    },
+    Image {
+        target: ContextTarget,
+        name: String,
+        path: String,
+        threshold: u8,
+    },
+    InternalEvent {
+        target: ContextTarget,
+        name: String,
+        event: String,
+    },
 }
 
 /// Thread-safe handle to engine run state + cancellation + workers.
@@ -155,6 +172,16 @@ pub struct AppState {
     point_capture: Arc<Mutex<Option<Arc<ClickPointCapture>>>>,
     /// Active one-shot « pick couleur » session for clicker limits.
     pixel_capture: Arc<Mutex<Option<Arc<PixelColorCapture>>>>,
+    /// VM of the currently running macro (debugger step / until / group).
+    active_vm: Arc<Mutex<Option<Arc<MacroVm>>>>,
+    pending_debug: Arc<Mutex<MacroDebugLaunch>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MacroDebugLaunch {
+    pub step: bool,
+    pub until: Option<Vec<usize>>,
+    pub group: Option<Vec<usize>>,
 }
 
 struct AppStateInner {
@@ -209,6 +236,8 @@ impl AppState {
             process_filter: Arc::new(Mutex::new(ProcessFilter::default())),
             point_capture: Arc::new(Mutex::new(None)),
             pixel_capture: Arc::new(Mutex::new(None)),
+            active_vm: Arc::new(Mutex::new(None)),
+            pending_debug: Arc::new(Mutex::new(MacroDebugLaunch::default())),
         };
         let worker = state.clone();
         let _ = std::thread::Builder::new()
@@ -725,9 +754,29 @@ impl AppState {
                 Ok(())
             });
 
+        let debug = self
+            .pending_debug
+            .lock()
+            .expect("pending debug")
+            .clone();
+        *self.pending_debug.lock().expect("pending debug") = MacroDebugLaunch::default();
+        let vm = Arc::new(MacroVm::with_injector_and_clicker(
+            injector,
+            Some(start_clicker),
+        ));
+        if debug.step {
+            vm.set_step_mode(true);
+        }
+        if let Some(path) = debug.until.clone() {
+            vm.set_stop_after(Some(path));
+        }
+        if let Some(path) = debug.group.clone() {
+            vm.set_group_only(Some(path));
+        }
+        *self.active_vm.lock().expect("active vm") = Some(Arc::clone(&vm));
+
         let handle = std::thread::spawn(move || {
             let started = Instant::now();
-            let vm = MacroVm::with_injector_and_clicker(injector, Some(start_clicker));
             let from = from_path.as_deref();
             let result = vm.run_from_path(
                 &doc,
@@ -781,6 +830,7 @@ impl AppState {
                 status,
                 started.elapsed().as_millis() as u64,
             );
+            *app.active_vm.lock().expect("active vm") = None;
             let _ = app.finish_run();
             if let Some(h) = handoff {
                 match h {
@@ -861,9 +911,81 @@ impl AppState {
         if self.state() != EngineState::Paused {
             return Err("macro not paused".into());
         }
+        if let Some(vm) = self.active_vm.lock().expect("active vm").clone() {
+            vm.set_step_mode(false);
+        }
         self.pause.resume();
         self.transition_to(EngineState::Running)
             .map_err(|e| e.to_string())
+    }
+
+    pub fn set_macro_debug_launch(&self, opts: MacroDebugLaunch) {
+        *self.pending_debug.lock().expect("pending debug") = opts;
+    }
+
+    pub fn macro_debug_step(&self) -> Result<EngineState, String> {
+        if *self.active.lock().expect("active lock") == ActiveKind::Macro
+            && self.state() == EngineState::Paused
+        {
+            if let Some(vm) = self.active_vm.lock().expect("active vm").clone() {
+                vm.set_step_mode(true);
+            }
+            self.pause.resume();
+            return self
+                .transition_to(EngineState::Running)
+                .map_err(|e| e.to_string());
+        }
+        Err("macro not paused".into())
+    }
+
+    pub fn macro_debug_run_until(&self, path: Vec<usize>) -> Result<EngineState, String> {
+        if *self.active.lock().expect("active lock") == ActiveKind::Macro
+            && matches!(self.state(), EngineState::Paused | EngineState::Running)
+        {
+            if let Some(vm) = self.active_vm.lock().expect("active vm").clone() {
+                vm.set_step_mode(false);
+                vm.set_stop_after(Some(path));
+            }
+            if self.state() == EngineState::Paused {
+                self.pause.resume();
+                return self
+                    .transition_to(EngineState::Running)
+                    .map_err(|e| e.to_string());
+            }
+            return Ok(self.state());
+        }
+        Err("macro not running".into())
+    }
+
+    pub fn macro_debug_run_group(&self, path: Vec<usize>) -> Result<EngineState, String> {
+        if *self.active.lock().expect("active lock") == ActiveKind::Macro
+            && matches!(self.state(), EngineState::Paused | EngineState::Running)
+        {
+            if let Some(vm) = self.active_vm.lock().expect("active vm").clone() {
+                vm.set_step_mode(false);
+                vm.set_group_only(Some(path));
+            }
+            if self.state() == EngineState::Paused {
+                self.pause.resume();
+                return self
+                    .transition_to(EngineState::Running)
+                    .map_err(|e| e.to_string());
+            }
+            return Ok(self.state());
+        }
+        Err("macro not running".into())
+    }
+
+    pub fn macro_debug_skip_action(&self, id: String) -> Result<EngineState, String> {
+        if *self.active.lock().expect("active lock") == ActiveKind::Macro
+            && matches!(self.state(), EngineState::Paused | EngineState::Running)
+        {
+            if let Some(vm) = self.active_vm.lock().expect("active vm").clone() {
+                vm.skip_action_once(id);
+            }
+            return Ok(self.state());
+        }
+        Err("macro not running".into())
     }
 
     pub fn pause_clicker(&self) -> Result<EngineState, String> {
@@ -1033,6 +1155,9 @@ impl AppState {
         ) || self.is_recording()
         {
             self.log_stop("Arrêt d’urgence");
+        }
+        if let Some(vm) = self.active_vm.lock().expect("active vm").clone() {
+            vm.release_held();
         }
         let handle = {
             let _lifecycle = self.lifecycle.lock().expect("lifecycle");
@@ -1399,7 +1524,10 @@ impl AppState {
                 Trigger::FileWatch { .. }
                 | Trigger::Clipboard { .. }
                 | Trigger::Idle { .. }
-                | Trigger::Pixel { .. } => {
+                | Trigger::Pixel { .. }
+                | Trigger::ProcessClose { .. }
+                | Trigger::Image { .. }
+                | Trigger::InternalEvent { .. } => {
                     if let Some(ct) =
                         context_from_trigger(ContextTarget::Macro, &name, &doc.trigger)
                     {
@@ -1451,6 +1579,7 @@ impl AppState {
                 .unwrap_or_default();
             let title = foreground_window_title().unwrap_or_default();
             let clip_seq = clipboard_sequence();
+            let fired_now = crate::event_sync::take_fired();
 
             // Only re-apply linked profiles when the foreground exe changes.
             if !fg.is_empty() && fg != last_fg {
@@ -1619,6 +1748,43 @@ impl AppState {
                         let was = last_edge.get(&key).copied().unwrap_or(false);
                         last_edge.insert(key, matched);
                         if matched && !was {
+                            self.fire_context_target(target, name);
+                        }
+                    }
+                    ContextTrigger::ProcessClose {
+                        target,
+                        name,
+                        exe,
+                        match_mode,
+                    } => {
+                        let running = process_matches(&exe, match_mode);
+                        let key = format!("pclose:{:?}:{name}", target);
+                        let was = last_edge.get(&key).copied().unwrap_or(false);
+                        last_edge.insert(key, running);
+                        if was && !running {
+                            self.fire_context_target(target, name);
+                        }
+                    }
+                    ContextTrigger::Image {
+                        target,
+                        name,
+                        path,
+                        threshold,
+                    } => {
+                        let matched = image_matches(&path, threshold);
+                        let key = format!("image:{:?}:{name}", target);
+                        let was = last_edge.get(&key).copied().unwrap_or(false);
+                        last_edge.insert(key, matched);
+                        if matched && !was {
+                            self.fire_context_target(target, name);
+                        }
+                    }
+                    ContextTrigger::InternalEvent {
+                        target,
+                        name,
+                        event,
+                    } => {
+                        if fired_now.iter().any(|n| n == &event) {
                             self.fire_context_target(target, name);
                         }
                     }
@@ -1842,6 +2008,14 @@ impl AppState {
             .map(|a| (*a).clone())
             .unwrap_or_else(|| MacroDocument::new_empty("Recorded"));
         doc.schema_version = SCHEMA_VERSION_CURRENT;
+        if self
+            .record_options
+            .lock()
+            .map(|o| o.window_relative)
+            .unwrap_or(false)
+        {
+            doc.window_relative = true;
+        }
         if replace {
             doc.actions = recorded;
         } else {
@@ -2366,7 +2540,10 @@ fn context_target(entry: &ContextTrigger) -> ContextTarget {
         | ContextTrigger::FileWatch { target, .. }
         | ContextTrigger::Clipboard { target, .. }
         | ContextTrigger::Idle { target, .. }
-        | ContextTrigger::Pixel { target, .. } => *target,
+        | ContextTrigger::Pixel { target, .. }
+        | ContextTrigger::ProcessClose { target, .. }
+        | ContextTrigger::Image { target, .. }
+        | ContextTrigger::InternalEvent { target, .. } => *target,
     }
 }
 
@@ -2467,6 +2644,41 @@ fn context_from_trigger(
                 tolerance: *tolerance,
             })
         }
+        Trigger::ProcessClose { exe, match_mode } => {
+            let exe = exe.trim().to_string();
+            if exe.is_empty() {
+                return None;
+            }
+            Some(ContextTrigger::ProcessClose {
+                target,
+                name: name.to_string(),
+                exe,
+                match_mode: *match_mode,
+            })
+        }
+        Trigger::Image { path, threshold } => {
+            let path = path.trim().to_string();
+            if path.is_empty() {
+                return None;
+            }
+            Some(ContextTrigger::Image {
+                target,
+                name: name.to_string(),
+                path,
+                threshold: *threshold,
+            })
+        }
+        Trigger::InternalEvent { name: event } => {
+            let event = event.trim().to_string();
+            if event.is_empty() {
+                return None;
+            }
+            Some(ContextTrigger::InternalEvent {
+                target,
+                name: name.to_string(),
+                event,
+            })
+        }
         Trigger::Hotkey { .. } | Trigger::Mouse { .. } | Trigger::Manual => None,
     }
 }
@@ -2529,6 +2741,35 @@ fn user_idle_ms() -> u64 {
     {
         0
     }
+}
+
+fn process_matches(exe: &str, match_mode: ExeMatchMode) -> bool {
+    let needle = normalize_exe_name(exe);
+    if needle.is_empty() {
+        return false;
+    }
+    match match_mode {
+        ExeMatchMode::Eq => crate::input::is_process_running(&needle),
+        ExeMatchMode::Contains => crate::input::list_visible_process_exes()
+            .iter()
+            .any(|name| normalize_exe_name(name).contains(&needle)),
+    }
+}
+
+fn image_matches(path: &str, threshold: u8) -> bool {
+    let geom = crate::input::virtual_screen_geom();
+    crate::screen_match::find_template_in_region(
+        std::path::Path::new(path),
+        geom.x,
+        geom.y,
+        geom.x + geom.w,
+        geom.y + geom.h,
+        threshold,
+        4,
+    )
+    .ok()
+    .flatten()
+    .is_some()
 }
 
 fn pixel_matches(
@@ -2793,6 +3034,11 @@ mod tests {
             tags: Vec::new(),
             kind: None,
             params: Vec::new(),
+            retry_delay_ms: 250,
+            breakpoint_when: Default::default(),
+            action_on_error: Default::default(),
+            action_retry_delay_ms: Default::default(),
+            window_relative: false,
             actions: vec![
                 ActionNode::Delay {
                     id: "d0".into(),
@@ -2801,7 +3047,7 @@ mod tests {
                     id: "a1".into(),
                     button: "left".into(),
                     x: None,
-                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1, repeat_mode: None, cps: None, initial_delay_ms: None, jitter_ms: None, hold_ms: None},
             ],
         });
         app.start_macro().unwrap();
@@ -2814,6 +3060,56 @@ mod tests {
         app.join_worker_for_test();
         assert_eq!(app.state(), EngineState::Idle);
         assert_eq!(inj.len(), 1);
+    }
+
+    #[test]
+    fn dry_run_never_uses_live_injector() {
+        let inj = Arc::new(RecordingInjector::new());
+        let app = AppState::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        app.set_macro(MacroDocument {
+            schema_version: SCHEMA_VERSION_CURRENT,
+            name: "t".into(),
+            description: String::new(),
+            trigger: Trigger::Manual,
+            repeat_count: 1,
+            process_filter: MacroProcessFilterMode::default(),
+            local_process_filter: ProcessFilter::default(),
+            allow_network: false,
+            allow_process: false,
+            delay_scale: 1.0,
+            on_error: Default::default(),
+            tags: Vec::new(),
+            kind: None,
+            params: Vec::new(),
+            retry_delay_ms: 250,
+            breakpoint_when: Default::default(),
+            action_on_error: Default::default(),
+            action_retry_delay_ms: Default::default(),
+            window_relative: false,
+            actions: vec![ActionNode::MouseClick {
+                id: "a1".into(),
+                button: "left".into(),
+                x: None,
+                y: None,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+                post_delay_ms: None,
+                jitter_px: None,
+                return_to_position: None,
+                count: 1,
+                repeat_mode: None,
+                cps: None,
+                initial_delay_ms: None,
+                jitter_ms: None,
+                hold_ms: None,
+            }],
+        });
+        app.start_macro_inner("dry", None, true).unwrap();
+        app.join_worker_for_test();
+        assert_eq!(app.state(), EngineState::Idle);
+        assert_eq!(inj.len(), 0);
     }
 
     #[test]
@@ -2835,6 +3131,11 @@ mod tests {
             tags: Vec::new(),
             kind: None,
             params: Vec::new(),
+            retry_delay_ms: 250,
+            breakpoint_when: Default::default(),
+            action_on_error: Default::default(),
+            action_retry_delay_ms: Default::default(),
+            window_relative: false,
             actions: vec![
                 ActionNode::Delay {
                     id: "d0".into(),
@@ -2843,7 +3144,7 @@ mod tests {
                     id: "a1".into(),
                     button: "left".into(),
                     x: None,
-                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1, repeat_mode: None, cps: None, initial_delay_ms: None, jitter_ms: None, hold_ms: None},
                 ActionNode::Delay {
                     id: "d1".into(),
                     ms: 200, enabled: None, repeat: None, note: None, breakpoint: None},
@@ -2851,7 +3152,7 @@ mod tests {
                     id: "a2".into(),
                     button: "left".into(),
                     x: None,
-                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1},
+                    y: None, enabled: None, repeat: None, note: None, breakpoint: None, post_delay_ms: None, jitter_px: None, return_to_position: None, count: 1, repeat_mode: None, cps: None, initial_delay_ms: None, jitter_ms: None, hold_ms: None},
             ],
         });
         app.start_macro().unwrap();
@@ -2887,6 +3188,11 @@ mod tests {
             tags: Vec::new(),
             kind: None,
             params: Vec::new(),
+            retry_delay_ms: 250,
+            breakpoint_when: Default::default(),
+            action_on_error: Default::default(),
+            action_retry_delay_ms: Default::default(),
+            window_relative: false,
             actions: vec![ActionNode::Delay {
                 id: "d0".into(),
                 ms: 500, enabled: None, repeat: None, note: None, breakpoint: None}],

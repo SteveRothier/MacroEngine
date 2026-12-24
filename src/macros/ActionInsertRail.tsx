@@ -210,6 +210,8 @@ function RecordCaptureSplit({
   const source = prefs?.source ?? "both";
   const ignoreMoves = prefs?.ignoreMouseMoves ?? true;
   const cleanup = prefs?.cleanup ?? true;
+  const windowRelative = prefs?.windowRelative ?? false;
+  const moveThresholdPx = prefs?.moveThresholdPx ?? 8;
 
   const patch = (partial: Partial<RecordCapturePrefs>) => {
     if (!prefs || !onPrefsChange) return;
@@ -276,6 +278,34 @@ function RecordCaptureSplit({
           onSelect: () => patch({ cleanup: false }),
         },
       ],
+    },
+    {
+      id: "record-relative",
+      label: t("macros.toolbar.recordWindowRelative"),
+      items: [
+        {
+          id: "rel-off",
+          label: t("macros.toolbar.recordAbsolute"),
+          icon: markSelected(!windowRelative),
+          onSelect: () => patch({ windowRelative: false }),
+        },
+        {
+          id: "rel-on",
+          label: t("macros.toolbar.recordRelative"),
+          icon: markSelected(windowRelative),
+          onSelect: () => patch({ windowRelative: true }),
+        },
+      ],
+    },
+    {
+      id: "record-threshold",
+      label: t("macros.toolbar.recordMoveThreshold"),
+      items: [4, 8, 16, 32].map((n) => ({
+        id: `thr-${n}`,
+        label: `${n} px`,
+        icon: markSelected(moveThresholdPx === n),
+        onSelect: () => patch({ moveThresholdPx: n }),
+      })),
     },
   ];
 
