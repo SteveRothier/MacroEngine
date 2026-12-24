@@ -713,15 +713,21 @@ impl MacroVm {
         process_filter: Option<&Arc<Mutex<ProcessFilter>>>,
         cancel: &CancellationToken,
         target_exe: Option<&str>,
+        bus: &EventBus,
+        macro_name: &str,
     ) -> Result<(), ActionError> {
         let Some(shared) = process_filter else {
             return Ok(());
         };
+        if self.is_dry_run() {
+            return Ok(());
+        }
+        let mut logged = false;
         loop {
             if cancel.is_cancelled() {
                 return Err(ActionError::Cancelled);
             }
-            let allowed = {
+            let (allowed, current) = {
                 let Ok(filter) = shared.lock() else {
                     return Ok(());
                 };
@@ -731,10 +737,20 @@ impl MacroVm {
                 let exe = target_exe
                     .map(|s| s.to_string())
                     .or_else(|| self.injector.foreground_exe());
-                filter.allows(exe.as_deref())
+                (filter.allows(exe.as_deref()), exe)
             };
             if allowed {
                 return Ok(());
+            }
+            if !logged {
+                let exe = current.unwrap_or_else(|| "?".into());
+                bus.publish(EngineEvent::Log {
+                    level: LogLevel::Info,
+                    message: format!(
+                        "« {macro_name} » · filtre processus · en attente ({exe})"
+                    ),
+                });
+                logged = true;
             }
             std::thread::sleep(Duration::from_millis(40));
         }
@@ -837,6 +853,8 @@ impl MacroVm {
                 process_filter,
                 cancel,
                 target_exe.as_deref(),
+                bus,
+                macro_name,
             )?;
 
             env.set_foreground_exe(self.injector.foreground_exe());
@@ -1263,38 +1281,53 @@ impl MacroVm {
                             "http.request disabled (network permission required)".into(),
                         ));
                     }
-                    let url = env.interpolate(url);
-                    let body = body.as_ref().map(|b| env.interpolate(b));
-                    let headers: Vec<(String, String)> = headers
-                        .iter()
-                        .map(|h| (env.interpolate(&h.name), env.interpolate(&h.value)))
-                        .collect();
-                    let params = serde_json::json!({
-                        "id": id,
-                        "method": method,
-                        "url": url,
-                        "body": body,
-                        "timeoutMs": timeout_ms,
-                        "headers": headers.iter().map(|(n, v)| serde_json::json!({"name": n, "value": v})).collect::<Vec<_>>(),
-                    });
-                    let ctx = ActionContext {
-                        parameters: &params,
-                        cancel,
-                        bus,
-                    };
-                    let (status, resp_body) = perform_http(&ctx)?;
-                    if *fail_on_status && status >= 400 {
-                        return Err(ActionError::Message(format!(
-                            "http.request failed with status {status}"
-                        )));
+                    if self.is_dry_run() {
+                        let url = env.interpolate(url);
+                        bus.publish(EngineEvent::Log {
+                            level: LogLevel::Info,
+                            message: format!("dry-run skip http.request {url}"),
+                        });
+                        if let Some(name) = status_var.as_ref().filter(|s| !s.is_empty()) {
+                            env.set(name.clone(), MacroValue::Number(0.0));
+                        }
+                        if let Some(name) = body_var.as_ref().filter(|s| !s.is_empty()) {
+                            env.set(name.clone(), MacroValue::String(String::new()));
+                        }
+                        trace.push(format!("http-dry:{id}:{method}"));
+                    } else {
+                        let url = env.interpolate(url);
+                        let body = body.as_ref().map(|b| env.interpolate(b));
+                        let headers: Vec<(String, String)> = headers
+                            .iter()
+                            .map(|h| (env.interpolate(&h.name), env.interpolate(&h.value)))
+                            .collect();
+                        let params = serde_json::json!({
+                            "id": id,
+                            "method": method,
+                            "url": url,
+                            "body": body,
+                            "timeoutMs": timeout_ms,
+                            "headers": headers.iter().map(|(n, v)| serde_json::json!({"name": n, "value": v})).collect::<Vec<_>>(),
+                        });
+                        let ctx = ActionContext {
+                            parameters: &params,
+                            cancel,
+                            bus,
+                        };
+                        let (status, resp_body) = perform_http(&ctx)?;
+                        if *fail_on_status && status >= 400 {
+                            return Err(ActionError::Message(format!(
+                                "http.request failed with status {status}"
+                            )));
+                        }
+                        if let Some(name) = status_var.as_ref().filter(|s| !s.is_empty()) {
+                            env.set(name.clone(), MacroValue::Number(status as f64));
+                        }
+                        if let Some(name) = body_var.as_ref().filter(|s| !s.is_empty()) {
+                            env.set(name.clone(), MacroValue::String(resp_body));
+                        }
+                        trace.push(format!("http:{id}:{method}"));
                     }
-                    if let Some(name) = status_var.as_ref().filter(|s| !s.is_empty()) {
-                        env.set(name.clone(), MacroValue::Number(status as f64));
-                    }
-                    if let Some(name) = body_var.as_ref().filter(|s| !s.is_empty()) {
-                        env.set(name.clone(), MacroValue::String(resp_body));
-                    }
-                    trace.push(format!("http:{id}:{method}"));
                 }
                 ActionNode::JsonPath {
                     id,
@@ -1551,20 +1584,28 @@ impl MacroVm {
                 }
                 ActionNode::WindowFocus { id, title, ..} => {
                     let title = env.interpolate(title);
-                    let ok = crate::input::focus_window_by_title(&title);
-                    bus.publish(EngineEvent::Log {
-                        level: if ok { LogLevel::Info } else { LogLevel::Warn },
-                        message: format!(
-                            "window.focus « {title} » {}",
-                            if ok { "ok" } else { "introuvable" }
-                        ),
-                    });
-                    if !ok {
-                        return Err(ActionError::Message(format!(
-                            "window.focus: aucune fenêtre « {title} »"
-                        )));
+                    if self.is_dry_run() {
+                        bus.publish(EngineEvent::Log {
+                            level: LogLevel::Info,
+                            message: format!("dry-run skip window.focus « {title} »"),
+                        });
+                        trace.push(format!("winfocus-dry:{id}"));
+                    } else {
+                        let ok = crate::input::focus_window_by_title(&title);
+                        bus.publish(EngineEvent::Log {
+                            level: if ok { LogLevel::Info } else { LogLevel::Warn },
+                            message: format!(
+                                "window.focus « {title} » {}",
+                                if ok { "ok" } else { "introuvable" }
+                            ),
+                        });
+                        if !ok {
+                            return Err(ActionError::Message(format!(
+                                "window.focus: aucune fenêtre « {title} »"
+                            )));
+                        }
+                        trace.push(format!("winfocus:{id}"));
                     }
-                    trace.push(format!("winfocus:{id}"));
                 }
                 ActionNode::AppNotify { id, title, body, ..} => {
                     let title = env.interpolate(title);
@@ -1665,12 +1706,20 @@ impl MacroVm {
                             "file.copy blocked (allowProcess=false)".into(),
                         ));
                     }
-                    let from = env.interpolate(from);
-                    let to = env.interpolate(to);
-                    std::fs::copy(&from, &to).map_err(|e| {
-                        ActionError::Message(format!("file.copy {from} → {to}: {e}"))
-                    })?;
-                    trace.push(format!("filecopy:{id}"));
+                    if self.is_dry_run() {
+                        bus.publish(EngineEvent::Log {
+                            level: LogLevel::Info,
+                            message: "dry-run skip file.copy".into(),
+                        });
+                        trace.push(format!("filecopy-dry:{id}"));
+                    } else {
+                        let from = env.interpolate(from);
+                        let to = env.interpolate(to);
+                        std::fs::copy(&from, &to).map_err(|e| {
+                            ActionError::Message(format!("file.copy {from} → {to}: {e}"))
+                        })?;
+                        trace.push(format!("filecopy:{id}"));
+                    }
                 }
                 ActionNode::CheckpointSave { id, name, ..} => {
                     let name = env.interpolate(name);
@@ -3774,5 +3823,107 @@ mod tests {
         let pause = PauseGate::new();
         let bus = EventBus::new();
         vm.run(&doc, &cancel, &pause, &bus).unwrap();
+    }
+
+    #[test]
+    fn dry_run_skips_process_filter_wait() {
+        use crate::schema::MacroProcessFilterMode;
+        use crate::settings::{ProcessFilter, ProcessFilterMode};
+
+        let doc = parse_macro_json(
+            r#"{
+          "schemaVersion": 13,
+          "name": "dry-pf",
+          "trigger": { "type": "manual" },
+          "processFilter": "local",
+          "localProcessFilter": {
+            "enabled": true,
+            "mode": "allow",
+            "names": ["notepad.exe"]
+          },
+          "actions": [
+            { "id": "a1", "type": "mouse.click", "button": "left" }
+          ]
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(doc.process_filter, MacroProcessFilterMode::Local);
+
+        let inj = Arc::new(RecordingInjector::new());
+        inj.set_foreground_exe(Some("chrome.exe"));
+        let global = Arc::new(Mutex::new(ProcessFilter {
+            enabled: false,
+            mode: ProcessFilterMode::Deny,
+            names: vec![],
+        }));
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        vm.set_dry_run(true);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        let start = Instant::now();
+        let trace = vm
+            .run_with_process_filter(&doc, &cancel, &pause, &bus, Some(global))
+            .unwrap();
+        assert_eq!(trace, vec!["click:a1:left".to_string()]);
+        assert_eq!(inj.len(), 1);
+        assert!(start.elapsed() < Duration::from_millis(400));
+    }
+
+    #[test]
+    fn dry_run_skips_http_request() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "dry-http",
+          "trigger": { "type": "manual" },
+          "allowNetwork": true,
+          "actions": [
+            {
+              "id": "h1",
+              "type": "http.request",
+              "method": "GET",
+              "url": "https://example.invalid/",
+              "statusVar": "st",
+              "bodyVar": "body"
+            }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        vm.set_dry_run(true);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        let env = vm.run_seeded(&doc, &cancel, &pause, &bus, &[]).unwrap();
+        assert_eq!(env.get("st"), Some(&MacroValue::Number(0.0)));
+        assert_eq!(env.get("body"), Some(&MacroValue::String(String::new())));
+    }
+
+    #[test]
+    fn dry_run_skips_beep_and_multiclick() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "dry-host2",
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "b1", "type": "app.beep" },
+            {
+              "id": "m1",
+              "type": "mouse.multiClick",
+              "points": [{ "x": 10, "y": 20, "button": "left" }]
+            }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        vm.set_dry_run(true);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        let trace = vm.run(&doc, &cancel, &pause, &bus).unwrap();
+        assert!(trace.iter().any(|t| t.contains("app.beep-dry")));
+        assert!(trace.iter().any(|t| t.contains("mouse.multiClick-dry")));
     }
 }

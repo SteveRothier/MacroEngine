@@ -1838,10 +1838,24 @@ function MacroEditorViewImpl({
       const path = await save({
         filters: [
           { name: t("macros.library.dialogFilter"), extensions: ["json"] },
+          { name: "AutoHotkey", extensions: ["ahk"] },
         ],
         defaultPath: `${macroIdRef.current.replace(/\s+/g, "-").toLowerCase()}.json`,
       });
       if (!path) return;
+      if (path.toLowerCase().endsWith(".ahk")) {
+        const result = await invoke<{
+          exportedCount: number;
+          warnings: { actionId: string; message: string }[];
+        }>("export_ahk_path", { path });
+        toast.success(
+          t("macros.toast.ahkExported", {
+            n: result.exportedCount,
+            w: result.warnings.length,
+          }),
+        );
+        return;
+      }
       await invoke("export_macro_path", { path });
       toast.success(t("macros.toast.exported"));
     } catch (e) {

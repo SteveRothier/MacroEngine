@@ -2,7 +2,7 @@
 
 Vérifications manuelles rapides après une build ou un gros changement.
 
-**P40** : smoke native `caster.exe` encore incomplète (contrôle bureau interrompu). Vérifié hors native : CI verte, paramètres (colonnes, onglets bas dont Tests, confirmation actions sensibles), profils (clickers, vars initiales, activation FG). Les cases ci-dessous restent à cocher dans la fenêtre native au premier plan.
+**P40–P46** : smoke native `caster.exe` partielle (24/12/2026). Observé : bibliothèque + éditeur, titlebar Tester/Réglages/Exécuter, colonnes, lab ouvert, journal Mode test, Arrêter. Le Mode test restait « En cours » tant que le filtre processus local attendait un exe hors liste (corrigé : dry-run ignore le filtre). Lab plein écran, export AHK, F6/F8/F9 et recorder restent à rejouer après rebuild.
 
 ## Boot & shell
 
@@ -64,7 +64,8 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] Déclencheurs pixel / image / fermeture process / événement interne
 - [ ] Capture : coords relatives fenêtre / point de référence, arrondi, délais courts, dialogue d’édition avant insertion
 - [ ] Multi-clic (≥ 2 points) et `window.click` / `window.key` (titre + exe optionnel)
-- [ ] Mode test : aucune injection réelle, lab ouvert
+- [x] Mode test : lab ouvert, journal « Dry-run · aucune injection » (pas d’injection observée)
+- [ ] Mode test : run jusqu’à « Fin » sans attendre le filtre processus (correctif dry-run)
 - [ ] Debugger : pas à pas, point d’arrêt conditionnel, exécuter jusqu’à la sélection, journal avec durée
 - [ ] `onError` réessayer / réessayer avec délai / aller au label ; confirmation actions sensibles
 - [ ] Panneau bas : Journal, Variables, Chronologie, Comparer, Tests, Erreurs, Performances (run A/B, moyenne, écarts)
@@ -72,6 +73,8 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] Lab : modes Logique / Visuelle / Test réel, scrub Bézier, durée, pas à pas
 - [ ] Variables : copy / reset / convert / append ; fonction avec défauts et returnVars
 - [ ] Import AHK : aperçu, warnings des lignes non supportées, insertion dans l’éditeur
+- [ ] Export AHK : fichier `.ahk` avec Sleep / Click / Send ; actions non supportées en commentaires
+- [ ] Lab entraînement : bouton Plein écran, Échap pour quitter
 
 ## Bibliothèque + éditeur
 

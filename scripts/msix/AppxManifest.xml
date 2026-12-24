@@ -18,7 +18,7 @@
   <Properties>
     <DisplayName>Caster</DisplayName>
     <PublisherDisplayName>SteveRothier</PublisherDisplayName>
-    <Description>Automatisation Windows — macros, clicker et scripts locaux.</Description>
+    <Description>Automatisation Windows - macros et clicker locaux.</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Resources>

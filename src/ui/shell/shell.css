@@ -8059,6 +8059,17 @@ button.caster-titlebar-btn.caster-btn-ghost.caster-btn-ghost--icon,
   gap: 6px;
 }
 
+.caster-root .macro-lab-panel.is-train-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  width: auto;
+  max-width: none;
+  flex: none;
+  border-left: 0;
+  padding: 16px;
+}
+
 .caster-root .macro-lab-panel-head {
   display: flex;
   align-items: center;

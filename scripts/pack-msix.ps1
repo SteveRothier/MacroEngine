@@ -6,16 +6,21 @@
 .DESCRIPTION
   Tauri 2 bundles NSIS/MSI only. This script stages the release exe + icons +
   AppxManifest (runFullTrust), then calls MakeAppx.exe if the Windows SDK is present.
+  Identity Version is taken from package.json (major.minor.patch.0).
 
 .PARAMETER Configuration
   Cargo profile folder under target/ (default: release)
+
+.PARAMETER RequirePack
+  Fail if MakeAppx.exe is missing (CI / Store builds).
 
 .EXAMPLE
   npm run tauri build
   powershell -File scripts/pack-msix.ps1
 #>
 param(
-  [string]$Configuration = "release"
+  [string]$Configuration = "release",
+  [switch]$RequirePack
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,22 +30,36 @@ $exe = Join-Path $tauri "target\$Configuration\caster.exe"
 $manifestSrc = Join-Path $PSScriptRoot "msix\AppxManifest.xml"
 $stage = Join-Path $tauri "target\$Configuration\msix-stage"
 $outDir = Join-Path $tauri "target\$Configuration\bundle\msix"
-$outMsix = Join-Path $outDir "Caster_0.1.0.0_x64.msix"
+
+$pkg = Get-Content -Raw (Join-Path $root "package.json") | ConvertFrom-Json
+$semver = [string]$pkg.version
+if ($semver -notmatch '^(\d+)\.(\d+)\.(\d+)') {
+  throw "package.json version must be major.minor.patch, got '$semver'"
+}
+$msixVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+$outMsix = Join-Path $outDir "Caster_${semver}_x64.msix"
 
 if (-not (Test-Path $exe)) {
-  throw "Missing $exe — run `npm run tauri build` first."
+  throw "Missing $exe - run npm run tauri build first."
 }
 if (-not (Test-Path $manifestSrc)) {
   throw "Missing manifest template $manifestSrc"
 }
 
-Write-Host "Staging MSIX payload → $stage"
+Write-Host "Staging MSIX payload -> $stage"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stage "Assets") | Out-Null
 
 Copy-Item $exe (Join-Path $stage "caster.exe")
-Copy-Item $manifestSrc (Join-Path $stage "AppxManifest.xml")
+$manifest = Get-Content -Raw -Encoding UTF8 $manifestSrc
+$manifest = [regex]::Replace(
+  $manifest,
+  'Version="[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"',
+  "Version=`"$msixVersion`""
+)
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
+[System.IO.File]::WriteAllText((Join-Path $stage "AppxManifest.xml"), $manifest, $utf8NoBom)
 
 $icons = Join-Path $tauri "icons"
 foreach ($name in @(
@@ -62,7 +81,9 @@ $makeAppx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurs
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 if (-not $makeAppx) {
-  Write-Warning "MakeAppx.exe not found (install Windows 10/11 SDK)."
+  $msg = "MakeAppx.exe not found (install Windows 10/11 SDK)."
+  if ($RequirePack) { throw $msg }
+  Write-Warning $msg
   Write-Host "Staged package root: $stage"
   Write-Host "Create the MSIX with MSIX Packaging Tool or:"
   Write-Host "  MakeAppx pack /d `"$stage`" /p `"$outMsix`""

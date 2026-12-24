@@ -36,6 +36,7 @@ pub mod scheduler;
 pub mod schema;
 pub mod screen_match;
 pub mod ocr_ops;
+pub mod ahk_export;
 pub mod ahk_import;
 pub mod uia_ops;
 pub mod window_ops;
@@ -116,6 +117,7 @@ pub use quick_access::{
 pub use record::{postprocess_actions, RecordOptions, RecordPostProcess, RecordSession};
 pub use screen_match::{capture_screen_region_png, capture_template_png_at, ScreenMatchError};
 pub use ocr_ops::{ocr_screen_region, OcrError};
+pub use ahk_export::{export_ahk_document, export_ahk_to_path, AhkExportResult, AhkExportWarning};
 pub use ahk_import::{
     import_ahk_from_path, import_ahk_source, AhkImportError, AhkImportResult, AhkImportWarning,
 };

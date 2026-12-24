@@ -1,5 +1,11 @@
 # Notes de version — Caster
 
+## Phase 46
+
+- Export AutoHotkey (`.ahk`) depuis l’éditeur, avec avertissements pour les actions non traduites
+- Input Lab : entraînement en plein écran (Échap pour quitter)
+- Mode test : ignore le filtre processus ; saute les effets hôte (HTTP, fichiers, lancement, dialogues, `window.*`, multi-clic)
+
 ## Phase 45
 
 - Schéma macro **v13** : `onError` goto, `maxRetries`, actions `var.copy` / `var.reset` / `var.convert` / `var.append`, contrat fonction (`paramDefaults`, `returnVars`), coords de référence

@@ -110,6 +110,8 @@ export const macros = defineCatalog({
       trainSave: "Enregistrer",
       trainLast: "Dernier · {drill} · {n}",
       trainSceneBest: "Meilleur scène · {n}",
+      trainFullscreen: "Plein écran",
+      trainExitFullscreen: "Quitter le plein écran",
       scene: "Scène",
       sceneLabels: {
         blank: "Vide",
@@ -694,6 +696,7 @@ export const macros = defineCatalog({
         "« {name} » — {n} action(s), {w} avertissement(s).",
       ahkImportClean: "Aucune ligne non supportée détectée.",
       ahkImportConfirm: "Créer la macro",
+      ahkExported: "AHK exporté · {n} action(s), {w} avertissement(s).",
       exported: "Macro exportée",
       createBeforeAdd: "Crée une macro avant d’ajouter des actions.",
       filterWaiting:
@@ -1337,6 +1340,8 @@ export const macros = defineCatalog({
       trainSave: "Save",
       trainLast: "Last · {drill} · {n}",
       trainSceneBest: "Scene best · {n}",
+      trainFullscreen: "Fullscreen",
+      trainExitFullscreen: "Exit fullscreen",
       scene: "Scene",
       sceneLabels: {
         blank: "Blank",
@@ -1918,6 +1923,7 @@ export const macros = defineCatalog({
       ahkImportSummary: "“{name}” — {n} action(s), {w} warning(s).",
       ahkImportClean: "No unsupported lines detected.",
       ahkImportConfirm: "Create macro",
+      ahkExported: "AHK exported · {n} action(s), {w} warning(s).",
       exported: "Macro exported",
       createBeforeAdd: "Create a macro before adding actions.",
       filterWaiting:

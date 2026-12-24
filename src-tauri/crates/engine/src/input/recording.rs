@@ -143,10 +143,11 @@ impl MouseInjector for RecordingInjector {
 
     fn read_pixel(&self, x: i32, y: i32) -> Result<(u8, u8, u8), InputError> {
         let _ = (x, y);
-        self.pixel
+        Ok(self
+            .pixel
             .lock()
             .expect("pixel lock")
-            .ok_or_else(|| InputError::InjectionFailed("no mock pixel".into()))
+            .unwrap_or((0, 0, 0)))
     }
 
     fn key_tap(&self, key: &str) -> Result<(), InputError> {

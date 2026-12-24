@@ -17,7 +17,7 @@
 
 .EXAMPLE
   $env:MSIX_PFX_PATH = "C:\certs\caster.pfx"
-  $env:MSIX_PFX_PASSWORD = "…"
+  $env:MSIX_PFX_PASSWORD = "..."
   powershell -File scripts/sign-msix.ps1 -MsixPath src-tauri\target\release\bundle\msix\Caster_0.1.0.0_x64.msix
 
 .EXAMPLE
@@ -25,8 +25,8 @@
   powershell -File scripts/sign-msix.ps1 -MsixPath .\Caster.msix -PfxPath .\caster.pfx -PfxPassword $pwd
 
 CI secrets (optional):
-  MSIX_PFX_BASE64 — base64 of the PFX
-  MSIX_PFX_PASSWORD — PFX password
+  MSIX_PFX_BASE64 - base64 of the PFX
+  MSIX_PFX_PASSWORD - PFX password
 #>
 param(
   [Parameter(Mandatory = $true)]
@@ -67,7 +67,7 @@ $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurs
   Select-Object -First 1
 
 if (-not $signTool) {
-  throw "signtool.exe not found — install Windows 10/11 SDK."
+  throw "signtool.exe not found - install Windows 10/11 SDK."
 }
 
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($PfxPassword)

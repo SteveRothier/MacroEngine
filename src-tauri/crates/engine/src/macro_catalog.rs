@@ -124,10 +124,12 @@ pub fn execute_catalog_action(
             trace.push(format!("var.math:{id}:{name}"));
         }
         ActionNode::DialogMessage { id, title, text, .. } => {
-            let title = env.interpolate(title);
-            let text = env.interpolate(text);
-            let _ = window_ops::message_box(&title, &text, false);
-            trace.push(format!("dialog.message:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "dialog.message", id) {
+                let title = env.interpolate(title);
+                let text = env.interpolate(text);
+                let _ = window_ops::message_box(&title, &text, false);
+                trace.push(format!("dialog.message:{id}"));
+            }
         }
         ActionNode::DialogConfirm {
             id,
@@ -136,16 +138,23 @@ pub fn execute_catalog_action(
             dest_var,
             ..
         } => {
-            let title = env.interpolate(title);
-            let text = env.interpolate(text);
-            let result = window_ops::message_box(&title, &text, true);
-            let yes = result == 6; // IDYES
-            if let Some(v) = dest_var {
-                env.set(v.clone(), MacroValue::Bool(yes));
-            } else if !yes {
-                return Err(ActionError::Message("dialog.confirm: cancelled".into()));
+            if dry_run {
+                if let Some(v) = dest_var {
+                    env.set(v.clone(), MacroValue::Bool(true));
+                }
+                let _ = skip_host_in_dry_run(true, bus, trace, "dialog.confirm", id);
+            } else {
+                let title = env.interpolate(title);
+                let text = env.interpolate(text);
+                let result = window_ops::message_box(&title, &text, true);
+                let yes = result == 6; // IDYES
+                if let Some(v) = dest_var {
+                    env.set(v.clone(), MacroValue::Bool(yes));
+                } else if !yes {
+                    return Err(ActionError::Message("dialog.confirm: cancelled".into()));
+                }
+                trace.push(format!("dialog.confirm:{id}:{yes}"));
             }
-            trace.push(format!("dialog.confirm:{id}:{yes}"));
         }
         ActionNode::DialogPrompt {
             id,
@@ -155,32 +164,41 @@ pub fn execute_catalog_action(
             default,
             ..
         } => {
-            let title = env.interpolate(title);
-            let text = env.interpolate(text);
             let default = env.interpolate(default);
-            let value = window_ops::input_box(&title, &text, &default).unwrap_or_default();
-            env.set(dest_var.clone(), MacroValue::String(value));
-            trace.push(format!("dialog.prompt:{id}"));
+            if dry_run {
+                env.set(dest_var.clone(), MacroValue::String(default));
+                let _ = skip_host_in_dry_run(true, bus, trace, "dialog.prompt", id);
+            } else {
+                let title = env.interpolate(title);
+                let text = env.interpolate(text);
+                let value = window_ops::input_box(&title, &text, &default).unwrap_or_default();
+                env.set(dest_var.clone(), MacroValue::String(value));
+                trace.push(format!("dialog.prompt:{id}"));
+            }
         }
         ActionNode::WindowClose { id, title, .. } => {
-            let title = env.interpolate(title);
-            if !window_ops::close_window(&title) {
-                return Err(ActionError::Message(format!(
-                    "window.close: no window « {title} »"
-                )));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.close", id) {
+                let title = env.interpolate(title);
+                if !window_ops::close_window(&title) {
+                    return Err(ActionError::Message(format!(
+                        "window.close: no window « {title} »"
+                    )));
+                }
+                trace.push(format!("window.close:{id}"));
             }
-            trace.push(format!("window.close:{id}"));
         }
         ActionNode::WindowState {
             id, title, state, ..
         } => {
-            let title = env.interpolate(title);
-            if !window_ops::set_window_state(&title, state) {
-                return Err(ActionError::Message(format!(
-                    "window.state: failed « {title} » / {state}"
-                )));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.state", id) {
+                let title = env.interpolate(title);
+                if !window_ops::set_window_state(&title, state) {
+                    return Err(ActionError::Message(format!(
+                        "window.state: failed « {title} » / {state}"
+                    )));
+                }
+                trace.push(format!("window.state:{id}"));
             }
-            trace.push(format!("window.state:{id}"));
         }
         ActionNode::WindowVisibility {
             id,
@@ -188,24 +206,28 @@ pub fn execute_catalog_action(
             visible,
             ..
         } => {
-            let title = env.interpolate(title);
-            if !window_ops::set_window_visibility(&title, *visible) {
-                return Err(ActionError::Message(format!(
-                    "window.visibility: no window « {title} »"
-                )));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.visibility", id) {
+                let title = env.interpolate(title);
+                if !window_ops::set_window_visibility(&title, *visible) {
+                    return Err(ActionError::Message(format!(
+                        "window.visibility: no window « {title} »"
+                    )));
+                }
+                trace.push(format!("window.visibility:{id}"));
             }
-            trace.push(format!("window.visibility:{id}"));
         }
         ActionNode::WindowMove {
             id, title, x, y, ..
         } => {
-            let title = env.interpolate(title);
-            if !window_ops::move_window(&title, *x, *y) {
-                return Err(ActionError::Message(format!(
-                    "window.move: no window « {title} »"
-                )));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.move", id) {
+                let title = env.interpolate(title);
+                if !window_ops::move_window(&title, *x, *y) {
+                    return Err(ActionError::Message(format!(
+                        "window.move: no window « {title} »"
+                    )));
+                }
+                trace.push(format!("window.move:{id}"));
             }
-            trace.push(format!("window.move:{id}"));
         }
         ActionNode::WindowResize {
             id,
@@ -214,13 +236,15 @@ pub fn execute_catalog_action(
             height,
             ..
         } => {
-            let title = env.interpolate(title);
-            if !window_ops::resize_window(&title, *width, *height) {
-                return Err(ActionError::Message(format!(
-                    "window.resize: no window « {title} »"
-                )));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.resize", id) {
+                let title = env.interpolate(title);
+                if !window_ops::resize_window(&title, *width, *height) {
+                    return Err(ActionError::Message(format!(
+                        "window.resize: no window « {title} »"
+                    )));
+                }
+                trace.push(format!("window.resize:{id}"));
             }
-            trace.push(format!("window.resize:{id}"));
         }
         ActionNode::WindowGet {
             id,
@@ -249,16 +273,18 @@ pub fn execute_catalog_action(
             exe,
             ..
         } => {
-            let title = env.interpolate(title);
-            let exe = exe
-                .as_ref()
-                .map(|e| env.interpolate(e))
-                .filter(|e| !e.trim().is_empty());
-            let btn = window_ops::PostMouseButton::parse(button);
-            window_ops::click_window_at_ex(&title, exe.as_deref(), *x, *y, btn, *count).map_err(
-                |e| ActionError::Message(format!("window.click: {e}")),
-            )?;
-            trace.push(format!("window.click:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.click", id) {
+                let title = env.interpolate(title);
+                let exe = exe
+                    .as_ref()
+                    .map(|e| env.interpolate(e))
+                    .filter(|e| !e.trim().is_empty());
+                let btn = window_ops::PostMouseButton::parse(button);
+                window_ops::click_window_at_ex(&title, exe.as_deref(), *x, *y, btn, *count).map_err(
+                    |e| ActionError::Message(format!("window.click: {e}")),
+                )?;
+                trace.push(format!("window.click:{id}"));
+            }
         }
         ActionNode::WindowKey {
             id,
@@ -268,15 +294,17 @@ pub fn execute_catalog_action(
             exe,
             ..
         } => {
-            let title = env.interpolate(title);
-            let key = env.interpolate(key);
-            let exe = exe
-                .as_ref()
-                .map(|e| env.interpolate(e))
-                .filter(|e| !e.trim().is_empty());
-            window_ops::key_window_ex(&title, exe.as_deref(), &key, mods.ctrl, mods.alt, mods.shift)
-                .map_err(|e| ActionError::Message(format!("window.key: {e}")))?;
-            trace.push(format!("window.key:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "window.key", id) {
+                let title = env.interpolate(title);
+                let key = env.interpolate(key);
+                let exe = exe
+                    .as_ref()
+                    .map(|e| env.interpolate(e))
+                    .filter(|e| !e.trim().is_empty());
+                window_ops::key_window_ex(&title, exe.as_deref(), &key, mods.ctrl, mods.alt, mods.shift)
+                    .map_err(|e| ActionError::Message(format!("window.key: {e}")))?;
+                trace.push(format!("window.key:{id}"));
+            }
         }
         ActionNode::MouseMultiClick {
             id,
@@ -286,43 +314,49 @@ pub fn execute_catalog_action(
             post_delay_ms,
             ..
         } => {
-            let title = title
-                .as_ref()
-                .map(|t| env.interpolate(t))
-                .filter(|t| !t.trim().is_empty());
-            let exe = exe
-                .as_ref()
-                .map(|e| env.interpolate(e))
-                .filter(|e| !e.trim().is_empty());
-            let targets: Vec<window_ops::PostClickTarget> = points
-                .iter()
-                .map(|p| window_ops::PostClickTarget {
-                    screen_x: p.x,
-                    screen_y: p.y,
-                    button: window_ops::PostMouseButton::parse(&p.button),
-                })
-                .collect();
-            window_ops::multi_click_parallel_ex(title.as_deref(), exe.as_deref(), &targets)
-                .map_err(|e| ActionError::Message(format!("mouse.multiClick: {e}")))?;
-            if let Some(ms) = post_delay_ms.filter(|m| *m > 0) {
-                let scaled = ((ms as f64) * delay_scale).round().max(0.0) as u64;
-                if scaled > 0
-                    && !wait_until(Instant::now() + Duration::from_millis(scaled), cancel)
-                {
-                    return Err(ActionError::Cancelled);
+            if dry_run {
+                let _ = skip_host_in_dry_run(true, bus, trace, "mouse.multiClick", id);
+            } else {
+                let title = title
+                    .as_ref()
+                    .map(|t| env.interpolate(t))
+                    .filter(|t| !t.trim().is_empty());
+                let exe = exe
+                    .as_ref()
+                    .map(|e| env.interpolate(e))
+                    .filter(|e| !e.trim().is_empty());
+                let targets: Vec<window_ops::PostClickTarget> = points
+                    .iter()
+                    .map(|p| window_ops::PostClickTarget {
+                        screen_x: p.x,
+                        screen_y: p.y,
+                        button: window_ops::PostMouseButton::parse(&p.button),
+                    })
+                    .collect();
+                window_ops::multi_click_parallel_ex(title.as_deref(), exe.as_deref(), &targets)
+                    .map_err(|e| ActionError::Message(format!("mouse.multiClick: {e}")))?;
+                if let Some(ms) = post_delay_ms.filter(|m| *m > 0) {
+                    let scaled = ((ms as f64) * delay_scale).round().max(0.0) as u64;
+                    if scaled > 0
+                        && !wait_until(Instant::now() + Duration::from_millis(scaled), cancel)
+                    {
+                        return Err(ActionError::Cancelled);
+                    }
                 }
+                trace.push(format!("mouse.multiClick:{id}:{}", points.len()));
             }
-            trace.push(format!("mouse.multiClick:{id}:{}", points.len()));
         }
         ActionNode::FileMove { id, from, to, .. }
         | ActionNode::FileRename { id, from, to, .. } => {
             require_process(allow_process, "file.move")?;
-            let from = env.interpolate(from);
-            let to = env.interpolate(to);
-            std::fs::rename(&from, &to).map_err(|e| {
-                ActionError::Message(format!("file.move {from} → {to}: {e}"))
-            })?;
-            trace.push(format!("file.move:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "file.move", id) {
+                let from = env.interpolate(from);
+                let to = env.interpolate(to);
+                std::fs::rename(&from, &to).map_err(|e| {
+                    ActionError::Message(format!("file.move {from} → {to}: {e}"))
+                })?;
+                trace.push(format!("file.move:{id}"));
+            }
         }
         ActionNode::FileDelete { id, path, .. } => {
             require_process(allow_process, "file.delete")?;
@@ -351,32 +385,38 @@ pub fn execute_catalog_action(
         }
         ActionNode::FileWrite { id, path, text, .. } => {
             require_process(allow_process, "file.write")?;
-            let path = env.interpolate(path);
-            let text = env.interpolate(text);
-            std::fs::write(&path, text)
-                .map_err(|e| ActionError::Message(format!("file.write {path}: {e}")))?;
-            trace.push(format!("file.write:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "file.write", id) {
+                let path = env.interpolate(path);
+                let text = env.interpolate(text);
+                std::fs::write(&path, text)
+                    .map_err(|e| ActionError::Message(format!("file.write {path}: {e}")))?;
+                trace.push(format!("file.write:{id}"));
+            }
         }
         ActionNode::FileAppend { id, path, text, .. } => {
             require_process(allow_process, "file.append")?;
-            let path = env.interpolate(path);
-            let text = env.interpolate(text);
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .map_err(|e| ActionError::Message(format!("file.append {path}: {e}")))?;
-            f.write_all(text.as_bytes())
-                .map_err(|e| ActionError::Message(format!("file.append {path}: {e}")))?;
-            trace.push(format!("file.append:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "file.append", id) {
+                let path = env.interpolate(path);
+                let text = env.interpolate(text);
+                use std::io::Write;
+                let mut f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)
+                    .map_err(|e| ActionError::Message(format!("file.append {path}: {e}")))?;
+                f.write_all(text.as_bytes())
+                    .map_err(|e| ActionError::Message(format!("file.append {path}: {e}")))?;
+                trace.push(format!("file.append:{id}"));
+            }
         }
         ActionNode::FolderCreate { id, path, .. } => {
             require_process(allow_process, "folder.create")?;
-            let path = env.interpolate(path);
-            std::fs::create_dir_all(&path)
-                .map_err(|e| ActionError::Message(format!("folder.create {path}: {e}")))?;
-            trace.push(format!("folder.create:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "folder.create", id) {
+                let path = env.interpolate(path);
+                std::fs::create_dir_all(&path)
+                    .map_err(|e| ActionError::Message(format!("folder.create {path}: {e}")))?;
+                trace.push(format!("folder.create:{id}"));
+            }
         }
         ActionNode::FolderDelete { id, path, .. } => {
             require_process(allow_process, "folder.delete")?;
@@ -395,17 +435,21 @@ pub fn execute_catalog_action(
         }
         ActionNode::FolderZip { id, from, to, .. } => {
             require_process(allow_process, "folder.zip")?;
-            let from = env.interpolate(from);
-            let to = env.interpolate(to);
-            zip_dir(Path::new(&from), Path::new(&to))?;
-            trace.push(format!("folder.zip:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "folder.zip", id) {
+                let from = env.interpolate(from);
+                let to = env.interpolate(to);
+                zip_dir(Path::new(&from), Path::new(&to))?;
+                trace.push(format!("folder.zip:{id}"));
+            }
         }
         ActionNode::FolderUnzip { id, from, to, .. } => {
             require_process(allow_process, "folder.unzip")?;
-            let from = env.interpolate(from);
-            let to = env.interpolate(to);
-            unzip_file(Path::new(&from), Path::new(&to))?;
-            trace.push(format!("folder.unzip:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "folder.unzip", id) {
+                let from = env.interpolate(from);
+                let to = env.interpolate(to);
+                unzip_file(Path::new(&from), Path::new(&to))?;
+                trace.push(format!("folder.unzip:{id}"));
+            }
         }
         ActionNode::ScreenPixel {
             id,
@@ -479,16 +523,18 @@ pub fn execute_catalog_action(
         ActionNode::ScreenCapture {
             id, path, x, y, w, h, ..
         } => {
-            let path = env.interpolate(path);
-            let x = x.unwrap_or(0);
-            let y = y.unwrap_or(0);
-            let w = w.unwrap_or(800).max(1) as u32;
-            let h = h.unwrap_or(600).max(1) as u32;
-            let img = crate::input::capture_screen_rgb(x, y, w, h).ok_or_else(|| {
-                ActionError::Message("screen.capture: failed to capture".into())
-            })?;
-            write_png(&path, &img)?;
-            trace.push(format!("screen.capture:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "screen.capture", id) {
+                let path = env.interpolate(path);
+                let x = x.unwrap_or(0);
+                let y = y.unwrap_or(0);
+                let w = w.unwrap_or(800).max(1) as u32;
+                let h = h.unwrap_or(600).max(1) as u32;
+                let img = crate::input::capture_screen_rgb(x, y, w, h).ok_or_else(|| {
+                    ActionError::Message("screen.capture: failed to capture".into())
+                })?;
+                write_png(&path, &img)?;
+                trace.push(format!("screen.capture:{id}"));
+            }
         }
         ActionNode::MouseDrag {
             id,
@@ -516,22 +562,28 @@ pub fn execute_catalog_action(
         }
         ActionNode::AppLaunch { id, path, args, .. } => {
             require_process(allow_process, "app.launch")?;
-            let path = env.interpolate(path);
-            let args: Vec<String> = args.iter().map(|a| env.interpolate(a)).collect();
-            std::process::Command::new(&path)
-                .args(&args)
-                .spawn()
-                .map_err(|e| ActionError::Message(format!("app.launch {path}: {e}")))?;
-            trace.push(format!("app.launch:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "app.launch", id) {
+                let path = env.interpolate(path);
+                let args: Vec<String> = args.iter().map(|a| env.interpolate(a)).collect();
+                std::process::Command::new(&path)
+                    .args(&args)
+                    .spawn()
+                    .map_err(|e| ActionError::Message(format!("app.launch {path}: {e}")))?;
+                trace.push(format!("app.launch:{id}"));
+            }
         }
         ActionNode::AppUrl { id, url, .. } => {
-            let url = env.interpolate(url);
-            open_url(&url)?;
-            trace.push(format!("app.url:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "app.url", id) {
+                let url = env.interpolate(url);
+                open_url(&url)?;
+                trace.push(format!("app.url:{id}"));
+            }
         }
         ActionNode::AppBeep { id, .. } => {
-            window_ops::beep();
-            trace.push(format!("app.beep:{id}"));
+            if !skip_host_in_dry_run(dry_run, bus, trace, "app.beep", id) {
+                window_ops::beep();
+                trace.push(format!("app.beep:{id}"));
+            }
         }
         ActionNode::SystemShutdown { id, .. } => {
             require_process(allow_process, "system.shutdown")?;
@@ -684,6 +736,9 @@ pub fn execute_catalog_action(
             mouse_move,
             ..
         } => {
+            if skip_host_in_dry_run(dry_run, bus, trace, "wait.user", id) {
+                return Ok(());
+            }
             let ms = timeout_ms.unwrap_or(60_000);
             let key_name = key
                 .as_ref()
@@ -1229,6 +1284,24 @@ fn require_process(allow: bool, kind: &str) -> Result<(), ActionError> {
         )));
     }
     Ok(())
+}
+
+fn skip_host_in_dry_run(
+    dry_run: bool,
+    bus: &crate::event_bus::EventBus,
+    trace: &mut Vec<String>,
+    label: &str,
+    id: &str,
+) -> bool {
+    if !dry_run {
+        return false;
+    }
+    bus.publish(crate::event_bus::EngineEvent::Log {
+        level: crate::event_bus::LogLevel::Info,
+        message: format!("dry-run skip {label}"),
+    });
+    trace.push(format!("{label}-dry:{id}"));
+    true
 }
 
 fn parse_button(s: &str) -> MouseButton {

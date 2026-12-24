@@ -2330,6 +2330,17 @@ fn export_macro_path(engine: State<'_, AppState>, path: String) -> Result<(), St
 }
 
 #[tauri::command]
+fn export_ahk_path(
+    engine: State<'_, AppState>,
+    path: String,
+) -> Result<caster_engine::AhkExportResult, String> {
+    let doc = engine
+        .loaded_macro()
+        .ok_or_else(|| "no macro loaded".to_string())?;
+    caster_engine::export_ahk_to_path(&doc, std::path::Path::new(&path))
+}
+
+#[tauri::command]
 fn import_clicker_preset_path(
     dir: State<'_, SettingsDir>,
     engine: State<'_, AppState>,
@@ -3615,6 +3626,7 @@ pub fn run() {
             import_macro_path,
             import_ahk_path,
             export_macro_path,
+            export_ahk_path,
             import_clicker_preset_path,
             export_clicker_preset_path,
             write_text_file,

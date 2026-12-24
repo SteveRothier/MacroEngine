@@ -39,8 +39,10 @@ Caster est une application Windows locale : autoclicker et séquenceur de macros
 - **Fonctions** : paramètres nommés, valeurs par défaut, variables de retour.
 - **En cas d’erreur** : arrêter, continuer, réessayer, réessayer après un délai, ou aller à un label — au niveau macro et, en option, par action. Confirmation avant arrêt / veille / suppression.
 - **Debugger** : pas à pas, reprendre, exécuter jusqu’à la sélection, exécuter un groupe, ignorer temporairement une étape ; points d’arrêt éventuellement conditionnels ; journal début / fin / durée / valeurs.
-- **Mode test** : exécute la macro sans injection réelle (`SendInput`).
-- **Input Lab** : modes Logique, Visuelle et Test réel ; scrub Bézier ; durée éditable ; pas à pas ; zones liées aux actions pixel / image / OCR.
+- **Mode test** : exécute la macro sans injection réelle (`SendInput`) ni effets hôte (fichiers, lancement, HTTP, dialogues, focus). Le filtre processus n’attend pas le premier plan. Un run réel journalise l’attente du filtre.
+- **Input Lab** : modes Logique, Visuelle et Test réel ; scrub Bézier ; durée éditable ; pas à pas ; zones liées aux actions pixel / image / OCR ; entraînement plein écran (Échap pour quitter).
+- **AHK** : import `.ahk` avec aperçu ; export `.ahk` du sous-ensemble Sleep / clic / déplacement / touches / texte.
+- **Packs** : export / import ZIP de macros et clickers (voir `docs/PACKS.md`).
 - **Panneau bas** : Journal, Variables, Chronologie, Comparer, Tests, Erreurs, Performances (moyenne et fréquence). Onglets masquables dans Paramètres.
 - **Arrêt** : F8 relâche les touches et boutons encore maintenus.
 

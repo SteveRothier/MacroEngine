@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Crosshair, FlaskConical, Monitor, Pause, Play, Square } from "lucide-react";
+import {
+  Crosshair,
+  FlaskConical,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Pause,
+  Play,
+  Square,
+} from "lucide-react";
 import { useT } from "../../i18n";
 import { pickScreenPointDetailed } from "../../pick";
 import type { ScreenGeomDto } from "../../clicker/clickerTypes";
@@ -124,6 +133,7 @@ export function MacroLabPanel({
   const [overlayOn, setOverlayOn] = useState(false);
   const [pathRef, setPathRef] = useState<LabPathReference | null>(null);
   const [trainOn, setTrainOn] = useState(false);
+  const [trainFullscreen, setTrainFullscreen] = useState(false);
   const [trainDrill, setTrainDrill] = useState<LabTrainDrill>("precision");
   const [labScene, setLabScene] = useState<LabSceneId>("blank");
   const [trainStore, setTrainStore] = useState<LabTrainStore | null>(null);
@@ -392,6 +402,22 @@ export function MacroLabPanel({
   }, [running]);
 
   useEffect(() => {
+    if (!open || !trainOn) setTrainFullscreen(false);
+  }, [open, trainOn]);
+
+  useEffect(() => {
+    if (!trainFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setTrainFullscreen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [trainFullscreen]);
+
+  useEffect(() => {
     if (!open) return;
     let cancelled = false;
     const tick = async () => {
@@ -531,7 +557,15 @@ export function MacroLabPanel({
   const total = Math.max(1, timeline.durationMs);
 
   return (
-    <aside className="macro-lab-panel" aria-label={t("macros.lab.title")}>
+    <aside
+      className={[
+        "macro-lab-panel",
+        trainFullscreen ? "is-train-fullscreen" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      aria-label={t("macros.lab.title")}
+    >
       <header className="macro-lab-panel-head">
         <div className="macro-lab-panel-title">
           <FlaskConical size={14} aria-hidden />
@@ -673,6 +707,38 @@ export function MacroLabPanel({
           <Crosshair size={14} aria-hidden />
           {t("macros.lab.trainToggle")}
         </button>
+        {trainOn ? (
+          <button
+            type="button"
+            className={[
+              "caster-btn caster-btn-ghost",
+              trainFullscreen ? "is-active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-pressed={trainFullscreen}
+            aria-label={
+              trainFullscreen
+                ? t("macros.lab.trainExitFullscreen")
+                : t("macros.lab.trainFullscreen")
+            }
+            title={
+              trainFullscreen
+                ? t("macros.lab.trainExitFullscreen")
+                : t("macros.lab.trainFullscreen")
+            }
+            onClick={() => setTrainFullscreen((v) => !v)}
+          >
+            {trainFullscreen ? (
+              <Minimize2 size={14} aria-hidden />
+            ) : (
+              <Maximize2 size={14} aria-hidden />
+            )}
+            {trainFullscreen
+              ? t("macros.lab.trainExitFullscreen")
+              : t("macros.lab.trainFullscreen")}
+          </button>
+        ) : null}
         {trainOn ? (
           <>
             <select
