@@ -293,7 +293,16 @@ export function makeAction(
         type: "var.datetime",
         destVar: "now",
         format: "%Y-%m-%d %H:%M:%S",
+        as: "string",
       };
+    case "var.copy":
+      return { id, type: "var.copy", from: "src", to: "dst" };
+    case "var.reset":
+      return { id, type: "var.reset", name: "n" };
+    case "var.convert":
+      return { id, type: "var.convert", name: "n", toType: "number" };
+    case "var.append":
+      return { id, type: "var.append", name: "list", value: "" };
     case "uia.click":
       return { id, type: "uia.click", windowTitle: "" };
     case "uia.setValue":

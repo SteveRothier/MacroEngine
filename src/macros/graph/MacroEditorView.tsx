@@ -53,10 +53,24 @@ import {
 } from "../macroEditorSessionCache";
 import {
   finishRunRecord,
+  noteActionFailed,
   noteStepEnd,
   noteStepStart,
   startRunRecord,
 } from "../runHistory";
+import {
+  confirmSensitiveLaunch,
+  seedVarsForMacro,
+} from "../launchGuards";
+import { RecordReviewDialog } from "../RecordReviewDialog";
+import {
+  mergeAppearancePrefs,
+  mergeAutomationPrefs,
+  mergeConfirmationsPrefs,
+  type AppearancePrefs,
+  type AutomationPrefs,
+  type ConfirmationsPrefs,
+} from "../../settings/settingsTypes";
 import { EditorPane } from "../../ui/shell";
 import { X } from "lucide-react";
 import { setLibraryItemTags } from "../../library/libraryItemTags";
@@ -106,12 +120,6 @@ import {
 } from "../../clicker/clickerTypes";
 import { MacroTitleBarTools } from "./MacroTitleBarTools";
 import { useTitleBarSlot } from "../../ui/shell/TitleBarContext";
-import {
-  mergeAutomationPrefs,
-  mergeConfirmationsPrefs,
-  type AutomationPrefs,
-  type ConfirmationsPrefs,
-} from "../../settings/settingsTypes";
 import { useT, type TFunction } from "../../i18n";
 import {
   DEFAULT_PROCESS_FILTER,
@@ -155,6 +163,7 @@ type Props = {
   active?: boolean;
   automationPrefs?: AutomationPrefs;
   confirmationsPrefs?: ConfirmationsPrefs;
+  appearancePrefs?: AppearancePrefs;
   /** Fused into MacroEditorBottomPanel (hides shell journal footer). */
   statusState?: import("../../ui/shell").StatusBarState;
   statusLabel?: string | null;
@@ -208,6 +217,7 @@ function MacroEditorViewImpl({
   active = true,
   automationPrefs: automationPrefsProp,
   confirmationsPrefs: confirmationsPrefsProp,
+  appearancePrefs: appearancePrefsProp,
   statusState = "idle",
   statusLabel = null,
   hotkeyHint = null,
@@ -218,6 +228,9 @@ function MacroEditorViewImpl({
   );
   const [confirmationsPrefs, setConfirmationsPrefs] = useState(() =>
     mergeConfirmationsPrefs(confirmationsPrefsProp),
+  );
+  const [appearancePrefs, setAppearancePrefs] = useState(() =>
+    mergeAppearancePrefs(appearancePrefsProp),
   );
   const toast = useToast();
   const [doc, setDoc] = useState<MacroDocument>(() => emptyMacro(macroId));
@@ -249,6 +262,8 @@ function MacroEditorViewImpl({
   const [recordPrefs, setRecordPrefs] = useState<RecordCapturePrefs>(() =>
     loadRecordCapturePrefs(),
   );
+  const [recordReview, setRecordReview] = useState<MacroAction[] | null>(null);
+  const recordFinalDocRef = useRef<MacroDocument | null>(null);
   const recordPrefsRef = useRef(recordPrefs);
   recordPrefsRef.current = recordPrefs;
   const [canUndo, setCanUndo] = useState(false);
@@ -322,6 +337,9 @@ function MacroEditorViewImpl({
   useEffect(() => {
     setConfirmationsPrefs(mergeConfirmationsPrefs(confirmationsPrefsProp));
   }, [confirmationsPrefsProp]);
+  useEffect(() => {
+    setAppearancePrefs(mergeAppearancePrefs(appearancePrefsProp));
+  }, [appearancePrefsProp]);
 
   useEffect(() => {
     void invoke<{
@@ -737,6 +755,7 @@ function MacroEditorViewImpl({
     let cancelled = false;
     let unAction: (() => void) | undefined;
     let unFinished: (() => void) | undefined;
+    let unFailed: (() => void) | undefined;
     let unRecord: (() => void) | undefined;
     let unEnv: (() => void) | undefined;
     const lastConditionRef = { current: null as string | null };
@@ -762,6 +781,26 @@ function MacroEditorViewImpl({
       }
       unAction = actionUn;
 
+      const failedUn = await listen<{
+        actionId: string;
+        path: number[];
+        errorKind: string;
+        message: string;
+        timestampMs: number;
+      }>("engine://action-failed", (e) => {
+        if (!activeRef.current) return;
+        const runId = activeRunIdRef.current;
+        if (runId) {
+          noteActionFailed(runId, {
+            actionId: e.payload.actionId,
+            path: e.payload.path ?? [],
+            errorKind: e.payload.errorKind,
+            message: e.payload.message,
+            timestampMs: e.payload.timestampMs,
+          });
+          bumpHistory();
+        }
+      });
       const finishedUn = await listen<{
         index: number;
         path?: number[];
@@ -792,11 +831,13 @@ function MacroEditorViewImpl({
         },
       );
       if (cancelled) {
+        failedUn();
         finishedUn();
         envUn();
         return;
       }
       unEnv = envUn;
+      unFailed = failedUn;
       if (cancelled) {
         finishedUn();
         return;
@@ -821,6 +862,7 @@ function MacroEditorViewImpl({
       cancelled = true;
       unAction?.();
       unFinished?.();
+      unFailed?.();
       unRecord?.();
       unEnv?.();
     };
@@ -978,6 +1020,25 @@ function MacroEditorViewImpl({
     [],
   );
 
+  const prepareLaunch = useCallback(
+    async (dry: boolean) => {
+      const confirmed = await confirmSensitiveLaunch({
+        dryRun: dry,
+        confirmPref: confirmationsPrefs.confirmSensitiveActions,
+        actions: docRef.current.actions,
+        title: t("macros.toast.confirmSensitiveTitle"),
+        message: t("macros.toast.confirmSensitiveMessage"),
+        confirmLabel: t("macros.toast.confirmSensitiveOk"),
+      });
+      if (!confirmed) return null;
+      return {
+        seedVars: seedVarsForMacro(macroIdRef.current),
+        confirmSensitive: !dry && confirmationsPrefs.confirmSensitiveActions,
+      };
+    },
+    [confirmationsPrefs.confirmSensitiveActions, t],
+  );
+
   const onPlay = useCallback(async () => {
     if (recording) return;
     const issues = validateMacroActions(docRef.current.actions, {
@@ -997,10 +1058,14 @@ function MacroEditorViewImpl({
       if (automationPrefs.autoSaveBeforeRun && !lockedRef.current) {
         await flushAutosave();
       }
+      const launch = await prepareLaunch(dryRun);
+      if (!launch) return;
       const st = await invoke<EngineStatus>("launch_saved_macro", {
         name: macroIdRef.current,
         dryRun,
         step: stepModeRef.current,
+        seedVars: launch.seedVars,
+        confirmSensitive: launch.confirmSensitive,
       });
       onStatus(st);
       const run = startRunRecord(macroIdRef.current, dryRun);
@@ -1025,6 +1090,7 @@ function MacroEditorViewImpl({
     automationPrefs.autoSaveBeforeRun,
     bumpHistory,
     dryRun,
+    prepareLaunch,
     stepMode,
     flushAutosave,
     focusValidationBanner,
@@ -1085,11 +1151,15 @@ function MacroEditorViewImpl({
           onStatus(st);
           return;
         }
+        const launch = await prepareLaunch(dryRun);
+        if (!launch) return;
         const st = await invoke<EngineStatus>("launch_saved_macro", {
           name: macroIdRef.current,
           dryRun,
           untilPath: opts.untilPath,
           groupPath: opts.groupPath,
+          seedVars: launch.seedVars,
+          confirmSensitive: launch.confirmSensitive,
         });
         onStatus(st);
         const run = startRunRecord(macroIdRef.current, dryRun);
@@ -1106,6 +1176,7 @@ function MacroEditorViewImpl({
       engineState,
       flushAutosave,
       onStatus,
+      prepareLaunch,
       recording,
       t,
       toast,
@@ -1120,10 +1191,14 @@ function MacroEditorViewImpl({
         return;
       }
       if (engineState !== "running") {
+        const launch = await prepareLaunch(dryRun);
+        if (!launch) return;
         const st = await invoke<EngineStatus>("launch_saved_macro", {
           name: macroIdRef.current,
           dryRun,
           step: true,
+          seedVars: launch.seedVars,
+          confirmSensitive: launch.confirmSensitive,
         });
         onStatus(st);
         const run = startRunRecord(macroIdRef.current, dryRun);
@@ -1133,7 +1208,7 @@ function MacroEditorViewImpl({
     } catch (e) {
       toast.error(errMessage(e, t("macros.toast.testFailed")));
     }
-  }, [bumpHistory, dryRun, engineState, onStatus, t, toast]);
+  }, [bumpHistory, dryRun, engineState, onStatus, prepareLaunch, t, toast]);
 
   const onRunFrom = useCallback(
     async (path: ActionPath) => {
@@ -1161,10 +1236,14 @@ function MacroEditorViewImpl({
         if (automationPrefs.autoSaveBeforeRun && !lockedRef.current) {
           await flushAutosave();
         }
+        const launch = await prepareLaunch(dryRun);
+        if (!launch) return;
         const st = await invoke<EngineStatus>("launch_saved_macro", {
           name: macroIdRef.current,
           fromPath: path,
           dryRun,
+          seedVars: launch.seedVars,
+          confirmSensitive: launch.confirmSensitive,
         });
         onStatus(st);
         const run = startRunRecord(macroIdRef.current, dryRun);
@@ -1199,6 +1278,7 @@ function MacroEditorViewImpl({
       flushAutosave,
       focusValidationBanner,
       onStatus,
+      prepareLaunch,
       recording,
       screenGeom,
       t,
@@ -1322,22 +1402,8 @@ function MacroEditorViewImpl({
         actions: [...recordBaseActionsRef.current, ...recorded],
       };
       applyRecordedDoc(preview);
-      const ok = window.confirm(
-        t("macros.toast.capturePreviewConfirm", { count: recorded.length }),
-      );
-      if (!ok) {
-        const restored = {
-          ...docRef.current,
-          actions: [...recordBaseActionsRef.current],
-        };
-        applyRecordedDoc(restored);
-        void persistNow(restored, macroIdRef.current).catch(() => {});
-        toast.success(t("macros.toast.captureDiscarded"));
-        return;
-      }
-      applyRecordedDoc(next);
-      void persistNow(next, macroIdRef.current).catch(() => {});
-      toast.success(t("macros.toast.captureApplied"));
+      recordFinalDocRef.current = next;
+      setRecordReview(recorded);
     } catch (e) {
       recordingRef.current = false;
       recordPreviewCountRef.current = -1;
@@ -2073,6 +2139,29 @@ function MacroEditorViewImpl({
                               Object.keys(map).length > 0 ? map : undefined,
                           });
                         }}
+                        visibleColumns={appearancePrefs.visibleColumns}
+                        actionOnErrorGoto={doc.actionOnErrorGoto}
+                        onActionOnErrorGoto={(actionId, next) => {
+                          const map = { ...(doc.actionOnErrorGoto ?? {}) };
+                          if (!next) delete map[actionId];
+                          else map[actionId] = next;
+                          updateDoc({
+                            ...doc,
+                            actionOnErrorGoto:
+                              Object.keys(map).length > 0 ? map : undefined,
+                          });
+                        }}
+                        actionMaxRetries={doc.actionMaxRetries}
+                        onActionMaxRetries={(actionId, next) => {
+                          const map = { ...(doc.actionMaxRetries ?? {}) };
+                          if (next == null) delete map[actionId];
+                          else map[actionId] = next;
+                          updateDoc({
+                            ...doc,
+                            actionMaxRetries:
+                              Object.keys(map).length > 0 ? map : undefined,
+                          });
+                        }}
                         actionRetryDelayMs={doc.actionRetryDelayMs}
                         onActionRetryDelay={(actionId, next) => {
                           const map = { ...(doc.actionRetryDelayMs ?? {}) };
@@ -2137,6 +2226,11 @@ function MacroEditorViewImpl({
                             engineState === "paused"
                           }
                           dryRun={dryRun}
+                          onRunSelected={
+                            selectedPath
+                              ? () => void onRunFrom(selectedPath)
+                              : undefined
+                          }
                           open={labOpen}
                           onOpenChange={setLabOpen}
                           onSelectPath={(path) => setSelectedPath(path)}
@@ -2182,6 +2276,7 @@ function MacroEditorViewImpl({
               hotkeyHint={hotkeyHint}
               paused={engineState === "paused"}
               selectedPath={selectedPath}
+              visibleTabs={appearancePrefs.bottomTabs}
               onDebugStep={() => void onDebugStep()}
               onDebugResume={() => void onResumeSession()}
               onDebugUntil={
@@ -2427,6 +2522,33 @@ function MacroEditorViewImpl({
               }
         }
       />
+      {recordReview ? (
+        <RecordReviewDialog
+          actions={recordReview}
+          onCancel={() => {
+            const restored = {
+              ...docRef.current,
+              actions: [...recordBaseActionsRef.current],
+            };
+            applyRecordedDoc(restored);
+            void persistNow(restored, macroIdRef.current).catch(() => {});
+            setRecordReview(null);
+            recordFinalDocRef.current = null;
+            toast.success(t("macros.toast.captureDiscarded"));
+          }}
+          onConfirm={(edited) => {
+            const next = {
+              ...(recordFinalDocRef.current ?? docRef.current),
+              actions: [...recordBaseActionsRef.current, ...edited],
+            };
+            applyRecordedDoc(next);
+            void persistNow(next, macroIdRef.current).catch(() => {});
+            setRecordReview(null);
+            recordFinalDocRef.current = null;
+            toast.success(t("macros.toast.captureApplied"));
+          }}
+        />
+      ) : null}
       <AhkImportPreviewDialog
         open={ahkPreview != null}
         preview={ahkPreview}

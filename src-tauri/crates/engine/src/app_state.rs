@@ -175,6 +175,10 @@ pub struct AppState {
     /// VM of the currently running macro (debugger step / until / group).
     active_vm: Arc<Mutex<Option<Arc<MacroVm>>>>,
     pending_debug: Arc<Mutex<MacroDebugLaunch>>,
+    /// Seed vars injected at the next macro start (profile initialVars).
+    pending_macro_seed: Arc<Mutex<Vec<(String, crate::schema::MacroValue)>>>,
+    confirm_sensitive_actions: Arc<AtomicBool>,
+    sensitive_bypass: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -238,6 +242,9 @@ impl AppState {
             pixel_capture: Arc::new(Mutex::new(None)),
             active_vm: Arc::new(Mutex::new(None)),
             pending_debug: Arc::new(Mutex::new(MacroDebugLaunch::default())),
+            pending_macro_seed: Arc::new(Mutex::new(Vec::new())),
+            confirm_sensitive_actions: Arc::new(AtomicBool::new(false)),
+            sensitive_bypass: Arc::new(AtomicBool::new(false)),
         };
         let worker = state.clone();
         let _ = std::thread::Builder::new()
@@ -714,6 +721,16 @@ impl AppState {
         if doc.actions.is_empty() {
             return Err("macro has no actions".into());
         }
+        if !dry_run
+            && self.confirm_sensitive_actions.load(Ordering::SeqCst)
+            && actions_have_sensitive(&doc.actions)
+            && !self.sensitive_bypass.swap(false, Ordering::SeqCst)
+        {
+            self.bus.publish(EngineEvent::NeedSensitiveConfirm {
+                name: doc.name.clone(),
+            });
+            return Err("confirmSensitiveRequired".into());
+        }
         let start_line = if dry_run {
             format!("Dry-run « {} » · aucune injection", doc.name)
         } else if via == "Jouer" {
@@ -772,6 +789,10 @@ impl AppState {
         }
         if let Some(path) = debug.group.clone() {
             vm.set_group_only(Some(path));
+        }
+        vm.set_dry_run(dry_run);
+        if let Ok(seed) = self.pending_macro_seed.lock() {
+            vm.set_seed_vars(seed.clone());
         }
         *self.active_vm.lock().expect("active vm") = Some(Arc::clone(&vm));
 
@@ -921,6 +942,18 @@ impl AppState {
 
     pub fn set_macro_debug_launch(&self, opts: MacroDebugLaunch) {
         *self.pending_debug.lock().expect("pending debug") = opts;
+    }
+
+    pub fn set_macro_seed(&self, seed: Vec<(String, crate::schema::MacroValue)>) {
+        *self.pending_macro_seed.lock().expect("seed") = seed;
+    }
+
+    pub fn set_confirm_sensitive_actions(&self, on: bool) {
+        self.confirm_sensitive_actions.store(on, Ordering::SeqCst);
+    }
+
+    pub fn confirm_sensitive_once(&self) {
+        self.sensitive_bypass.store(true, Ordering::SeqCst);
     }
 
     pub fn macro_debug_step(&self) -> Result<EngineState, String> {
@@ -2008,13 +2041,16 @@ impl AppState {
             .map(|a| (*a).clone())
             .unwrap_or_else(|| MacroDocument::new_empty("Recorded"));
         doc.schema_version = SCHEMA_VERSION_CURRENT;
-        if self
-            .record_options
-            .lock()
-            .map(|o| o.window_relative)
-            .unwrap_or(false)
-        {
-            doc.window_relative = true;
+        if let Ok(opts) = self.record_options.lock() {
+            if opts.reference_relative {
+                doc.coord_space = Some("reference".into());
+                doc.ref_x = Some(opts.ref_x);
+                doc.ref_y = Some(opts.ref_y);
+                doc.window_relative = false;
+            } else if opts.window_relative {
+                doc.window_relative = true;
+                doc.coord_space = Some("window".into());
+            }
         }
         if replace {
             doc.actions = recorded;
@@ -3035,9 +3071,19 @@ mod tests {
             kind: None,
             params: Vec::new(),
             retry_delay_ms: 250,
+            on_error_goto: None,
+            max_retries: 3,
+            max_repeat_iterations: 10_000,
+            param_defaults: Default::default(),
+            return_vars: Vec::new(),
+            coord_space: None,
+            ref_x: None,
+            ref_y: None,
             breakpoint_when: Default::default(),
             action_on_error: Default::default(),
             action_retry_delay_ms: Default::default(),
+            action_on_error_goto: Default::default(),
+            action_max_retries: Default::default(),
             window_relative: false,
             actions: vec![
                 ActionNode::Delay {
@@ -3082,9 +3128,19 @@ mod tests {
             kind: None,
             params: Vec::new(),
             retry_delay_ms: 250,
+            on_error_goto: None,
+            max_retries: 3,
+            max_repeat_iterations: 10_000,
+            param_defaults: Default::default(),
+            return_vars: Vec::new(),
+            coord_space: None,
+            ref_x: None,
+            ref_y: None,
             breakpoint_when: Default::default(),
             action_on_error: Default::default(),
             action_retry_delay_ms: Default::default(),
+            action_on_error_goto: Default::default(),
+            action_max_retries: Default::default(),
             window_relative: false,
             actions: vec![ActionNode::MouseClick {
                 id: "a1".into(),
@@ -3132,9 +3188,19 @@ mod tests {
             kind: None,
             params: Vec::new(),
             retry_delay_ms: 250,
+            on_error_goto: None,
+            max_retries: 3,
+            max_repeat_iterations: 10_000,
+            param_defaults: Default::default(),
+            return_vars: Vec::new(),
+            coord_space: None,
+            ref_x: None,
+            ref_y: None,
             breakpoint_when: Default::default(),
             action_on_error: Default::default(),
             action_retry_delay_ms: Default::default(),
+            action_on_error_goto: Default::default(),
+            action_max_retries: Default::default(),
             window_relative: false,
             actions: vec![
                 ActionNode::Delay {
@@ -3189,9 +3255,19 @@ mod tests {
             kind: None,
             params: Vec::new(),
             retry_delay_ms: 250,
+            on_error_goto: None,
+            max_retries: 3,
+            max_repeat_iterations: 10_000,
+            param_defaults: Default::default(),
+            return_vars: Vec::new(),
+            coord_space: None,
+            ref_x: None,
+            ref_y: None,
             breakpoint_when: Default::default(),
             action_on_error: Default::default(),
             action_retry_delay_ms: Default::default(),
+            action_on_error_goto: Default::default(),
+            action_max_retries: Default::default(),
             window_relative: false,
             actions: vec![ActionNode::Delay {
                 id: "d0".into(),
@@ -3357,4 +3433,34 @@ mod tests {
         );
         assert_eq!(app.state(), EngineState::Idle);
     }
+}
+
+fn actions_have_sensitive(actions: &[ActionNode]) -> bool {
+    for a in actions {
+        match a {
+            ActionNode::SystemShutdown { .. }
+            | ActionNode::SystemSleep { .. }
+            | ActionNode::FileDelete { .. }
+            | ActionNode::FolderDelete { .. } => return true,
+            ActionNode::ControlIf {
+                then, else_branch, ..
+            } => {
+                if actions_have_sensitive(then) || actions_have_sensitive(else_branch) {
+                    return true;
+                }
+            }
+            ActionNode::ControlWhile { body, .. } | ActionNode::MetaGroup { actions: body, .. } => {
+                if actions_have_sensitive(body) {
+                    return true;
+                }
+            }
+            ActionNode::ClickLoop { actions: body, .. } => {
+                if actions_have_sensitive(body) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }

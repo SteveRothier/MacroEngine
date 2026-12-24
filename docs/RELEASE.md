@@ -1,5 +1,15 @@
 # Notes de version — Caster
 
+## Phase 45
+
+- Schéma macro **v13** : `onError` goto, `maxRetries`, actions `var.copy` / `var.reset` / `var.convert` / `var.append`, contrat fonction (`paramDefaults`, `returnVars`), coords de référence
+- Erreurs structurées (`ActionFailed`) et confirmation des actions système sensibles
+- Variables de profil injectées au lancement ; activation de profil au premier plan
+- Recorder : arrondi, relatif référence, délais courts, échantillonnage, dialogue d’édition
+- Input Lab : modes Logique / Visuelle / Test réel, scrub Bézier, accélération, pas à pas
+- Diagnostic : onglet Tests, masquage d’onglets, moyenne / fréquence, écarts comparateur
+- Colonnes visibles du tableau d’actions
+
 ## Phase 39
 
 - Schéma macro **v12** : modificateur Win, maintien `key.tap`, vitesse `text.type`, `onError` par action, variables listes/JSON, déclencheurs fermeture process / image / événement interne

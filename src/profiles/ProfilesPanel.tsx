@@ -64,6 +64,7 @@ export function ProfilesPanel() {
   const { profiles, activeId, refresh } = useProfiles();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [macros, setMacros] = useState<LibraryPick[]>([]);
+  const [clickers, setClickers] = useState<LibraryPick[]>([]);
   const [draft, setDraft] = useState<AppProfile | null>(null);
   const [appsText, setAppsText] = useState("");
   const [varsText, setVarsText] = useState("");
@@ -72,7 +73,10 @@ export function ProfilesPanel() {
     () => new Set(macros.map((m) => m.id)),
     [macros],
   );
-  const knownClickerIds = useMemo(() => new Set<string>(), []);
+  const knownClickerIds = useMemo(
+    () => new Set(clickers.map((c) => c.id)),
+    [clickers],
+  );
   const existingProfileIds = useMemo(
     () => new Set(profiles.map((p) => p.id)),
     [profiles],
@@ -95,6 +99,11 @@ export function ProfilesPanel() {
             name: x.name || x.id,
           })),
         );
+      });
+    void invoke<string[]>("list_clicker_presets")
+      .catch(() => [] as string[])
+      .then((ids) => {
+        setClickers(ids.map((id) => ({ id, name: id })));
       });
   }, []);
 
@@ -513,6 +522,49 @@ export function ProfilesPanel() {
                   )}
                 </div>
               </fieldset>
+
+              <fieldset className="caster-profiles-assoc">
+                <legend>{t("profiles.clickers")}</legend>
+                <div className="caster-profiles-checks">
+                  {clickers.length === 0 ? (
+                    <p className="caster-profiles-empty">{t("profiles.noClickers")}</p>
+                  ) : (
+                    clickers.map((c) => (
+                      <label key={c.id} className="caster-profiles-check">
+                        <input
+                          type="checkbox"
+                          checked={draft.clickerPresetIds.includes(c.id)}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              clickerPresetIds: toggleId(
+                                draft.clickerPresetIds,
+                                c.id,
+                                e.target.checked,
+                              ),
+                            })
+                          }
+                        />
+                        <span>{c.name}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </fieldset>
+
+              <label className="caster-profiles-check">
+                <input
+                  type="checkbox"
+                  checked={draft.autoActivate === true}
+                  onChange={(e) =>
+                    setDraft({ ...draft, autoActivate: e.target.checked })
+                  }
+                />
+                <span>{t("profiles.autoActivate")}</span>
+              </label>
+              <span className="caster-settings-group-hint">
+                {t("profiles.autoActivateHint")}
+              </span>
 
               <label className="caster-field">
                 <span>{t("profiles.initialVars")}</span>

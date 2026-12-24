@@ -7,6 +7,7 @@ export type AppProfile = {
   clickerPresetIds: string[];
   initialVars?: Record<string, string>;
   enabled: boolean;
+  autoActivate?: boolean;
 };
 
 export function emptyProfile(name = "Nouveau profil"): AppProfile {
@@ -49,5 +50,6 @@ export function sanitizeProfile(raw: unknown): AppProfile | null {
           )
         : {},
     enabled: o.enabled === true,
+    autoActivate: o.autoActivate === true,
   };
 }

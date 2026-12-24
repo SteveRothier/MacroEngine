@@ -36,4 +36,12 @@ describe("analyzeLabPath", () => {
     expect(a.segments[0]!.distancePx).toBe(300);
     expect(a.segments[1]!.distancePx).toBe(400);
   });
+
+  it("computes acceleration between segments", () => {
+    const points = [pt("a", 0, 0, 1), pt("b", 100, 0, 2), pt("c", 300, 0, 3)];
+    const a = analyzeLabPath(points, [100, 100]);
+    expect(a.segments[0]!.speedPxPerSec).toBe(1000);
+    expect(a.segments[1]!.speedPxPerSec).toBe(2000);
+    expect(a.segments[1]!.accelPxPerSec2).toBeGreaterThan(0);
+  });
 });

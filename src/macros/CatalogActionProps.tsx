@@ -1128,6 +1128,101 @@ export function CatalogActionProps({
     );
   }
 
+  if (action.type === "var.copy") {
+    return (
+      <Section>
+        <Field label={t("macros.params.varFrom")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.from}
+            onChange={(e) => onChange({ ...action, from: e.target.value })}
+          />
+        </Field>
+        <Field label={t("macros.params.varTo")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.to}
+            onChange={(e) => onChange({ ...action, to: e.target.value })}
+          />
+        </Field>
+      </Section>
+    );
+  }
+
+  if (action.type === "var.reset") {
+    return (
+      <Section>
+        <Field label={t("macros.params.varName")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.name}
+            onChange={(e) => onChange({ ...action, name: e.target.value })}
+          />
+        </Field>
+      </Section>
+    );
+  }
+
+  if (action.type === "var.convert") {
+    return (
+      <Section>
+        <Field label={t("macros.params.varName")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.name}
+            onChange={(e) => onChange({ ...action, name: e.target.value })}
+          />
+        </Field>
+        <Field label={t("macros.params.toType")}>
+          <Select
+            value={action.toType}
+            disabled={disabled}
+            options={[
+              { value: "string", label: "String" },
+              { value: "number", label: "Number" },
+              { value: "bool", label: "Bool" },
+              { value: "list", label: "List" },
+              { value: "object", label: "Object" },
+              { value: "date", label: "Date" },
+            ]}
+            onChange={(v) => onChange({ ...action, toType: v })}
+          />
+        </Field>
+      </Section>
+    );
+  }
+
+  if (action.type === "var.append") {
+    return (
+      <Section>
+        <Field label={t("macros.params.varName")}>
+          <input
+            type="text"
+            disabled={disabled}
+            value={action.name}
+            onChange={(e) => onChange({ ...action, name: e.target.value })}
+          />
+        </Field>
+        <Field label={t("macros.params.varValue")} full>
+          <input
+            type="text"
+            disabled={disabled}
+            value={
+              typeof action.value === "string"
+                ? action.value
+                : JSON.stringify(action.value)
+            }
+            onChange={(e) => onChange({ ...action, value: e.target.value })}
+          />
+        </Field>
+      </Section>
+    );
+  }
+
   if (action.type === "var.datetime") {
     return (
       <Section>
@@ -1145,6 +1240,22 @@ export function CatalogActionProps({
             disabled={disabled}
             value={action.format ?? "%Y-%m-%d %H:%M:%S"}
             onChange={(e) => onChange({ ...action, format: e.target.value })}
+          />
+        </Field>
+        <Field label={t("macros.params.dateAs")}>
+          <Select
+            value={action.as ?? "string"}
+            disabled={disabled}
+            options={[
+              { value: "string", label: t("macros.params.dateAsString") },
+              { value: "number", label: t("macros.params.dateAsNumber") },
+            ]}
+            onChange={(v) =>
+              onChange({
+                ...action,
+                as: v === "number" ? "number" : "string",
+              })
+            }
           />
         </Field>
       </Section>

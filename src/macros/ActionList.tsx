@@ -197,14 +197,19 @@ type Props = {
   ) => void;
   actionOnError?: Record<
     string,
-    "stop" | "continue" | "retry" | "retryDelay"
+    "stop" | "continue" | "retry" | "retryDelay" | "goto"
   >;
   onActionOnError?: (
     actionId: string,
-    next: "stop" | "continue" | "retry" | "retryDelay" | undefined,
+    next: "stop" | "continue" | "retry" | "retryDelay" | "goto" | undefined,
   ) => void;
+  visibleColumns?: Array<"index" | "command" | "value" | "code" | "comment">;
   actionRetryDelayMs?: Record<string, number>;
   onActionRetryDelay?: (actionId: string, next: number | undefined) => void;
+  actionOnErrorGoto?: Record<string, string>;
+  onActionOnErrorGoto?: (actionId: string, next: string | undefined) => void;
+  actionMaxRetries?: Record<string, number>;
+  onActionMaxRetries?: (actionId: string, next: number | undefined) => void;
   onInsertBefore?: (path: ActionPath, kind: MacroAction["type"]) => void;
   onInsertAfter?: (path: ActionPath, kind: MacroAction["type"]) => void;
   onPasteAfter?: (path: ActionPath, action: MacroAction | MacroAction[]) => void;
@@ -1259,6 +1264,11 @@ export function ActionList({
   onActionOnError,
   actionRetryDelayMs,
   onActionRetryDelay,
+  actionOnErrorGoto,
+  onActionOnErrorGoto,
+  actionMaxRetries,
+  onActionMaxRetries,
+  visibleColumns,
   onInsertBefore,
   onInsertAfter,
   onPasteAfter,
@@ -3123,6 +3133,18 @@ export function ActionList({
                 ? (next) => onActionRetryDelay(action.id, next)
                 : undefined
             }
+            actionOnErrorGoto={actionOnErrorGoto?.[action.id]}
+            onActionOnErrorGotoChange={
+              onActionOnErrorGoto
+                ? (next) => onActionOnErrorGoto(action.id, next)
+                : undefined
+            }
+            actionMaxRetries={actionMaxRetries?.[action.id]}
+            onActionMaxRetriesChange={
+              onActionMaxRetries
+                ? (next) => onActionMaxRetries(action.id, next)
+                : undefined
+            }
             onApply={commitDisclosure}
             onReset={resetDisclosure}
             onCancel={cancelDisclosure}
@@ -3156,6 +3178,21 @@ export function ActionList({
           "action-list",
           "action-list-dense",
           "action-list--listview",
+          visibleColumns && !visibleColumns.includes("index")
+            ? "hide-col-index"
+            : "",
+          visibleColumns && !visibleColumns.includes("command")
+            ? "hide-col-command"
+            : "",
+          visibleColumns && !visibleColumns.includes("value")
+            ? "hide-col-value"
+            : "",
+          visibleColumns && !visibleColumns.includes("code")
+            ? "hide-col-code"
+            : "",
+          visibleColumns && !visibleColumns.includes("comment")
+            ? "hide-col-comment"
+            : "",
           dragFrom != null ? "is-dragging" : "",
           marqueeBox ? "is-marquee" : "",
         ]

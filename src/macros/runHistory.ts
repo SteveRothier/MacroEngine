@@ -7,6 +7,18 @@ export type RunStepRecord = {
   ok?: boolean;
   detail?: string;
   condition?: string;
+  errorKind?: string;
+  errorMessage?: string;
+  failedAt?: number;
+  actionId?: string;
+};
+
+export type RunFailureRecord = {
+  actionId: string;
+  path: number[];
+  errorKind: string;
+  message: string;
+  timestampMs: number;
 };
 
 export type MacroRunSummary = {
@@ -21,6 +33,7 @@ export type MacroRunSummary = {
   stepsTotal: number;
   steps: RunStepRecord[];
   logs?: string[];
+  failures?: RunFailureRecord[];
 };
 
 const STORAGE_KEY = "caster.macro.runHistory";
@@ -135,6 +148,32 @@ export function noteStepEnd(
   run.stepsOk = steps.filter((s) => s.ok === true).length;
   run.stepsFail = steps.filter((s) => s.ok === false).length;
   run.stepsTotal = steps.length;
+  all[idx] = run;
+  saveAll(all);
+  return run;
+}
+
+export function noteActionFailed(
+  runId: string,
+  failure: RunFailureRecord,
+): MacroRunSummary | null {
+  const all = loadAll();
+  const idx = all.findIndex((r) => r.id === runId);
+  if (idx < 0) return null;
+  const run = { ...all[idx]! };
+  run.failures = [...(run.failures ?? []), failure];
+  const key = failure.path.join(".");
+  run.steps = run.steps.map((s) =>
+    s.path.join(".") === key
+      ? {
+          ...s,
+          errorKind: failure.errorKind,
+          errorMessage: failure.message,
+          failedAt: failure.timestampMs,
+          actionId: failure.actionId,
+        }
+      : s,
+  );
   all[idx] = run;
   saveAll(all);
   return run;

@@ -19,6 +19,7 @@ import {
   type LabPathReference,
 } from "./compareLabPaths";
 import { extractLabPath, labPointAtPath } from "./extractLabPath";
+import { zonesFromMacroActions } from "./labDetectZones";
 import { buildLabTimeline, keysAt, scrubAt } from "./buildLabTimeline";
 import { clearLabOverlay, pushLabOverlayFrame, setLabOverlayVisible } from "./labOverlay";
 import { LabPathCanvas } from "./LabPathCanvas";
@@ -55,7 +56,10 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onChangeAction?: (path: ActionPath, next: MacroAction) => void;
   onSelectPath?: (path: ActionPath) => void;
+  onRunSelected?: () => void;
 };
+
+type LabMode = "logic" | "visual" | "real";
 
 type Speed = 0.25 | 1 | 2;
 
@@ -108,10 +112,12 @@ export function MacroLabPanel({
   onOpenChange,
   onChangeAction,
   onSelectPath,
+  onRunSelected,
 }: Props) {
   const t = useT();
   const points = useMemo(() => extractLabPath(actions), [actions]);
   const timeline = useMemo(() => buildLabTimeline(actions), [actions]);
+  const [labMode, setLabMode] = useState<LabMode>("logic");
   const [playheadMs, setPlayheadMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>(1);
@@ -530,11 +536,14 @@ export function MacroLabPanel({
         <div className="macro-lab-panel-title">
           <FlaskConical size={14} aria-hidden />
           <strong>{t("macros.lab.title")}</strong>
-          {dryRun || running ? (
-            <span className="macro-lab-sim-badge">
-              {t("macros.lab.simulation")}
-            </span>
-          ) : scrubbing ? (
+          <span className="macro-lab-sim-badge">
+            {labMode === "logic"
+              ? t("macros.lab.modeLogic")
+              : labMode === "visual"
+                ? t("macros.lab.modeVisual")
+                : t("macros.lab.modeReal")}
+          </span>
+          {scrubbing ? (
             <span className="macro-lab-sim-badge">
               {t("macros.lab.scrubBadge")}
             </span>
@@ -578,6 +587,19 @@ export function MacroLabPanel({
         >
           {t("macros.lab.addZone")}
         </button>
+        <button
+          type="button"
+          className="caster-btn caster-btn-ghost"
+          onClick={() => {
+            const linked = zonesFromMacroActions(actions);
+            setDetectZones((z) => [
+              ...z,
+              ...linked.map(({ x, y, w, h }) => ({ x, y, w, h })),
+            ]);
+          }}
+        >
+          {t("macros.lab.linkedZones")}
+        </button>
         {detectZones.length > 0 ? (
           <button
             type="button"
@@ -588,13 +610,52 @@ export function MacroLabPanel({
           </button>
         ) : null}
       </div>
+      <div className="macro-lab-mode-bar" role="tablist">
+        {(["logic", "visual", "real"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className={[
+              "caster-btn caster-btn-ghost",
+              labMode === mode ? "is-active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            onClick={() => {
+              setLabMode(mode);
+              if (mode === "visual") setOverlayOn(true);
+              if (mode === "logic") setOverlayOn(false);
+            }}
+          >
+            {mode === "logic"
+              ? t("macros.lab.modeLogic")
+              : mode === "visual"
+                ? t("macros.lab.modeVisual")
+                : t("macros.lab.modeReal")}
+          </button>
+        ))}
+      </div>
       <p className="macro-lab-lead">
         {trainOn
           ? t("macros.lab.trainLead")
-          : dryRun
-            ? t("macros.lab.dryRunLead")
-            : t("macros.lab.previewLead")}
+          : labMode === "visual"
+            ? t("macros.lab.modeVisualHint")
+            : labMode === "real"
+              ? t("macros.lab.modeRealHint")
+              : dryRun
+                ? t("macros.lab.dryRunLead")
+                : t("macros.lab.previewLead")}
       </p>
+      {labMode === "real" && onRunSelected ? (
+        <button
+          type="button"
+          className="caster-btn"
+          disabled={running}
+          onClick={() => onRunSelected()}
+        >
+          {t("macros.lab.runSelected")}
+        </button>
+      ) : null}
       <div className="macro-lab-train-bar">
         <button
           type="button"
@@ -812,6 +873,40 @@ export function MacroLabPanel({
             <button
               type="button"
               className="caster-btn caster-btn-ghost"
+              disabled={running || timeline.events.length === 0}
+              aria-label={t("macros.lab.stepPrev")}
+              title={t("macros.lab.stepPrev")}
+              onClick={() => {
+                setPlaying(false);
+                const marks = timeline.events
+                  .filter((e) => e.keyPhase !== "hold")
+                  .map((e) => e.t0);
+                const prev = [...marks].reverse().find((t0) => t0 < playheadMs - 0.5);
+                setPlayheadMs(prev ?? 0);
+              }}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              disabled={running || timeline.events.length === 0}
+              aria-label={t("macros.lab.stepNext")}
+              title={t("macros.lab.stepNext")}
+              onClick={() => {
+                setPlaying(false);
+                const marks = timeline.events
+                  .filter((e) => e.keyPhase !== "hold")
+                  .map((e) => e.t0);
+                const next = marks.find((t0) => t0 > playheadMs + 0.5);
+                setPlayheadMs(next ?? timeline.durationMs);
+              }}
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
               disabled={running}
               aria-label={t("macros.lab.stop")}
               title={t("macros.lab.stop")}
@@ -891,6 +986,11 @@ export function MacroLabPanel({
                   n: pathAnalysis.speedPxPerSec,
                 })}`
               : null}
+            {activeSeg && activeSeg.accelPxPerSec2 !== 0
+              ? ` · ${t("macros.lab.trajAccel", {
+                  n: activeSeg.accelPxPerSec2,
+                })}`
+              : null}
           </span>
           {pathAnalysis.segments.length > 0 ? (
             <span className="macro-lab-traj-segs">
@@ -961,6 +1061,23 @@ export function MacroLabPanel({
                 </button>
               ) : null}
             </span>
+          ) : null}
+          {editMove && editPath && onChangeAction ? (
+            <label className="macro-lab-duration">
+              <span>{t("macros.lab.durationEdit")}</span>
+              <input
+                type="number"
+                min={0}
+                value={editMove.durationMs ?? 300}
+                onChange={(e) =>
+                  onChangeAction(editPath, {
+                    ...editMove,
+                    durationMs: Math.max(0, Number(e.target.value) || 0),
+                    curve: editMove.curve ?? defaultCurve(editFrom ?? { x: 0, y: 0 }, editTo ?? { x: 0, y: 0 }),
+                  })
+                }
+              />
+            </label>
           ) : null}
           {pathCompare ? (
             <span className="macro-lab-traj-delta">

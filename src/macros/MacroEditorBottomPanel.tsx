@@ -21,6 +21,7 @@ type TabId =
   | "variables"
   | "timeline"
   | "compare"
+  | "tests"
   | "errors"
   | "perf";
 
@@ -33,8 +34,7 @@ function loadStored(): Stored {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { open: false, height: 180, tab: "journal" };
     const parsed = JSON.parse(raw) as Partial<Stored>;
-    let tab = (parsed.tab as string) || "journal";
-    if (tab === "tests") tab = "compare";
+    const tab = (parsed.tab as string) || "journal";
     return {
       open: Boolean(parsed.open),
       height: Math.max(120, Math.min(420, Number(parsed.height) || 180)),
@@ -83,6 +83,7 @@ type Props = {
   onDebugUntil?: () => void;
   onDebugGroup?: () => void;
   onDebugSkip?: () => void;
+  visibleTabs?: string[];
 };
 
 export function MacroEditorBottomPanel({
@@ -108,6 +109,7 @@ export function MacroEditorBottomPanel({
   onDebugUntil,
   onDebugGroup,
   onDebugSkip,
+  visibleTabs,
 }: Props) {
   const t = useT();
   const timerLabel = useRunSessionTimer();
@@ -181,11 +183,48 @@ export function MacroEditorBottomPanel({
     { id: "variables", label: t("macros.bottomPanel.variables") },
     { id: "timeline", label: t("macros.bottomPanel.timeline") },
     { id: "compare", label: t("macros.bottomPanel.compare") },
+    { id: "tests", label: t("macros.bottomPanel.tests") },
     { id: "errors", label: t("macros.bottomPanel.errors") },
     { id: "perf", label: t("macros.bottomPanel.perf") },
-  ];
+  ].filter((item): item is { id: TabId; label: string } =>
+    !visibleTabs || visibleTabs.includes(item.id),
+  );
 
   const errorIssues = issues.filter((i) => i.severity === "error");
+  const runFailures = selectedRun?.failures ?? [];
+  const testsRuns = history.filter((r) => r.dryRun);
+  const perfAvg =
+    history.filter((r) => r.durationMs != null).length > 0
+      ? Math.round(
+          history
+            .filter((r) => r.durationMs != null)
+            .reduce((s, r) => s + (r.durationMs ?? 0), 0) /
+            history.filter((r) => r.durationMs != null).length,
+        )
+      : null;
+  const perfFreq =
+    history.length >= 2
+      ? Math.round(
+          (history.length /
+            Math.max(
+              1 / 60,
+              (history[0]!.startedAt - history[history.length - 1]!.startedAt) /
+                60000,
+            )) *
+            10,
+        ) / 10
+      : null;
+  const divergentOnB = useMemo(() => {
+    if (!compareDiff || !compareB) return new Set<string>();
+    if (selectedRun?.id !== compareB) return new Set<string>();
+    return new Set(
+      compareDiff.rows.filter((r) => r.divergent).map((r) => r.pathLabel),
+    );
+  }, [compareDiff, compareB, selectedRun?.id]);
+  const journalDiffNeedles = useMemo(() => {
+    if (!compareDiff) return [] as string[];
+    return compareDiff.rows.filter((r) => r.divergent).map((r) => r.pathLabel);
+  }, [compareDiff]);
 
   const runSelect = (
     <label className="macro-editor-bottom-run-select">
@@ -249,6 +288,7 @@ export function MacroEditorBottomPanel({
                 lines={journalLines}
                 onClear={onClearJournal ?? (() => undefined)}
                 highlightNeedle={journalHighlight}
+                highlightNeedles={journalDiffNeedles}
               />
             ) : null}
             {tab === "variables" ? (
@@ -266,13 +306,16 @@ export function MacroEditorBottomPanel({
                     {selectedRun.steps.map((step, i) => (
                       <li
                         key={`${step.pathLabel}-${i}`}
-                        className={
+                        className={[
                           step.ok === false
                             ? "is-fail"
                             : step.ok
                               ? "is-ok"
-                              : ""
-                        }
+                              : "",
+                          divergentOnB.has(step.pathLabel) ? "is-divergent" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
                       >
                         <strong>{step.pathLabel}</strong>
                         <span>
@@ -288,6 +331,9 @@ export function MacroEditorBottomPanel({
                               : "—"}
                           {step.detail ? ` · ${step.detail}` : ""}
                           {step.condition ? ` · ${step.condition}` : ""}
+                          {divergentOnB.has(step.pathLabel)
+                            ? ` · ${t("macros.bottomPanel.compareDiffMark")}`
+                            : ""}
                         </span>
                       </li>
                     ))}
@@ -432,6 +478,37 @@ export function MacroEditorBottomPanel({
                 )}
               </div>
             ) : null}
+            {tab === "tests" ? (
+              <div className="macro-editor-bottom-tests">
+                {testsRuns.length === 0 ? (
+                  <p className="macro-editor-bottom-stub">
+                    {t("macros.bottomPanel.testsEmpty")}
+                  </p>
+                ) : (
+                  <ul className="macro-editor-bottom-timeline-list">
+                    {testsRuns.map((r) => (
+                      <li
+                        key={r.id}
+                        className={r.stepsFail > 0 ? "is-fail" : "is-ok"}
+                      >
+                        <strong>{formatTime(r.startedAt)}</strong>
+                        <span>
+                          {r.durationMs != null ? `${r.durationMs} ms` : "…"}
+                        </span>
+                        <span>
+                          {r.stepsFail > 0
+                            ? t("macros.bottomPanel.stepFail")
+                            : t("macros.bottomPanel.stepOk")}
+                          {r.logs && r.logs.length > 0
+                            ? ` · ${r.logs.slice(-1)[0]}`
+                            : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
             {tab === "perf" ? (
               <div className="macro-editor-bottom-perf">
                 {runSelect}
@@ -464,6 +541,16 @@ export function MacroEditorBottomPanel({
                       <dt>{t("macros.bottomPanel.perfFail")}</dt>
                       <dd>{selectedRun.stepsFail}</dd>
                     </div>
+                    <div>
+                      <dt>{t("macros.bottomPanel.perfAvg")}</dt>
+                      <dd>{perfAvg != null ? `${perfAvg} ms` : "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("macros.bottomPanel.perfFreq")}</dt>
+                      <dd>
+                        {perfFreq != null ? `${perfFreq} / min` : "—"}
+                      </dd>
+                    </div>
                   </dl>
                   <ul className="macro-editor-bottom-timeline-list">
                     {[...selectedRun.steps]
@@ -488,27 +575,59 @@ export function MacroEditorBottomPanel({
               </div>
             ) : null}
             {tab === "errors" ? (
-              errorIssues.length === 0 ? (
+              errorIssues.length === 0 && runFailures.length === 0 ? (
                 <p className="macro-editor-bottom-stub">
                   {t("macros.bottomPanel.errorsEmpty")}
                 </p>
               ) : (
-                <ul className="macro-editor-bottom-errors">
-                  {errorIssues.map((issue) => (
-                    <li key={issue.id}>
-                      <button
-                        type="button"
-                        className="macro-editor-bottom-error-btn"
-                        onClick={() => onSelectIssue?.(issue)}
-                      >
-                        <strong>{issue.pathKey || "—"}</strong>
-                        <span>
-                          {t(issue.messageKey, issue.messageParams)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  {runSelect}
+                  <ul className="macro-editor-bottom-errors">
+                    {runFailures.map((fail, i) => (
+                      <li key={`${fail.actionId}-${i}`}>
+                        <button
+                          type="button"
+                          className="macro-editor-bottom-error-btn"
+                          onClick={() =>
+                            fail.path.length > 0 && onSelectPath?.(fail.path)
+                          }
+                        >
+                          <strong>
+                            {t("macros.bottomPanel.errorAction")} {fail.actionId}
+                          </strong>
+                          <span>
+                            {t("macros.bottomPanel.errorPath")}{" "}
+                            {fail.path.join(".") || "—"}
+                          </span>
+                          <span>
+                            {t("macros.bottomPanel.errorKind")} {fail.errorKind}
+                          </span>
+                          <span>
+                            {t("macros.bottomPanel.errorMessage")} {fail.message}
+                          </span>
+                          <span>
+                            {t("macros.bottomPanel.errorTime")}{" "}
+                            {formatTime(fail.timestampMs)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                    {errorIssues.map((issue) => (
+                      <li key={issue.id}>
+                        <button
+                          type="button"
+                          className="macro-editor-bottom-error-btn"
+                          onClick={() => onSelectIssue?.(issue)}
+                        >
+                          <strong>{issue.pathKey || "—"}</strong>
+                          <span>
+                            {t(issue.messageKey, issue.messageParams)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )
             ) : null}
           </div>
@@ -664,9 +783,10 @@ export function MacroEditorBottomPanel({
               }
             >
               {item.label}
-              {item.id === "errors" && errorIssues.length > 0 ? (
+              {item.id === "errors" &&
+              errorIssues.length + runFailures.length > 0 ? (
                 <span className="macro-editor-bottom-tab-badge">
-                  {errorIssues.length}
+                  {errorIssues.length + runFailures.length}
                 </span>
               ) : null}
             </button>

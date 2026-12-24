@@ -197,8 +197,18 @@ pub struct MacroVm {
     last_condition: Mutex<Option<String>>,
     action_on_error: Mutex<HashMap<String, MacroOnError>>,
     action_retry_delay_ms: Mutex<HashMap<String, u64>>,
+    action_on_error_goto: Mutex<HashMap<String, String>>,
+    action_max_retries: Mutex<HashMap<String, u32>>,
+    on_error_goto: Mutex<Option<String>>,
+    max_retries: Mutex<u32>,
+    max_repeat_iterations: Mutex<u32>,
+    goto_hops: Mutex<u32>,
+    dry_run: Mutex<bool>,
+    seed_vars: Mutex<Vec<(String, MacroValue)>>,
     session_skip: Mutex<HashSet<String>>,
     window_relative: Mutex<bool>,
+    coord_space: Mutex<Option<String>>,
+    ref_xy: Mutex<(i32, i32)>,
 }
 
 impl MacroVm {
@@ -282,19 +292,57 @@ impl MacroVm {
             last_condition: Mutex::new(None),
             action_on_error: Mutex::new(HashMap::new()),
             action_retry_delay_ms: Mutex::new(HashMap::new()),
+            action_on_error_goto: Mutex::new(HashMap::new()),
+            action_max_retries: Mutex::new(HashMap::new()),
+            on_error_goto: Mutex::new(None),
+            max_retries: Mutex::new(3),
+            max_repeat_iterations: Mutex::new(10_000),
+            goto_hops: Mutex::new(0),
+            dry_run: Mutex::new(false),
+            seed_vars: Mutex::new(Vec::new()),
             session_skip: Mutex::new(HashSet::new()),
             window_relative: Mutex::new(false),
+            coord_space: Mutex::new(None),
+            ref_xy: Mutex::new((0, 0)),
         }
     }
 
     fn map_window_xy(&self, x: i32, y: i32) -> (i32, i32) {
-        if !*self.window_relative.lock().expect("window rel") {
-            return (x, y);
+        let space = self
+            .coord_space
+            .lock()
+            .expect("coord space")
+            .clone()
+            .unwrap_or_else(|| {
+                if *self.window_relative.lock().expect("window rel") {
+                    "window".into()
+                } else {
+                    "absolute".into()
+                }
+            });
+        match space.as_str() {
+            "reference" => {
+                let (ox, oy) = *self.ref_xy.lock().expect("ref xy");
+                (x + ox, y + oy)
+            }
+            "window" => match crate::input::foreground_window_origin() {
+                Some((ox, oy)) => (x + ox, y + oy),
+                None => (x, y),
+            },
+            _ => (x, y),
         }
-        match crate::input::foreground_window_origin() {
-            Some((ox, oy)) => (x + ox, y + oy),
-            None => (x, y),
-        }
+    }
+
+    pub fn set_dry_run(&self, on: bool) {
+        *self.dry_run.lock().expect("dry run") = on;
+    }
+
+    pub fn set_seed_vars(&self, seed: Vec<(String, MacroValue)>) {
+        *self.seed_vars.lock().expect("seed") = seed;
+    }
+
+    fn is_dry_run(&self) -> bool {
+        *self.dry_run.lock().expect("dry run")
     }
 
     pub fn release_held(&self) {
@@ -334,11 +382,53 @@ impl MacroVm {
         *self.action_on_error.lock().expect("on error lock") = doc.action_on_error.clone();
         *self.action_retry_delay_ms.lock().expect("retry map lock") =
             doc.action_retry_delay_ms.clone();
+        *self.action_on_error_goto.lock().expect("goto map") = doc.action_on_error_goto.clone();
+        *self.action_max_retries.lock().expect("max retries map") = doc.action_max_retries.clone();
+        *self.on_error_goto.lock().expect("goto label") = doc.on_error_goto.clone();
+        *self.max_retries.lock().expect("max retries") = doc.max_retries.max(0);
+        *self.max_repeat_iterations.lock().expect("max repeat") =
+            if doc.max_repeat_iterations == 0 {
+                10_000
+            } else {
+                doc.max_repeat_iterations
+            };
+        *self.goto_hops.lock().expect("goto hops") = 0;
         *self.debug_halt.lock().expect("halt lock") = false;
         *self.last_condition.lock().expect("cond lock") = None;
         *self.skip_until.lock().expect("skip lock") = None;
         self.session_skip.lock().expect("skip ids").clear();
         *self.window_relative.lock().expect("window rel") = doc.window_relative;
+        *self.coord_space.lock().expect("coord space") = doc.coord_space.clone();
+        *self.ref_xy.lock().expect("ref xy") = (doc.ref_x.unwrap_or(0), doc.ref_y.unwrap_or(0));
+    }
+
+    fn publish_action_failed(
+        &self,
+        bus: &EventBus,
+        action: &ActionNode,
+        path: &[usize],
+        err: &ActionError,
+    ) {
+        let kind = match err {
+            ActionError::Cancelled => "cancelled",
+            ActionError::FlowBreak
+            | ActionError::FlowContinue
+            | ActionError::FlowGoto(_)
+            | ActionError::FlowCheckpoint(_) => "flow",
+            ActionError::Message(_) => "message",
+            ActionError::UnknownType(_) => "unknownType",
+        };
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        bus.publish(EngineEvent::ActionFailed {
+            action_id: action.id().to_string(),
+            path: path.to_vec(),
+            error_kind: kind.into(),
+            message: err.to_string(),
+            timestamp_ms: ts,
+        });
     }
 
     fn publish_env(&self, env: &MacroEnv, bus: &EventBus, force: bool) {
@@ -458,11 +548,22 @@ impl MacroVm {
         for (name, value) in seed {
             env.set(name.clone(), value.clone());
         }
+        for (name, value) in &doc.param_defaults {
+            if env.get(name).is_none() {
+                env.set(name.clone(), value.clone());
+            }
+        }
         let effective_filter = effective_process_filter(doc, None);
         let mut iteration = 0u32;
+        let max_inf = *self.max_repeat_iterations.lock().expect("max repeat");
         loop {
             if doc.repeat_count > 0 && iteration >= doc.repeat_count {
                 break;
+            }
+            if doc.repeat_count == 0 && iteration >= max_inf {
+                return Err(ActionError::Message(format!(
+                    "repeatCount infini : plafond {max_inf} atteint"
+                )));
             }
             if cancel.is_cancelled() {
                 let _ = self.injector.release_held_inputs();
@@ -551,11 +652,20 @@ impl MacroVm {
         env.set_probe(Some(Arc::new(
             crate::condition_probe::InjectorConditionProbe::new(Arc::clone(&self.injector)),
         )));
+        for (name, value) in self.seed_vars.lock().expect("seed").clone() {
+            env.set(name, value);
+        }
         let effective_filter = effective_process_filter(run_doc, process_filter);
         let mut iteration = 0u32;
+        let max_inf = *self.max_repeat_iterations.lock().expect("max repeat");
         loop {
             if run_doc.repeat_count > 0 && iteration >= run_doc.repeat_count {
                 break;
+            }
+            if run_doc.repeat_count == 0 && iteration >= max_inf {
+                return Err(ActionError::Message(format!(
+                    "repeatCount infini : plafond {max_inf} atteint"
+                )));
             }
             if cancel.is_cancelled() {
                 let _ = self.injector.release_held_inputs();
@@ -1117,18 +1227,26 @@ impl MacroVm {
                         "wait": wait,
                         "timeoutMs": timeout_ms,
                     });
-                    if !allow_process {
-                        return Err(ActionError::Message(
-                            "process.run disabled (process permission required)".into(),
-                        ));
+                    if self.is_dry_run() {
+                        bus.publish(EngineEvent::Log {
+                            level: LogLevel::Info,
+                            message: format!("dry-run skip process.run « {command} »"),
+                        });
+                        trace.push(format!("process-dry:{id}:{command}"));
+                    } else {
+                        if !allow_process {
+                            return Err(ActionError::Message(
+                                "process.run disabled (process permission required)".into(),
+                            ));
+                        }
+                        let ctx = ActionContext {
+                            parameters: &params,
+                            cancel,
+                            bus,
+                        };
+                        self.registry.dispatch("process.run", &ctx)?;
+                        trace.push(format!("process:{id}:{command}"));
                     }
-                    let ctx = ActionContext {
-                        parameters: &params,
-                        cancel,
-                        bus,
-                    };
-                    self.registry.dispatch("process.run", &ctx)?;
-                    trace.push(format!("process:{id}:{command}"));
                 }
                 ActionNode::HttpRequest {
                     id,
@@ -1221,6 +1339,8 @@ impl MacroVm {
                         env,
                         args,
                         returns,
+                        false,
+                        self.is_dry_run(),
                     )?;
                     trace.push(format!("macro.run:{id}:{mid}"));
                 }
@@ -1246,6 +1366,8 @@ impl MacroVm {
                         env,
                         args,
                         returns,
+                        true,
+                        self.is_dry_run(),
                     )?;
                     trace.push(format!("function.call:{id}:{fid}"));
                 }
@@ -1753,14 +1875,22 @@ impl MacroVm {
                         delay_scale,
                         bus,
                         trace,
+                        self.is_dry_run(),
                     )?;
                 }
             }
             Ok(())
             })();
+            let max_retries = self
+                .action_max_retries
+                .lock()
+                .expect("max retries map")
+                .get(action.id())
+                .copied()
+                .unwrap_or(*self.max_retries.lock().expect("max retries"));
             match attempt {
                 Err(e)
-                    if attempts < 3
+                    if attempts < max_retries
                         && matches!(
                             on_error,
                             MacroOnError::Retry | MacroOnError::RetryDelay
@@ -1778,7 +1908,7 @@ impl MacroVm {
                     bus.publish(EngineEvent::Log {
                         level: LogLevel::Warn,
                         message: format!(
-                            "onError=retry · tentative {attempts}/3 · {e}"
+                            "onError=retry · tentative {attempts}/{max_retries} · {e}"
                         ),
                     });
                     if matches!(on_error, MacroOnError::RetryDelay) {
@@ -1863,6 +1993,15 @@ impl MacroVm {
                     return Err(ActionError::FlowCheckpoint(target));
                 }
                 Err(ActionError::FlowGoto(label)) => {
+                    {
+                        let mut hops = self.goto_hops.lock().expect("goto hops");
+                        *hops = hops.saturating_add(1);
+                        if *hops > 10_000 {
+                            return Err(ActionError::Message(
+                                "control.goto: plafond de sauts (10000) atteint".into(),
+                            ));
+                        }
+                    }
                     let target = actions.iter().position(|a| {
                         matches!(a, ActionNode::ControlLabel { name, .. } if name == &label)
                     });
@@ -1883,6 +2022,7 @@ impl MacroVm {
                     break;
                 }
                 Err(e) if matches!(on_error, MacroOnError::Continue) => {
+                    self.publish_action_failed(bus, action, &path, &e);
                     bus.publish(EngineEvent::ActionFinished {
                         index: top_index,
                         path: path.clone(),
@@ -1915,7 +2055,55 @@ impl MacroVm {
                         )?;
                     }
                 }
+                Err(e) if matches!(on_error, MacroOnError::Goto) => {
+                    self.publish_action_failed(bus, action, &path, &e);
+                    bus.publish(EngineEvent::ActionFinished {
+                        index: top_index,
+                        path: path.clone(),
+                        repeat: display_repeat,
+                        ok: false,
+                        duration_ms,
+                        detail: Some(self.finish_detail(action, env)),
+                    });
+                    let label = self
+                        .action_on_error_goto
+                        .lock()
+                        .expect("goto map")
+                        .get(action.id())
+                        .cloned()
+                        .or_else(|| self.on_error_goto.lock().expect("goto label").clone())
+                        .unwrap_or_default();
+                    if label.trim().is_empty() {
+                        return Err(ActionError::Message(
+                            "onError=goto : label manquant".into(),
+                        ));
+                    }
+                    {
+                        let mut hops = self.goto_hops.lock().expect("goto hops");
+                        *hops = hops.saturating_add(1);
+                        if *hops > 10_000 {
+                            return Err(ActionError::Message(
+                                "onError=goto: plafond de sauts (10000) atteint".into(),
+                            ));
+                        }
+                    }
+                    let target = actions.iter().position(|a| {
+                        matches!(a, ActionNode::ControlLabel { name, .. } if name == &label)
+                    });
+                    let Some(ti) = target else {
+                        return Err(ActionError::Message(format!(
+                            "onError=goto: label « {label} » introuvable"
+                        )));
+                    };
+                    bus.publish(EngineEvent::Log {
+                        level: LogLevel::Warn,
+                        message: format!("onError=goto · {label} · {e}"),
+                    });
+                    goto_index = Some(ti);
+                    break;
+                }
                 Err(e) => {
+                    self.publish_action_failed(bus, action, &path, &e);
                     bus.publish(EngineEvent::ActionFinished {
                         index: top_index,
                         path: path.clone(),
@@ -1948,6 +2136,8 @@ pub(crate) fn nest_run_macro(
     parent_env: &mut MacroEnv,
     args: &[crate::schema::MacroRunArg],
     returns: &[crate::schema::MacroRunReturn],
+    require_function: bool,
+    dry_run: bool,
 ) -> Result<(), ActionError> {
     thread_local! {
         static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -1961,6 +2151,11 @@ pub(crate) fn nest_run_macro(
     let dir = crate::macro_library::config_dir_default();
     let doc = crate::macro_library::load_macro(&dir, macro_id)
         .map_err(|e| ActionError::Message(format!("runMacro: {e}")))?;
+    if require_function && doc.kind.as_deref() != Some("function") {
+        return Err(ActionError::Message(format!(
+            "function.call: « {macro_id} » n’est pas une fonction"
+        )));
+    }
 
     let mut seed: Vec<(String, MacroValue)> = Vec::new();
     for arg in args {
@@ -1974,15 +2169,33 @@ pub(crate) fn nest_run_macro(
         };
         seed.push((name.to_string(), value));
     }
+    for param in &doc.params {
+        if seed.iter().any(|(n, _)| n == param) {
+            continue;
+        }
+        if let Some(v) = doc.param_defaults.get(param) {
+            seed.push((param.clone(), v.clone()));
+        }
+    }
 
     DEPTH.with(|d| d.set(depth + 1));
     let result = (|| {
         let vm = MacroVm::with_injector(Arc::clone(injector));
+        vm.set_dry_run(dry_run);
         vm.run_seeded(&doc, cancel, pause, bus, &seed)
     })();
     DEPTH.with(|d| d.set(depth));
     let child_env = result?;
-    for ret in returns {
+    let mut mapped = returns.to_vec();
+    if mapped.is_empty() {
+        for name in &doc.return_vars {
+            mapped.push(crate::schema::MacroRunReturn {
+                from: name.clone(),
+                to: name.clone(),
+            });
+        }
+    }
+    for ret in &mapped {
         let from = ret.from.trim();
         let to = ret.to.trim();
         if from.is_empty() || to.is_empty() {
@@ -2557,7 +2770,7 @@ impl ActionHandler for MouseWheelHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{parse_macro_json, Trigger};
+    use crate::schema::{parse_macro_json, MacroValue, Trigger};
     use std::sync::Mutex;
 
     #[test]
@@ -3438,5 +3651,128 @@ mod tests {
         let keys = inj.keys();
         let pastes = keys.iter().filter(|k| *k == "Ctrl+V").count();
         assert_eq!(pastes, 2, "{keys:?}");
+    }
+
+    #[test]
+    fn on_error_goto_jumps_to_label() {
+        let json = r#"{
+          "schemaVersion": 12,
+          "name": "goto-err",
+          "trigger": { "type": "manual" },
+          "onError": "goto",
+          "onErrorGoto": "recover",
+          "allowProcess": false,
+          "actions": [
+            { "id": "p1", "type": "process.run", "command": "echo", "args": [] },
+            { "id": "bad", "type": "delay", "ms": 1 },
+            { "id": "lb", "type": "control.label", "name": "recover" },
+            { "id": "ok", "type": "var.set", "name": "recovered", "value": true }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        vm.run(&doc, &cancel, &pause, &bus).unwrap();
+    }
+
+    #[test]
+    fn var_copy_convert_append() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "vars",
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "s", "type": "var.set", "name": "n", "value": 2 },
+            { "id": "c", "type": "var.copy", "from": "n", "to": "m" },
+            { "id": "v", "type": "var.convert", "name": "m", "toType": "string" },
+            { "id": "a", "type": "var.append", "name": "m", "value": "x" }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        let env = vm
+            .run_seeded(&doc, &cancel, &pause, &bus, &[])
+            .unwrap();
+        assert_eq!(
+            env.get("m"),
+            Some(&MacroValue::String("2x".into()))
+        );
+    }
+
+    #[test]
+    fn seed_vars_visible_in_run() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "seed",
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "c", "type": "var.copy", "from": "seeded", "to": "out" }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        vm.set_seed_vars(vec![("seeded".into(), MacroValue::Number(7.0))]);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        vm.run(&doc, &cancel, &pause, &bus).unwrap();
+    }
+
+    #[test]
+    fn function_param_defaults_seed_env() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "fn",
+          "kind": "function",
+          "params": ["n"],
+          "paramDefaults": { "n": 4 },
+          "returnVars": ["n"],
+          "trigger": { "type": "manual" },
+          "actions": [
+            { "id": "c", "type": "var.copy", "from": "n", "to": "out" }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        assert_eq!(doc.kind.as_deref(), Some("function"));
+        assert_eq!(doc.return_vars, vec!["n".to_string()]);
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        let env = vm
+            .run_seeded(&doc, &cancel, &pause, &bus, &[])
+            .unwrap();
+        assert_eq!(env.get("n"), Some(&MacroValue::Number(4.0)));
+        assert_eq!(env.get("out"), Some(&MacroValue::Number(4.0)));
+    }
+
+    #[test]
+    fn dry_run_skips_shutdown() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "dry-host",
+          "trigger": { "type": "manual" },
+          "allowProcess": true,
+          "actions": [
+            { "id": "sd", "type": "system.shutdown" }
+          ]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        let inj = Arc::new(RecordingInjector::new());
+        let vm = MacroVm::with_injector(Arc::clone(&inj) as Arc<dyn MouseInjector>);
+        vm.set_dry_run(true);
+        let cancel = CancellationToken::new();
+        let pause = PauseGate::new();
+        let bus = EventBus::new();
+        vm.run(&doc, &cancel, &pause, &bus).unwrap();
     }
 }

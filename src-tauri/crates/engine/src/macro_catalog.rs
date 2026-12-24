@@ -21,6 +21,7 @@ pub fn execute_catalog_action(
     delay_scale: f64,
     bus: &crate::event_bus::EventBus,
     trace: &mut Vec<String>,
+    dry_run: bool,
 ) -> Result<(), ActionError> {
     let delay_scale = if delay_scale.is_finite() && delay_scale > 0.0 {
         delay_scale.clamp(0.05, 20.0)
@@ -326,9 +327,17 @@ pub fn execute_catalog_action(
         ActionNode::FileDelete { id, path, .. } => {
             require_process(allow_process, "file.delete")?;
             let path = env.interpolate(path);
-            std::fs::remove_file(&path)
-                .map_err(|e| ActionError::Message(format!("file.delete {path}: {e}")))?;
-            trace.push(format!("file.delete:{id}"));
+            if dry_run {
+                bus.publish(crate::event_bus::EngineEvent::Log {
+                    level: crate::event_bus::LogLevel::Info,
+                    message: format!("dry-run skip file.delete {path}"),
+                });
+                trace.push(format!("file.delete-dry:{id}"));
+            } else {
+                std::fs::remove_file(&path)
+                    .map_err(|e| ActionError::Message(format!("file.delete {path}: {e}")))?;
+                trace.push(format!("file.delete:{id}"));
+            }
         }
         ActionNode::FileRead {
             id, path, dest_var, ..
@@ -372,9 +381,17 @@ pub fn execute_catalog_action(
         ActionNode::FolderDelete { id, path, .. } => {
             require_process(allow_process, "folder.delete")?;
             let path = env.interpolate(path);
-            std::fs::remove_dir_all(&path)
-                .map_err(|e| ActionError::Message(format!("folder.delete {path}: {e}")))?;
-            trace.push(format!("folder.delete:{id}"));
+            if dry_run {
+                bus.publish(crate::event_bus::EngineEvent::Log {
+                    level: crate::event_bus::LogLevel::Info,
+                    message: format!("dry-run skip folder.delete {path}"),
+                });
+                trace.push(format!("folder.delete-dry:{id}"));
+            } else {
+                std::fs::remove_dir_all(&path)
+                    .map_err(|e| ActionError::Message(format!("folder.delete {path}: {e}")))?;
+                trace.push(format!("folder.delete:{id}"));
+            }
         }
         ActionNode::FolderZip { id, from, to, .. } => {
             require_process(allow_process, "folder.zip")?;
@@ -518,23 +535,39 @@ pub fn execute_catalog_action(
         }
         ActionNode::SystemShutdown { id, .. } => {
             require_process(allow_process, "system.shutdown")?;
-            #[cfg(windows)]
-            {
-                let _ = std::process::Command::new("shutdown")
-                    .args(["/s", "/t", "0"])
-                    .spawn();
+            if dry_run {
+                bus.publish(crate::event_bus::EngineEvent::Log {
+                    level: crate::event_bus::LogLevel::Info,
+                    message: "dry-run skip system.shutdown".into(),
+                });
+                trace.push(format!("system.shutdown-dry:{id}"));
+            } else {
+                #[cfg(windows)]
+                {
+                    let _ = std::process::Command::new("shutdown")
+                        .args(["/s", "/t", "0"])
+                        .spawn();
+                }
+                trace.push(format!("system.shutdown:{id}"));
             }
-            trace.push(format!("system.shutdown:{id}"));
         }
         ActionNode::SystemSleep { id, .. } => {
             require_process(allow_process, "system.sleep")?;
-            #[cfg(windows)]
-            {
-                let _ = std::process::Command::new("rundll32")
-                    .args(["powrprof.dll,SetSuspendState", "0,1,0"])
-                    .spawn();
+            if dry_run {
+                bus.publish(crate::event_bus::EngineEvent::Log {
+                    level: crate::event_bus::LogLevel::Info,
+                    message: "dry-run skip system.sleep".into(),
+                });
+                trace.push(format!("system.sleep-dry:{id}"));
+            } else {
+                #[cfg(windows)]
+                {
+                    let _ = std::process::Command::new("rundll32")
+                        .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                        .spawn();
+                }
+                trace.push(format!("system.sleep:{id}"));
             }
-            trace.push(format!("system.sleep:{id}"));
         }
         ActionNode::ClipboardClear { id, .. } => {
             injector
@@ -764,10 +797,70 @@ pub fn execute_catalog_action(
             id,
             dest_var,
             format,
+            as_type,
             ..
         } => {
-            env.set(dest_var.clone(), MacroValue::String(format_now(format)));
+            if as_type.as_deref() == Some("number") {
+                let ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as f64)
+                    .unwrap_or(0.0);
+                env.set(dest_var.clone(), MacroValue::Number(ms));
+            } else {
+                env.set(dest_var.clone(), MacroValue::String(format_now(format)));
+            }
             trace.push(format!("var.datetime:{id}"));
+        }
+        ActionNode::VarCopy { id, from, to, .. } => {
+            let value = env.get(from).cloned().ok_or_else(|| {
+                ActionError::Message(format!("var.copy: variable « {from} » absente"))
+            })?;
+            env.set(to.clone(), value);
+            trace.push(format!("var.copy:{id}:{from}->{to}"));
+        }
+        ActionNode::VarReset { id, name, .. } => {
+            env.remove(name);
+            trace.push(format!("var.reset:{id}:{name}"));
+        }
+        ActionNode::VarConvert {
+            id,
+            name,
+            to_type,
+            ..
+        } => {
+            let cur = env.get(name).cloned().ok_or_else(|| {
+                ActionError::Message(format!("var.convert: variable « {name} » absente"))
+            })?;
+            env.set(name.clone(), convert_macro_value(cur, to_type)?);
+            trace.push(format!("var.convert:{id}:{name}:{to_type}"));
+        }
+        ActionNode::VarAppend {
+            id, name, value, ..
+        } => {
+            let incoming = match value {
+                MacroValue::String(s) => {
+                    let interpolated = env.interpolate(s);
+                    parse_append_value(&interpolated)
+                }
+                other => other.clone(),
+            };
+            match env.get(name).cloned() {
+                Some(MacroValue::List(mut list)) => {
+                    list.push(incoming);
+                    env.set(name.clone(), MacroValue::List(list));
+                }
+                Some(MacroValue::String(mut s)) => {
+                    s.push_str(&macro_value_to_string(&incoming));
+                    env.set(name.clone(), MacroValue::String(s));
+                }
+                None => env.set(name.clone(), incoming),
+                Some(other) => {
+                    let mut s = macro_value_to_string(&other);
+                    s.push_str(&macro_value_to_string(&incoming));
+                    env.set(name.clone(), MacroValue::String(s));
+                }
+            }
+            trace.push(format!("var.append:{id}:{name}"));
         }
         ActionNode::UiaClick {
             id,
@@ -1031,6 +1124,102 @@ pub fn execute_catalog_action(
         }
     }
     Ok(())
+}
+
+fn parse_append_value(raw: &str) -> MacroValue {
+    let trimmed = raw.trim();
+    if (trimmed.starts_with('[') && trimmed.ends_with(']'))
+        || (trimmed.starts_with('{') && trimmed.ends_with('}'))
+    {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            return crate::json_path::json_to_macro_value(&v);
+        }
+    }
+    if let Ok(n) = trimmed.parse::<f64>() {
+        return MacroValue::Number(n);
+    }
+    if trimmed.eq_ignore_ascii_case("true") {
+        return MacroValue::Bool(true);
+    }
+    if trimmed.eq_ignore_ascii_case("false") {
+        return MacroValue::Bool(false);
+    }
+    MacroValue::String(raw.to_string())
+}
+
+fn macro_value_to_string(v: &MacroValue) -> String {
+    match v {
+        MacroValue::Bool(b) => b.to_string(),
+        MacroValue::Number(n) => n.to_string(),
+        MacroValue::String(s) => s.clone(),
+        MacroValue::List(_) | MacroValue::Object(_) => serde_json::to_string(v).unwrap_or_default(),
+    }
+}
+
+fn convert_macro_value(v: MacroValue, to_type: &str) -> Result<MacroValue, ActionError> {
+    let t = to_type.trim().to_ascii_lowercase();
+    match t.as_str() {
+        "string" | "text" => Ok(MacroValue::String(macro_value_to_string(&v))),
+        "number" => {
+            let n = match &v {
+                MacroValue::Number(n) => *n,
+                MacroValue::Bool(b) => {
+                    if *b {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+                MacroValue::String(s) => s.parse::<f64>().map_err(|_| {
+                    ActionError::Message(format!("var.convert: « {s} » n’est pas un nombre"))
+                })?,
+                _ => {
+                    return Err(ActionError::Message(
+                        "var.convert: type incompatible vers number".into(),
+                    ))
+                }
+            };
+            Ok(MacroValue::Number(n))
+        }
+        "bool" | "boolean" => {
+            let b = match &v {
+                MacroValue::Bool(b) => *b,
+                MacroValue::Number(n) => *n != 0.0,
+                MacroValue::String(s) => {
+                    matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+                }
+                MacroValue::List(l) => !l.is_empty(),
+                MacroValue::Object(o) => !o.is_empty(),
+            };
+            Ok(MacroValue::Bool(b))
+        }
+        "list" => match v {
+            MacroValue::List(l) => Ok(MacroValue::List(l)),
+            MacroValue::String(s) => {
+                if let Ok(parsed) = serde_json::from_str::<Vec<MacroValue>>(&s) {
+                    Ok(MacroValue::List(parsed))
+                } else {
+                    Ok(MacroValue::List(vec![MacroValue::String(s)]))
+                }
+            }
+            other => Ok(MacroValue::List(vec![other])),
+        },
+        "object" | "json" => match v {
+            MacroValue::Object(o) => Ok(MacroValue::Object(o)),
+            MacroValue::String(s) => {
+                let parsed: serde_json::Value = serde_json::from_str(&s).map_err(|e| {
+                    ActionError::Message(format!("var.convert object: {e}"))
+                })?;
+                Ok(crate::json_path::json_to_macro_value(&parsed))
+            }
+            _ => Err(ActionError::Message(
+                "var.convert: type incompatible vers object".into(),
+            )),
+        },
+        other => Err(ActionError::Message(format!(
+            "var.convert: type inconnu « {other} »"
+        ))),
+    }
 }
 
 fn require_process(allow: bool, kind: &str) -> Result<(), ActionError> {

@@ -559,7 +559,11 @@ export type MacroAction = WithMeta<
   | { id: string; type: "text.transform"; sourceVar: string; op: string; destVar: string; arg?: string }
   | { id: string; type: "text.typeDate"; format?: string }
   | { id: string; type: "text.typeEnv"; name: string }
-  | { id: string; type: "var.datetime"; destVar: string; format?: string }
+  | { id: string; type: "var.datetime"; destVar: string; format?: string; as?: "string" | "number" }
+  | { id: string; type: "var.copy"; from: string; to: string }
+  | { id: string; type: "var.reset"; name: string }
+  | { id: string; type: "var.convert"; name: string; toType: string }
+  | { id: string; type: "var.append"; name: string; value: MacroValue }
   | { id: string; type: "uia.click"; windowTitle: string; automationId?: string | null; name?: string | null }
   | { id: string; type: "uia.setValue"; windowTitle: string; automationId?: string | null; name?: string | null; value: string }
   | {
@@ -629,16 +633,29 @@ export type MacroDocument = {
   allowProcess?: boolean;
   /** Multiplier for delay actions at runtime (`1` = normal). */
   delayScale?: number;
-  /** On action failure: stop, continue, retry, or retry after a delay. */
-  onError?: "stop" | "continue" | "retry" | "retryDelay";
+  /** On action failure: stop, continue, retry, retry after a delay, or goto a label. */
+  onError?: "stop" | "continue" | "retry" | "retryDelay" | "goto";
   /** Delay used by `onError: retryDelay`. */
   retryDelayMs?: number;
+  /** Label jumped to when `onError` is `goto`. */
+  onErrorGoto?: string;
+  /** Max retry attempts (default 3). */
+  maxRetries?: number;
+  /** Cap for infinite repeatCount 0. */
+  maxRepeatIterations?: number;
+  paramDefaults?: Record<string, MacroValue>;
+  returnVars?: string[];
+  coordSpace?: "absolute" | "window" | "reference";
+  refX?: number;
+  refY?: number;
   /** Optional breakpoint conditions keyed by action id. */
   breakpointWhen?: Record<string, Condition>;
   /** Per-action onError override keyed by action id. */
-  actionOnError?: Record<string, "stop" | "continue" | "retry" | "retryDelay">;
+  actionOnError?: Record<string, "stop" | "continue" | "retry" | "retryDelay" | "goto">;
   /** Per-action retry delay (ms) keyed by action id. */
   actionRetryDelayMs?: Record<string, number>;
+  actionOnErrorGoto?: Record<string, string>;
+  actionMaxRetries?: Record<string, number>;
   /** Mouse coords recorded relative to the foreground window. */
   windowRelative?: boolean;
   /** Optional library / filter tags. */
@@ -748,7 +765,7 @@ function visitControlChildren(
 
 export function emptyMacro(name = "Nouvelle macro"): MacroDocument {
   return {
-    schemaVersion: 12,
+    schemaVersion: 13,
     name,
     trigger: { type: "manual" },
     repeatCount: 1,
@@ -795,7 +812,11 @@ export function stripScriptRunActions(actions: MacroAction[]): MacroAction[] {
 }
 
 export function sanitizeMacroDocument(doc: MacroDocument): MacroDocument {
-  return { ...doc, actions: stripScriptRunActions(doc.actions ?? []) };
+  return {
+    ...doc,
+    schemaVersion: Math.max(doc.schemaVersion || 0, 13),
+    actions: stripScriptRunActions(doc.actions ?? []),
+  };
 }
 
 const VK_NAMED: Record<number, string> = {

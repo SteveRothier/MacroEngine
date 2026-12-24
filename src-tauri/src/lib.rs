@@ -1049,8 +1049,22 @@ fn launch_saved_macro(
     step: Option<bool>,
     until_path: Option<Vec<usize>>,
     group_path: Option<Vec<usize>>,
+    seed_vars: Option<std::collections::HashMap<String, String>>,
+    confirm_sensitive: Option<bool>,
 ) -> Result<EngineStatusPayload, String> {
     let dry = dry_run.unwrap_or(false);
+    if confirm_sensitive.unwrap_or(false) {
+        engine.confirm_sensitive_once();
+    }
+    if let Some(map) = seed_vars {
+        let seed = map
+            .into_iter()
+            .map(|(k, v)| (k, caster_engine::schema::MacroValue::String(v)))
+            .collect();
+        engine.set_macro_seed(seed);
+    } else {
+        engine.set_macro_seed(Vec::new());
+    }
     engine.set_macro_debug_launch(MacroDebugLaunch {
         step: step.unwrap_or(false),
         until: until_path.filter(|p| !p.is_empty()),
@@ -1062,6 +1076,11 @@ fn launch_saved_macro(
         engine.activate_macro_by_name_opts(&dir.0, &name, dry)?;
     }
     Ok(status_of(&engine, Some(format!("macro:{name}"))))
+}
+
+#[tauri::command]
+fn set_confirm_sensitive_actions(engine: State<'_, AppState>, on: bool) {
+    engine.set_confirm_sensitive_actions(on);
 }
 
 fn parse_quick_kind(kind: &str) -> Result<QuickKind, String> {
@@ -1946,6 +1965,12 @@ struct StartRecordArgs {
     normalize_delay_ms: Option<u64>,
     window_relative: Option<bool>,
     move_threshold_px: Option<u32>,
+    round_coords_px: Option<u32>,
+    drop_delay_below_ms: Option<u64>,
+    sample_hz: Option<u32>,
+    reference_relative: Option<bool>,
+    ref_x: Option<i32>,
+    ref_y: Option<i32>,
 }
 
 #[tauri::command]
@@ -1961,6 +1986,12 @@ fn start_record(
         normalize_delay_ms: args.normalize_delay_ms.unwrap_or(0),
         window_relative: args.window_relative.unwrap_or(false),
         move_threshold_px: args.move_threshold_px.unwrap_or(0),
+        round_coords_px: args.round_coords_px.unwrap_or(0),
+        drop_delay_below_ms: args.drop_delay_below_ms.unwrap_or(0),
+        sample_hz: args.sample_hz.unwrap_or(0),
+        reference_relative: args.reference_relative.unwrap_or(false),
+        ref_x: args.ref_x.unwrap_or(0),
+        ref_y: args.ref_y.unwrap_or(0),
     };
     engine.start_record(args.replace.unwrap_or(false), options)?;
     Ok(RecordStatePayload {
@@ -3028,6 +3059,30 @@ fn wire_engine_events(handle: AppHandle, engine: &AppState) {
                     serde_json::json!({ "index": index, "path": path, "repeat": repeat }),
                 );
             }
+            EngineEvent::NeedSensitiveConfirm { name } => {
+                let _ = emit_handle.emit(
+                    "engine://need-sensitive-confirm",
+                    serde_json::json!({ "name": name }),
+                );
+            }
+            EngineEvent::ActionFailed {
+                action_id,
+                path,
+                error_kind,
+                message,
+                timestamp_ms,
+            } => {
+                let _ = emit_handle.emit(
+                    "engine://action-failed",
+                    serde_json::json!({
+                        "actionId": action_id,
+                        "path": path,
+                        "errorKind": error_kind,
+                        "message": message,
+                        "timestampMs": timestamp_ms,
+                    }),
+                );
+            }
             EngineEvent::ActionFinished {
                 index,
                 path,
@@ -3511,6 +3566,7 @@ pub fn run() {
             set_quick_favorite,
             launch_clicker_preset,
             launch_saved_macro,
+            set_confirm_sensitive_actions,
             set_active_clicker_preset,
             set_overlay_visible,
             focus_main_window,

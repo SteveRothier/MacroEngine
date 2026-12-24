@@ -29,6 +29,7 @@ import {
   type AccueilPrefs,
   type AccentTheme,
   type AppearancePrefs,
+  type ActionListColumn,
   type AutomationPrefs,
   type ConfirmationsPrefs,
   type ShellPrefs,
@@ -698,6 +699,76 @@ export function SettingsView({
                   </div>
                   <div className="caster-settings-row">
                     <div className="caster-settings-row-label">
+                      <span>{t("settings.application.visibleColumns")}</span>
+                      <p>{t("settings.application.visibleColumnsHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control caster-settings-checks">
+                      {(
+                        [
+                          ["index", "colIndex"],
+                          ["command", "colCommand"],
+                          ["value", "colValue"],
+                          ["code", "colCode"],
+                          ["comment", "colComment"],
+                        ] as [ActionListColumn, string][]
+                      ).map(([id, key]) => (
+                        <label key={id} className="caster-profiles-check">
+                          <input
+                            type="checkbox"
+                            checked={(appearance.visibleColumns ?? []).includes(id)}
+                            onChange={(e) => {
+                              const cur = appearance.visibleColumns ?? [];
+                              const next = e.target.checked
+                                ? [...cur, id]
+                                : cur.filter((c) => c !== id);
+                              persistAppearancePrefs({
+                                visibleColumns: next.length ? next : [id],
+                              });
+                            }}
+                          />
+                          <span>{t(`settings.application.${key}`)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.bottomTabs")}</span>
+                      <p>{t("settings.application.bottomTabsHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control caster-settings-checks">
+                      {(
+                        [
+                          ["journal", "macros.bottomPanel.journal"],
+                          ["variables", "macros.bottomPanel.variables"],
+                          ["timeline", "macros.bottomPanel.timeline"],
+                          ["compare", "macros.bottomPanel.compare"],
+                          ["tests", "macros.bottomPanel.tests"],
+                          ["errors", "macros.bottomPanel.errors"],
+                          ["perf", "macros.bottomPanel.perf"],
+                        ] as [string, string][]
+                      ).map(([id, key]) => (
+                        <label key={id} className="caster-profiles-check">
+                          <input
+                            type="checkbox"
+                            checked={(appearance.bottomTabs ?? []).includes(id)}
+                            onChange={(e) => {
+                              const cur = appearance.bottomTabs ?? [];
+                              const next = e.target.checked
+                                ? [...cur, id]
+                                : cur.filter((c) => c !== id);
+                              persistAppearancePrefs({
+                                bottomTabs: next.length ? next : [id],
+                              });
+                            }}
+                          />
+                          <span>{t(key)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
                       <span>{t("settings.application.shortcutsCheat")}</span>
                       <p>{t("settings.application.shortcutsCheatHint")}</p>
                     </div>
@@ -1280,6 +1351,23 @@ export function SettingsView({
                         ariaLabel={t("settings.application.confirmResetClicker")}
                         onChange={(checked) =>
                           persistConfirmationsPrefs({ resetClicker: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="caster-settings-row">
+                    <div className="caster-settings-row-label">
+                      <span>{t("settings.application.confirmSensitiveActions")}</span>
+                      <p>{t("settings.application.confirmSensitiveActionsHint")}</p>
+                    </div>
+                    <div className="caster-settings-row-control">
+                      <SettingsToggle
+                        checked={confirmations.confirmSensitiveActions}
+                        ariaLabel={t("settings.application.confirmSensitiveActions")}
+                        onChange={(checked) =>
+                          persistConfirmationsPrefs({
+                            confirmSensitiveActions: checked,
+                          })
                         }
                       />
                     </div>

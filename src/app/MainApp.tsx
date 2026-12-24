@@ -309,6 +309,80 @@ function MainAppInner({
   }, [refresh]);
 
   useEffect(() => {
+    void invoke("set_confirm_sensitive_actions", {
+      on: confirmationsPrefs.confirmSensitiveActions,
+    }).catch(() => undefined);
+  }, [confirmationsPrefs.confirmSensitiveActions]);
+
+  useEffect(() => {
+    let un: (() => void) | undefined;
+    void listen<{ name?: string }>("engine://need-sensitive-confirm", (e) => {
+      const name = e.payload.name?.trim();
+      if (!name) return;
+      void (async () => {
+        const ok = await confirmAction({
+          title: t("macros.toast.confirmSensitiveTitle"),
+          message: t("macros.toast.confirmSensitiveMessage"),
+          confirmLabel: t("macros.toast.confirmSensitiveOk"),
+          danger: true,
+        });
+        if (!ok) return;
+        const { getActiveProfile, profileOwnsItem } = await import(
+          "../profiles/profileStore"
+        );
+        const profile = getActiveProfile();
+        const seedVars =
+          profile &&
+          (profile.macroIds.length === 0 ||
+            profileOwnsItem(profile, "macro", name))
+            ? profile.initialVars
+            : undefined;
+        try {
+          const st = await invoke<EngineStatus>("launch_saved_macro", {
+            name,
+            confirmSensitive: true,
+            seedVars,
+          });
+          applyStatus(st);
+        } catch {
+          /* toast handled by status */
+        }
+      })();
+    }).then((fn) => {
+      un = fn;
+    });
+    return () => un?.();
+  }, [applyStatus, t]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void (async () => {
+        try {
+          const exe = await invoke<string | null>("get_foreground_exe");
+          if (!exe) return;
+          const needle = exe.toLowerCase();
+          const { listProfiles, getActiveProfileId, setActiveProfileId } =
+            await import("../profiles/profileStore");
+          const match = listProfiles().find(
+            (p) =>
+              p.autoActivate &&
+              p.apps.some((a) => {
+                const n = a.trim().toLowerCase();
+                return n && (needle === n || needle.includes(n));
+              }),
+          );
+          if (match && getActiveProfileId() !== match.id) {
+            setActiveProfileId(match.id);
+          }
+        } catch {
+          /* ignore */
+        }
+      })();
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
     void invoke<AppSettings>("get_settings")
       .then((s) => {
         if (s.theme != null) {
@@ -322,6 +396,9 @@ function MainAppInner({
         setAccueilPrefs(mergeAccueilPrefs(s.accueil));
         setAppearancePrefs(mergeAppearancePrefs(s.appearance));
         setConfirmationsPrefs(mergeConfirmationsPrefs(s.confirmations));
+        void invoke("set_confirm_sensitive_actions", {
+          on: mergeConfirmationsPrefs(s.confirmations).confirmSensitiveActions,
+        }).catch(() => undefined);
         if (!sh.restoreWorkspaceTabs) {
           setWorkspace((ws) => selectEmpty({ ...ws, tabs: [] }));
         } else if (sh.startupView === "lastDocument") {
@@ -695,6 +772,7 @@ function MainAppInner({
           onDirtyChange={onActiveDocDirtyChange}
           automationPrefs={automationPrefs}
           confirmationsPrefs={confirmationsPrefs}
+          appearancePrefs={appearancePrefs}
           onRenamed={onMacroRenamed}
           onOpenMacro={onOpenMacroFromEditor}
           engineState={status.state}

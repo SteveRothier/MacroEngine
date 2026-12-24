@@ -44,12 +44,16 @@ type Props = {
   onPinnedChange?: (pinned: boolean) => void;
   breakpointWhen?: Condition;
   onBreakpointWhenChange?: (next: Condition | undefined) => void;
-  actionOnError?: "stop" | "continue" | "retry" | "retryDelay";
+  actionOnError?: "stop" | "continue" | "retry" | "retryDelay" | "goto";
   onActionOnErrorChange?: (
-    next: "stop" | "continue" | "retry" | "retryDelay" | undefined,
+    next: "stop" | "continue" | "retry" | "retryDelay" | "goto" | undefined,
   ) => void;
   actionRetryDelayMs?: number;
   onActionRetryDelayChange?: (next: number | undefined) => void;
+  actionOnErrorGoto?: string;
+  onActionOnErrorGotoChange?: (next: string | undefined) => void;
+  actionMaxRetries?: number;
+  onActionMaxRetriesChange?: (next: number | undefined) => void;
 };
 
 function actionHasCondition(action: MacroAction): boolean {
@@ -91,6 +95,10 @@ export function ActionDetailCard({
   onActionOnErrorChange,
   actionRetryDelayMs,
   onActionRetryDelayChange,
+  actionOnErrorGoto,
+  onActionOnErrorGotoChange,
+  actionMaxRetries,
+  onActionMaxRetriesChange,
 }: Props) {
   const t = useT();
   const [tab, setTab] = useState<TabId>("properties");
@@ -472,6 +480,10 @@ export function ActionDetailCard({
                           value: "retryDelay",
                           label: t("macros.settings.onErrorRetryDelay"),
                         },
+                        {
+                          value: "goto",
+                          label: t("macros.settings.onErrorGoto"),
+                        },
                       ]}
                       onChange={(v) =>
                         onActionOnErrorChange(
@@ -480,7 +492,8 @@ export function ActionDetailCard({
                                 | "stop"
                                 | "continue"
                                 | "retry"
-                                | "retryDelay")
+                                | "retryDelay"
+                                | "goto")
                             : undefined,
                         )
                       }
@@ -497,6 +510,37 @@ export function ActionDetailCard({
                       onValueChange={(n) =>
                         onActionRetryDelayChange(
                           Math.max(0, Math.floor(n)) || undefined,
+                        )
+                      }
+                    />
+                  </label>
+                ) : null}
+                {actionOnError === "goto" && onActionOnErrorGotoChange ? (
+                  <label className="action-detail-row">
+                    <span>{t("macros.settings.onErrorGotoLabel")}</span>
+                    <input
+                      className="caster-input"
+                      disabled={disabled}
+                      value={actionOnErrorGoto ?? ""}
+                      onChange={(e) =>
+                        onActionOnErrorGotoChange(
+                          e.target.value.trim() || undefined,
+                        )
+                      }
+                    />
+                  </label>
+                ) : null}
+                {(actionOnError === "retry" || actionOnError === "retryDelay") &&
+                onActionMaxRetriesChange ? (
+                  <label className="action-detail-row">
+                    <span>{t("macros.settings.maxRetries")}</span>
+                    <WheelNumberInput
+                      disabled={disabled}
+                      min={0}
+                      value={actionMaxRetries ?? 3}
+                      onValueChange={(n) =>
+                        onActionMaxRetriesChange(
+                          Math.max(0, Math.floor(n)),
                         )
                       }
                     />

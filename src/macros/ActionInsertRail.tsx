@@ -10,6 +10,7 @@
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { pickScreenPointDetailed } from "../pick";
 import {
   ArrowDown,
   ArrowUp,
@@ -211,7 +212,11 @@ function RecordCaptureSplit({
   const ignoreMoves = prefs?.ignoreMouseMoves ?? true;
   const cleanup = prefs?.cleanup ?? true;
   const windowRelative = prefs?.windowRelative ?? false;
+  const referenceRelative = prefs?.referenceRelative ?? false;
   const moveThresholdPx = prefs?.moveThresholdPx ?? 8;
+  const roundCoordsPx = prefs?.roundCoordsPx ?? 0;
+  const dropDelayBelowMs = prefs?.dropDelayBelowMs ?? 0;
+  const sampleHz = prefs?.sampleHz ?? 0;
 
   const patch = (partial: Partial<RecordCapturePrefs>) => {
     if (!prefs || !onPrefsChange) return;
@@ -286,16 +291,65 @@ function RecordCaptureSplit({
         {
           id: "rel-off",
           label: t("macros.toolbar.recordAbsolute"),
-          icon: markSelected(!windowRelative),
-          onSelect: () => patch({ windowRelative: false }),
+          icon: markSelected(!windowRelative && !referenceRelative),
+          onSelect: () =>
+            patch({ windowRelative: false, referenceRelative: false }),
         },
         {
           id: "rel-on",
           label: t("macros.toolbar.recordRelative"),
-          icon: markSelected(windowRelative),
-          onSelect: () => patch({ windowRelative: true }),
+          icon: markSelected(windowRelative && !referenceRelative),
+          onSelect: () =>
+            patch({ windowRelative: true, referenceRelative: false }),
+        },
+        {
+          id: "rel-ref",
+          label: t("macros.toolbar.recordReference"),
+          icon: markSelected(referenceRelative),
+          onSelect: () => {
+            void (async () => {
+              const picked = await pickScreenPointDetailed();
+              if (!picked.ok) return;
+              patch({
+                windowRelative: false,
+                referenceRelative: true,
+                refX: picked.point.x,
+                refY: picked.point.y,
+              });
+            })();
+          },
         },
       ],
+    },
+    {
+      id: "record-round",
+      label: t("macros.toolbar.recordRoundCoords"),
+      items: [0, 1, 2, 5, 10].map((n) => ({
+        id: `rnd-${n}`,
+        label: n === 0 ? t("macros.toolbar.recordRoundOff") : `${n} px`,
+        icon: markSelected(roundCoordsPx === n),
+        onSelect: () => patch({ roundCoordsPx: n }),
+      })),
+    },
+    {
+      id: "record-drop",
+      label: t("macros.toolbar.recordDropDelay"),
+      items: [0, 20, 40, 80].map((n) => ({
+        id: `drop-${n}`,
+        label: n === 0 ? t("macros.toolbar.recordDropOff") : `${n} ms`,
+        icon: markSelected(dropDelayBelowMs === n),
+        onSelect: () => patch({ dropDelayBelowMs: n }),
+      })),
+    },
+    {
+      id: "record-sample",
+      label: t("macros.toolbar.recordSampleHz"),
+      items: [0, 30, 60, 120].map((n) => ({
+        id: `hz-${n}`,
+        label: n === 0 ? t("macros.toolbar.recordSampleOff") : `${n} Hz`,
+        icon: markSelected(sampleHz === n),
+        onSelect: () => patch({ sampleHz: n }),
+      })),
     },
     {
       id: "record-threshold",

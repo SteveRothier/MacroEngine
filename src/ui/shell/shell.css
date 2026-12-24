@@ -15861,3 +15861,101 @@ body,
   flex: 1;
   min-width: 0;
 }
+
+.macro-record-review {
+  position: fixed;
+  inset: 0;
+  z-index: 13000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, #000 45%, transparent);
+}
+
+.macro-record-review-card {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(72vh, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--caster-bg-elevated, #1c1c22);
+  border: 1px solid var(--caster-border-subtle, #333);
+}
+
+.macro-record-review-list {
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.macro-record-review-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.macro-record-review-list input {
+  width: 64px;
+}
+
+.macro-record-review-card footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.caster-root .action-list.hide-col-index .idx,
+.caster-root .action-list.hide-col-index .act-col-head--idx {
+  display: none;
+}
+.caster-root .action-list.hide-col-command .act-col--command,
+.caster-root .action-list.hide-col-command .act-col-head--command {
+  display: none;
+}
+.caster-root .action-list.hide-col-value .act-col--value,
+.caster-root .action-list.hide-col-value .act-col-head--value {
+  display: none;
+}
+.caster-root .action-list.hide-col-code .act-col--code,
+.caster-root .action-list.hide-col-code .act-col-head--code {
+  display: none;
+}
+.caster-root .action-list.hide-col-comment .act-col--comment,
+.caster-root .action-list.hide-col-comment .act-col-head--comment {
+  display: none;
+}
+
+.caster-root .macro-lab-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.caster-root .macro-lab-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.caster-root .macro-lab-duration input {
+  width: 72px;
+}
+
+.caster-root .is-compare-diff,
+.caster-root .macro-editor-bottom-timeline-list li.is-divergent {
+  outline: 1px solid color-mix(in srgb, var(--caster-accent) 50%, transparent);
+}
+
+.caster-settings-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

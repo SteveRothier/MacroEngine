@@ -8,7 +8,7 @@
   "properties": {
     "schemaVersion": {
       "type": "integer",
-      "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     },
     "name": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
@@ -26,9 +26,17 @@
     "delayScale": { "type": "number" },
     "onError": {
       "type": "string",
-      "enum": ["stop", "continue", "retry", "retryDelay"]
+      "enum": ["stop", "continue", "retry", "retryDelay", "goto"]
     },
     "retryDelayMs": { "type": "integer", "minimum": 0, "default": 250 },
+    "onErrorGoto": { "type": "string" },
+    "maxRetries": { "type": "integer", "minimum": 0, "default": 3 },
+    "maxRepeatIterations": { "type": "integer", "minimum": 0, "default": 10000 },
+    "paramDefaults": { "type": "object" },
+    "returnVars": { "type": "array", "items": { "type": "string" } },
+    "coordSpace": { "type": "string", "enum": ["absolute", "window", "reference"] },
+    "refX": { "type": "integer" },
+    "refY": { "type": "integer" },
     "breakpointWhen": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/condition" }
@@ -37,10 +45,18 @@
       "type": "object",
       "additionalProperties": {
         "type": "string",
-        "enum": ["stop", "continue", "retry", "retryDelay"]
+        "enum": ["stop", "continue", "retry", "retryDelay", "goto"]
       }
     },
     "actionRetryDelayMs": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "actionOnErrorGoto": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "actionMaxRetries": {
       "type": "object",
       "additionalProperties": { "type": "integer", "minimum": 0 }
     },
@@ -187,6 +203,10 @@
             "var.set",
             "var.math",
             "var.datetime",
+            "var.copy",
+            "var.reset",
+            "var.convert",
+            "var.append",
             "control.if",
             "control.while",
             "control.break",

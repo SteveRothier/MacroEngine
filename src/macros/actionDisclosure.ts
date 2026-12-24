@@ -74,6 +74,10 @@ export const DISCLOSURE_KINDS = [
   "timer.read",
   "log.write",
   "file.exists",
+  "var.copy",
+  "var.reset",
+  "var.convert",
+  "var.append",
 ] as const satisfies readonly MacroAction["type"][];
 
 export type DisclosureKind = (typeof DISCLOSURE_KINDS)[number];
@@ -126,6 +130,10 @@ export const CATALOG_DISCLOSURE_KINDS = [
   "uia.setValue",
   "screen.ocr",
   "wait.ocr",
+  "var.copy",
+  "var.reset",
+  "var.convert",
+  "var.append",
 ] as const satisfies readonly MacroAction["type"][];
 
 const CATALOG_SET = new Set<string>(CATALOG_DISCLOSURE_KINDS);

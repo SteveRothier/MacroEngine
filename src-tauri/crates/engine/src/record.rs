@@ -30,6 +30,12 @@ struct RecordShared {
     mouse_only: bool,
     keyboard_only: bool,
     window_relative: bool,
+    reference_relative: bool,
+    ref_x: i32,
+    ref_y: i32,
+    round_coords_px: u32,
+    sample_min_ms: u64,
+    last_move_at: Mutex<Instant>,
     bindings: HotkeyBindings,
     skip_vks: Vec<u16>,
     gesture: Mutex<GestureRecorder>,
@@ -62,6 +68,22 @@ pub struct RecordOptions {
     /// Ignore mouse moves smaller than this many pixels. `0` = default 8.
     #[serde(default)]
     pub move_threshold_px: u32,
+    /// Round captured coords to this grid (0 = off).
+    #[serde(default)]
+    pub round_coords_px: u32,
+    /// Drop isolated delays shorter than this (ms). `0` = off.
+    #[serde(default)]
+    pub drop_delay_below_ms: u64,
+    /// Cap mouse-move sample rate. `0` = unlimited.
+    #[serde(default)]
+    pub sample_hz: u32,
+    /// Coordinates relative to `ref_x` / `ref_y`.
+    #[serde(default)]
+    pub reference_relative: bool,
+    #[serde(default)]
+    pub ref_x: i32,
+    #[serde(default)]
+    pub ref_y: i32,
 }
 
 /// Heuristics applied when a session ends.
@@ -71,6 +93,8 @@ pub struct RecordPostProcess {
     pub simplify_move_px: i32,
     pub normalize_delay_ms: u64,
     pub drop_moves: bool,
+    pub round_coords_px: u32,
+    pub drop_delay_below_ms: u64,
 }
 
 impl Default for RecordPostProcess {
@@ -80,6 +104,8 @@ impl Default for RecordPostProcess {
             simplify_move_px: MOVE_PX,
             normalize_delay_ms: 0,
             drop_moves: false,
+            round_coords_px: 0,
+            drop_delay_below_ms: 0,
         }
     }
 }
@@ -101,6 +127,8 @@ impl RecordOptions {
             },
             normalize_delay_ms: self.normalize_delay_ms,
             drop_moves: self.ignore_mouse_moves,
+            round_coords_px: self.round_coords_px,
+            drop_delay_below_ms: self.drop_delay_below_ms,
         }
     }
 }
@@ -394,7 +422,10 @@ fn key_rec_to_action(id: String, rec: KeyRec) -> ActionNode {
 }
 
 fn is_modifier_vk(vk: u16) -> bool {
-    matches!(vk, 0x10 | 0x11 | 0x12 | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5)
+    matches!(
+        vk,
+        0x10 | 0x11 | 0x12 | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5 | 0x5B | 0x5C
+    )
 }
 
 fn apply_modifier(mods: &mut KeyMods, vk: u16, down: bool) {
@@ -402,8 +433,17 @@ fn apply_modifier(mods: &mut KeyMods, vk: u16, down: bool) {
         0x11 | 0xA2 | 0xA3 => mods.ctrl = down,
         0x12 | 0xA4 | 0xA5 => mods.alt = down,
         0x10 | 0xA0 | 0xA1 => mods.shift = down,
+        0x5B | 0x5C => mods.win = down,
         _ => {}
     }
+}
+
+fn round_coord(v: i32, step: u32) -> i32 {
+    if step <= 1 {
+        return v;
+    }
+    let s = step as i32;
+    ((v + s / 2) / s) * s
 }
 
 fn vk_to_key_name(vk: u16) -> Option<String> {
@@ -519,13 +559,29 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 let msg = wparam.0 as u32;
                 let mut x = info.pt.x;
                 let mut y = info.pt.y;
-                if shared.window_relative {
+                if shared.reference_relative {
+                    x -= shared.ref_x;
+                    y -= shared.ref_y;
+                } else if shared.window_relative {
                     if let Some((ox, oy)) = crate::input::foreground_window_origin() {
                         x -= ox;
                         y -= oy;
                     }
                 }
+                if shared.round_coords_px > 0 {
+                    x = round_coord(x, shared.round_coords_px);
+                    y = round_coord(y, shared.round_coords_px);
+                }
                 let now = Instant::now();
+                if msg == WM_MOUSEMOVE && shared.sample_min_ms > 0 {
+                    let mut last = shared.last_move_at.lock().expect("move at");
+                    if now.saturating_duration_since(*last)
+                        < Duration::from_millis(shared.sample_min_ms)
+                    {
+                        return CallNextHookEx(None, code, wparam, lparam);
+                    }
+                    *last = now;
+                }
                 let recs = {
                     let mut g = shared.gesture.lock().expect("gesture");
                     match msg {
@@ -626,7 +682,9 @@ pub fn postprocess_actions(
         actions
     };
     let merged = merge_short_delays(dropped, cfg.merge_delay_below_ms);
-    let simplified = simplify_moves(merged, cfg.simplify_move_px);
+    let dropped_short = drop_short_delays(merged, cfg.drop_delay_below_ms);
+    let rounded = round_action_coords(dropped_short, cfg.round_coords_px);
+    let simplified = simplify_moves(rounded, cfg.simplify_move_px);
     if cfg.normalize_delay_ms > 1 {
         quantize_delays(simplified, cfg.normalize_delay_ms)
     } else {
@@ -646,6 +704,45 @@ fn quantize_delays(actions: Vec<ActionNode>, step_ms: u64) -> Vec<ActionNode> {
                     ms: q.max(step), enabled: None, repeat: None, note: None, breakpoint: None}
             }
             other => other,
+        })
+        .collect()
+}
+
+fn drop_short_delays(actions: Vec<ActionNode>, threshold_ms: u64) -> Vec<ActionNode> {
+    if threshold_ms == 0 {
+        return actions;
+    }
+    actions
+        .into_iter()
+        .filter(|a| !matches!(a, ActionNode::Delay { ms, .. } if *ms < threshold_ms))
+        .collect()
+}
+
+fn round_action_coords(actions: Vec<ActionNode>, step: u32) -> Vec<ActionNode> {
+    if step == 0 {
+        return actions;
+    }
+    actions
+        .into_iter()
+        .map(|mut a| {
+            match &mut a {
+                ActionNode::MouseMove { x, y, .. } => {
+                    *x = round_coord(*x, step);
+                    *y = round_coord(*y, step);
+                }
+                ActionNode::MouseClick { x, y, .. }
+                | ActionNode::MouseDown { x, y, .. }
+                | ActionNode::MouseUp { x, y, .. } => {
+                    if let Some(v) = x {
+                        *v = round_coord(*v, step);
+                    }
+                    if let Some(v) = y {
+                        *v = round_coord(*v, step);
+                    }
+                }
+                _ => {}
+            }
+            a
         })
         .collect()
 }
@@ -746,6 +843,16 @@ impl RecordSession {
                 mouse_only: options.mouse_only,
                 keyboard_only: options.keyboard_only,
                 window_relative: options.window_relative,
+                reference_relative: options.reference_relative,
+                ref_x: options.ref_x,
+                ref_y: options.ref_y,
+                round_coords_px: options.round_coords_px,
+                sample_min_ms: if options.sample_hz > 0 {
+                    (1000 / options.sample_hz.max(1)) as u64
+                } else {
+                    0
+                },
+                last_move_at: Mutex::new(Instant::now()),
                 bindings,
                 skip_vks,
                 gesture: Mutex::new(GestureRecorder::new(
@@ -1054,5 +1161,53 @@ mod tests {
         assert_eq!(vk_to_key_name(0x24).as_deref(), Some("Home"));
         assert_eq!(vk_to_key_name(0xBA).as_deref(), Some(";"));
         assert_eq!(vk_to_key_name(0x11), None);
+        assert!(is_modifier_vk(0x5B));
+        let mut mods = KeyMods::default();
+        apply_modifier(&mut mods, 0x5B, true);
+        assert!(mods.win);
+    }
+
+    #[test]
+    fn postprocess_rounds_and_drops_short_delays() {
+        let actions = vec![
+            ActionNode::Delay {
+                id: "d".into(),
+                ms: 5,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+            },
+            ActionNode::MouseMove {
+                id: "m".into(),
+                x: 13,
+                y: 17,
+                relative: false,
+                duration_ms: None,
+                curve: None,
+                enabled: None,
+                repeat: None,
+                note: None,
+                breakpoint: None,
+            },
+        ];
+        let out = postprocess_actions(
+            actions,
+            &RecordPostProcess {
+                merge_delay_below_ms: 1,
+                simplify_move_px: 1,
+                normalize_delay_ms: 0,
+                drop_moves: false,
+                round_coords_px: 5,
+                drop_delay_below_ms: 10,
+            },
+        );
+        assert_eq!(out.len(), 1);
+        match &out[0] {
+            ActionNode::MouseMove { x, y, .. } => {
+                assert_eq!((*x, *y), (15, 15));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

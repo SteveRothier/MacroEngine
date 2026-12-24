@@ -8,6 +8,12 @@ export type RecordCapturePrefs = {
   cleanup: boolean;
   windowRelative: boolean;
   moveThresholdPx: number;
+  roundCoordsPx: number;
+  dropDelayBelowMs: number;
+  sampleHz: number;
+  referenceRelative: boolean;
+  refX: number;
+  refY: number;
 };
 
 export const DEFAULT_RECORD_CAPTURE_PREFS: RecordCapturePrefs = {
@@ -16,6 +22,12 @@ export const DEFAULT_RECORD_CAPTURE_PREFS: RecordCapturePrefs = {
   cleanup: true,
   windowRelative: false,
   moveThresholdPx: 8,
+  roundCoordsPx: 0,
+  dropDelayBelowMs: 0,
+  sampleHz: 0,
+  referenceRelative: false,
+  refX: 0,
+  refY: 0,
 };
 
 function isSource(v: unknown): v is RecordCaptureSource {
@@ -48,6 +60,32 @@ export function loadRecordCapturePrefs(): RecordCapturePrefs {
         Number.isFinite(parsed.moveThresholdPx)
           ? Math.max(1, Math.min(64, Math.floor(parsed.moveThresholdPx)))
           : DEFAULT_RECORD_CAPTURE_PREFS.moveThresholdPx,
+      roundCoordsPx:
+        typeof parsed.roundCoordsPx === "number" &&
+        Number.isFinite(parsed.roundCoordsPx)
+          ? Math.max(0, Math.min(20, Math.floor(parsed.roundCoordsPx)))
+          : DEFAULT_RECORD_CAPTURE_PREFS.roundCoordsPx,
+      dropDelayBelowMs:
+        typeof parsed.dropDelayBelowMs === "number" &&
+        Number.isFinite(parsed.dropDelayBelowMs)
+          ? Math.max(0, Math.floor(parsed.dropDelayBelowMs))
+          : DEFAULT_RECORD_CAPTURE_PREFS.dropDelayBelowMs,
+      sampleHz:
+        typeof parsed.sampleHz === "number" && Number.isFinite(parsed.sampleHz)
+          ? Math.max(0, Math.min(240, Math.floor(parsed.sampleHz)))
+          : DEFAULT_RECORD_CAPTURE_PREFS.sampleHz,
+      referenceRelative:
+        typeof parsed.referenceRelative === "boolean"
+          ? parsed.referenceRelative
+          : DEFAULT_RECORD_CAPTURE_PREFS.referenceRelative,
+      refX:
+        typeof parsed.refX === "number" && Number.isFinite(parsed.refX)
+          ? Math.round(parsed.refX)
+          : DEFAULT_RECORD_CAPTURE_PREFS.refX,
+      refY:
+        typeof parsed.refY === "number" && Number.isFinite(parsed.refY)
+          ? Math.round(parsed.refY)
+          : DEFAULT_RECORD_CAPTURE_PREFS.refY,
     };
   } catch {
     return { ...DEFAULT_RECORD_CAPTURE_PREFS };
@@ -71,7 +109,13 @@ export function recordPrefsToStartArgs(prefs: RecordCapturePrefs) {
     ignoreMouseMoves: prefs.ignoreMouseMoves,
     mergeDelayBelowMs: prefs.cleanup ? 40 : 0,
     normalizeDelayMs: prefs.cleanup ? 10 : 0,
-    windowRelative: prefs.windowRelative,
+    windowRelative: prefs.windowRelative && !prefs.referenceRelative,
     moveThresholdPx: prefs.moveThresholdPx,
+    roundCoordsPx: prefs.roundCoordsPx,
+    dropDelayBelowMs: prefs.dropDelayBelowMs,
+    sampleHz: prefs.sampleHz,
+    referenceRelative: prefs.referenceRelative,
+    refX: prefs.refX,
+    refY: prefs.refY,
   };
 }

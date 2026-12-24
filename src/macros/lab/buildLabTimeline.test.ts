@@ -27,6 +27,26 @@ describe("buildLabTimeline", () => {
     expect(mid.ghost!.x).toBeLessThan(100);
   });
 
+  it("scrubAt follows a Bézier curve instead of a straight lerp", () => {
+    const actions: MacroAction[] = [
+      { id: "a", type: "mouse.move", x: 0, y: 0 },
+      {
+        id: "b",
+        type: "mouse.move",
+        x: 100,
+        y: 0,
+        durationMs: 100,
+        curve: { c1x: 0, c1y: 80, c2x: 100, c2y: 80 },
+      },
+    ];
+    const { events } = buildLabTimeline(actions);
+    const mid = scrubAt(events, events[1]!.t0 + 50);
+    expect(mid.ghost).not.toBeNull();
+    expect(mid.ghost!.y).toBeGreaterThan(20);
+    expect(mid.ghost!.x).toBeGreaterThan(0);
+    expect(mid.ghost!.x).toBeLessThan(100);
+  });
+
   it("includes key.tap events", () => {
     const actions: MacroAction[] = [
       { id: "a", type: "key.tap", key: "A", mods: { ctrl: true } },

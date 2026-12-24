@@ -6,7 +6,30 @@ import type { MacroAction } from "./types";
 
 function collectVars(actions: MacroAction[], into: Set<string>) {
   for (const a of actions) {
-    if (a.type === "var.set" || a.type === "var.math") into.add(a.name);
+    if (
+      a.type === "var.set" ||
+      a.type === "var.math" ||
+      a.type === "var.reset" ||
+      a.type === "var.convert" ||
+      a.type === "var.append"
+    ) {
+      into.add(a.name);
+    }
+    if (a.type === "var.copy") {
+      into.add(a.from);
+      into.add(a.to);
+    }
+    if (a.type === "file.exists" || a.type === "timer.read") into.add(a.destVar);
+    if (a.type === "screen.ocr") into.add(a.destVar);
+    if (a.type === "wait.ocr" && a.destVar) into.add(a.destVar);
+    if (a.type === "event.wait" && a.destVar) into.add(a.destVar);
+    if (a.type === "function.call") {
+      for (const arg of a.args ?? []) into.add(arg.name);
+      for (const ret of a.returns ?? []) into.add(ret.to);
+    }
+    if (a.type === "macro.run") {
+      for (const ret of a.returns ?? []) into.add(ret.to);
+    }
     if (a.type === "clipboard.get") into.add(a.name);
     if (a.type === "http.request") {
       if (a.statusVar) into.add(a.statusVar);
@@ -38,6 +61,7 @@ function collectVars(actions: MacroAction[], into: Set<string>) {
     }
     if (a.type === "control.while") collectVars(a.body, into);
     if (a.type === "meta.group") collectVars(a.actions, into);
+    if (a.type === "click.loop") collectVars(a.actions ?? [], into);
   }
 }
 

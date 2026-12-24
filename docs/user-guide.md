@@ -26,7 +26,7 @@ Caster est une application Windows locale : autoclicker et séquenceur de macros
 ## Macros
 
 - **Bibliothèque** : créer, renommer, dupliquer, favoris, verrou. Un document peut être une **fonction** réutilisable (`function.call`).
-- **Capture** : bouton Capturer ; pause/reprise sans fermer la session ; options souris seule / clavier seul ; coords absolues ou relatives à la fenêtre ; seuil de mouvement ; fusion automatique des petits délais ; aperçu puis confirmation avant insertion.
+- **Capture** : bouton Capturer ; pause/reprise sans fermer la session ; options souris seule / clavier seul ; coords absolues, relatives fenêtre ou relatives à un point de référence ; arrondi, seuil de mouvement, suppression des délais courts, échantillonnage ; dialogue d’édition avant insertion.
 - **Éditeur** : liste d’actions (séquence + édition cellules) ; branches `Si` / `Tant que` avec glisser-déposer et repli. Un groupe peut être converti en fonction.
 - **Déclencheurs** : manuel, raccourci, **horaire**, **processus au premier plan**, **titre de fenêtre**, fichier, presse-papiers, inactivité, **pixel**, **fermeture de processus**, **image**, **événement interne**.
 - **Conditions** : comparaisons classiques ou prédicats `process.eq` / `process.contains` sur la fenêtre active.
@@ -35,11 +35,13 @@ Caster est une application Windows locale : autoclicker et séquenceur de macros
 - **Filtre par macro** : `processFilter` = `inherit` (global), `off`, ou `local` (+ `localProcessFilter`).
 - **Clic** : répétition par nombre ou **CPS**, délai initial, variation de délai, durée de maintien, multi-clic, clic / touche en arrière-plan (`window.click` / `window.key`).
 - **Clavier** : modificateur **Win**, maintien sur `key.tap`, intervalle / aléa sur `text.type`.
-- **Variables** : scalaires, listes et objets JSON.
-- **En cas d’erreur** : arrêter, continuer, réessayer, ou réessayer après un délai — au niveau macro et, en option, par action.
+- **Variables** : scalaires, listes, objets JSON et dates (texte ou timestamp) ; copie, reset, conversion, append.
+- **Fonctions** : paramètres nommés, valeurs par défaut, variables de retour.
+- **En cas d’erreur** : arrêter, continuer, réessayer, réessayer après un délai, ou aller à un label — au niveau macro et, en option, par action. Confirmation avant arrêt / veille / suppression.
 - **Debugger** : pas à pas, reprendre, exécuter jusqu’à la sélection, exécuter un groupe, ignorer temporairement une étape ; points d’arrêt éventuellement conditionnels ; journal début / fin / durée / valeurs.
 - **Mode test** : exécute la macro sans injection réelle (`SendInput`).
-- **Input Lab** : timeline souris et clavier, overlay d’aperçu, curseur live, zones de détection, comparaison de trajectoires.
+- **Input Lab** : modes Logique, Visuelle et Test réel ; scrub Bézier ; durée éditable ; pas à pas ; zones liées aux actions pixel / image / OCR.
+- **Panneau bas** : Journal, Variables, Chronologie, Comparer, Tests, Erreurs, Performances (moyenne et fréquence). Onglets masquables dans Paramètres.
 - **Arrêt** : F8 relâche les touches et boutons encore maintenus.
 
 ## Raccourcis par défaut

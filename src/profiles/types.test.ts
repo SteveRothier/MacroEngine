@@ -20,6 +20,7 @@ describe("sanitizeProfile", () => {
       clickerPresetIds: ["c1"],
       initialVars: { mode: "prod" },
       enabled: true,
+      autoActivate: false,
     });
   });
 

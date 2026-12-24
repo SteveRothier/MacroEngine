@@ -3,8 +3,9 @@ use thiserror::Error;
 
 use crate::settings::ProcessFilter;
 
-/// Current document format (click CPS / delay jitter, strict action types).
-pub const SCHEMA_VERSION_CURRENT: u32 = 12;
+/// Current document format (v13 = onError goto, var ops, function contract, reference coords).
+pub const SCHEMA_VERSION_CURRENT: u32 = 13;
+pub const SCHEMA_VERSION_V13: u32 = 13;
 pub const SCHEMA_VERSION_V12: u32 = 12;
 pub const SCHEMA_VERSION_V11: u32 = 11;
 pub const SCHEMA_VERSION_V10: u32 = 10;
@@ -59,6 +60,30 @@ pub struct MacroDocument {
     /// Delay used by `onError: retryDelay`.
     #[serde(default = "default_retry_delay_ms", rename = "retryDelayMs")]
     pub retry_delay_ms: u64,
+    /// Label jumped to when `onError` is `goto`.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "onErrorGoto")]
+    pub on_error_goto: Option<String>,
+    /// Max retry attempts when `onError` is retry / retryDelay.
+    #[serde(default = "default_max_retries", rename = "maxRetries")]
+    pub max_retries: u32,
+    /// Cap for infinite `repeatCount: 0` (0 = default 10000).
+    #[serde(default = "default_max_repeat_iterations", rename = "maxRepeatIterations")]
+    pub max_repeat_iterations: u32,
+    /// Default values for function params.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "paramDefaults")]
+    pub param_defaults: std::collections::HashMap<String, MacroValue>,
+    /// Declared function return variable names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "returnVars")]
+    pub return_vars: Vec<String>,
+    /// Coordinate space: `absolute` | `window` | `reference`.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "coordSpace")]
+    pub coord_space: Option<String>,
+    /// Reference origin X when `coordSpace` is `reference`.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "refX")]
+    pub ref_x: Option<i32>,
+    /// Reference origin Y when `coordSpace` is `reference`.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "refY")]
+    pub ref_y: Option<i32>,
     /// Optional breakpoint conditions keyed by action id.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "breakpointWhen")]
     pub breakpoint_when: std::collections::HashMap<String, Condition>,
@@ -68,6 +93,12 @@ pub struct MacroDocument {
     /// Per-action retry delay (ms) keyed by action id.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "actionRetryDelayMs")]
     pub action_retry_delay_ms: std::collections::HashMap<String, u64>,
+    /// Per-action goto label when onError is goto.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "actionOnErrorGoto")]
+    pub action_on_error_goto: std::collections::HashMap<String, String>,
+    /// Per-action max retries keyed by action id.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty", rename = "actionMaxRetries")]
+    pub action_max_retries: std::collections::HashMap<String, u32>,
     /// When true, mouse coords are relative to the foreground window origin.
     #[serde(default, rename = "windowRelative")]
     pub window_relative: bool,
@@ -83,6 +114,7 @@ pub enum MacroOnError {
     Continue,
     Retry,
     RetryDelay,
+    Goto,
 }
 
 fn default_delay_scale() -> f64 {
@@ -91,6 +123,14 @@ fn default_delay_scale() -> f64 {
 
 fn default_retry_delay_ms() -> u64 {
     250
+}
+
+fn default_max_retries() -> u32 {
+    3
+}
+
+fn default_max_repeat_iterations() -> u32 {
+    10_000
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1607,6 +1647,65 @@ pub enum ActionNode {
         dest_var: String,
         #[serde(default = "default_date_fmt")]
         format: String,
+        /// `string` (default) or `number` (timestamp ms).
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "as")]
+        as_type: Option<String>,
+    },
+    #[serde(rename = "var.copy")]
+    VarCopy {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "var.reset")]
+    VarReset {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+    },
+    #[serde(rename = "var.convert")]
+    VarConvert {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+        #[serde(rename = "toType")]
+        to_type: String,
+    },
+    #[serde(rename = "var.append")]
+    VarAppend {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        breakpoint: Option<bool>,
+        name: String,
+        value: MacroValue,
     },
     #[serde(rename = "uia.click")]
     UiaClick {
@@ -2036,6 +2135,10 @@ impl ActionNode {
             | Self::TextTypeDate { enabled, .. }
             | Self::TextTypeEnv { enabled, .. }
             | Self::VarDatetime { enabled, .. }
+            | Self::VarCopy { enabled, .. }
+            | Self::VarReset { enabled, .. }
+            | Self::VarConvert { enabled, .. }
+            | Self::VarAppend { enabled, .. }
             | Self::UiaClick { enabled, .. }
             | Self::UiaSetValue { enabled, .. }
             | Self::ScreenOcr { enabled, .. }
@@ -2137,6 +2240,10 @@ impl ActionNode {
             | Self::TextTypeDate { id, .. }
             | Self::TextTypeEnv { id, .. }
             | Self::VarDatetime { id, .. }
+            | Self::VarCopy { id, .. }
+            | Self::VarReset { id, .. }
+            | Self::VarConvert { id, .. }
+            | Self::VarAppend { id, .. }
             | Self::UiaClick { id, .. }
             | Self::UiaSetValue { id, .. }
             | Self::ScreenOcr { id, .. }
@@ -2238,6 +2345,10 @@ impl ActionNode {
             | Self::TextTypeDate { breakpoint, .. }
             | Self::TextTypeEnv { breakpoint, .. }
             | Self::VarDatetime { breakpoint, .. }
+            | Self::VarCopy { breakpoint, .. }
+            | Self::VarReset { breakpoint, .. }
+            | Self::VarConvert { breakpoint, .. }
+            | Self::VarAppend { breakpoint, .. }
             | Self::UiaClick { breakpoint, .. }
             | Self::UiaSetValue { breakpoint, .. }
             | Self::ScreenOcr { breakpoint, .. }
@@ -2339,6 +2450,10 @@ impl ActionNode {
             | Self::TextTypeDate { repeat, .. }
             | Self::TextTypeEnv { repeat, .. }
             | Self::VarDatetime { repeat, .. }
+            | Self::VarCopy { repeat, .. }
+            | Self::VarReset { repeat, .. }
+            | Self::VarConvert { repeat, .. }
+            | Self::VarAppend { repeat, .. }
             | Self::UiaClick { repeat, .. }
             | Self::UiaSetValue { repeat, .. }
             | Self::ScreenOcr { repeat, .. }
@@ -2449,9 +2564,19 @@ impl MacroDocument {
             kind: None,
             params: Vec::new(),
             retry_delay_ms: default_retry_delay_ms(),
+            on_error_goto: None,
+            max_retries: default_max_retries(),
+            max_repeat_iterations: default_max_repeat_iterations(),
+            param_defaults: std::collections::HashMap::new(),
+            return_vars: Vec::new(),
+            coord_space: None,
+            ref_x: None,
+            ref_y: None,
             breakpoint_when: std::collections::HashMap::new(),
             action_on_error: std::collections::HashMap::new(),
             action_retry_delay_ms: std::collections::HashMap::new(),
+            action_on_error_goto: std::collections::HashMap::new(),
+            action_max_retries: std::collections::HashMap::new(),
             window_relative: false,
             actions: Vec::new(),
         }
@@ -2543,7 +2668,7 @@ pub fn migrate_macro_permissions(doc: &mut MacroDocument) {
     doc.schema_version = SCHEMA_VERSION_CURRENT;
 }
 
-/// Accept known schema versions and bump to current (v12 = Win / hold / onError par action).
+/// Accept known schema versions and bump to current (v13 = goto onError / var ops / function contract).
 pub fn migrate_macro_document(doc: &mut MacroDocument) {
     migrate_macro_permissions(doc);
     if doc.schema_version < SCHEMA_VERSION_CURRENT {
@@ -2572,7 +2697,8 @@ pub fn parse_macro_json(json: &str) -> Result<MacroDocument, SchemaError> {
         | SCHEMA_VERSION_V8
         | SCHEMA_VERSION_V9
         | SCHEMA_VERSION_V10
-        | SCHEMA_VERSION_V11
+        |         SCHEMA_VERSION_V11
+        | SCHEMA_VERSION_V12
         | SCHEMA_VERSION_CURRENT => {
             migrate_macro_document(&mut doc);
             Ok(doc)
@@ -2789,9 +2915,19 @@ mod tests {
             kind: None,
             params: Vec::new(),
             retry_delay_ms: 250,
+            on_error_goto: None,
+            max_retries: 3,
+            max_repeat_iterations: 10_000,
+            param_defaults: Default::default(),
+            return_vars: Vec::new(),
+            coord_space: None,
+            ref_x: None,
+            ref_y: None,
             breakpoint_when: Default::default(),
             action_on_error: Default::default(),
             action_retry_delay_ms: Default::default(),
+            action_on_error_goto: Default::default(),
+            action_max_retries: Default::default(),
             window_relative: false,
             actions,
         };
@@ -2919,5 +3055,41 @@ mod tests {
         }"#;
         let doc = parse_macro_json(json).unwrap();
         assert_eq!(doc.actions.len(), 1);
+    }
+
+    #[test]
+    fn parses_v12_and_migrates_to_v13() {
+        let json = r#"{
+          "schemaVersion": 12,
+          "name": "legacy12",
+          "trigger": { "type": "manual" },
+          "actions": [{ "id": "d", "type": "delay", "ms": 1 }]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        assert_eq!(doc.schema_version, SCHEMA_VERSION_CURRENT);
+        assert!(doc.on_error_goto.is_none());
+    }
+
+    #[test]
+    fn parses_v13_function_contract() {
+        let json = r#"{
+          "schemaVersion": 13,
+          "name": "fn",
+          "kind": "function",
+          "params": ["n"],
+          "paramDefaults": { "n": 1 },
+          "returnVars": ["n"],
+          "onError": "goto",
+          "onErrorGoto": "recover",
+          "maxRetries": 5,
+          "trigger": { "type": "manual" },
+          "actions": [{ "id": "d", "type": "delay", "ms": 1 }]
+        }"#;
+        let doc = parse_macro_json(json).unwrap();
+        assert_eq!(doc.schema_version, 13);
+        assert_eq!(doc.param_defaults.get("n"), Some(&MacroValue::Number(1.0)));
+        assert_eq!(doc.return_vars, vec!["n".to_string()]);
+        assert_eq!(doc.on_error_goto.as_deref(), Some("recover"));
+        assert_eq!(doc.max_retries, 5);
     }
 }

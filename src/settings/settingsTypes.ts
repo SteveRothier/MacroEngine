@@ -58,7 +58,10 @@ export type ConfirmationsPrefs = {
   deleteAction: boolean;
   closeDirtyTab: boolean;
   resetClicker: boolean;
+  confirmSensitiveActions: boolean;
 };
+
+export type ActionListColumn = "index" | "command" | "value" | "code" | "comment";
 
 export type AppearancePrefs = {
   density: UiDensity;
@@ -66,6 +69,8 @@ export type AppearancePrefs = {
   fontScale: number;
   accent: AccentTheme;
   highContrast?: boolean;
+  visibleColumns?: ActionListColumn[];
+  bottomTabs?: string[];
 };
 
 export const DEFAULT_ACCUEIL_PREFS: AccueilPrefs = {
@@ -109,6 +114,7 @@ export const DEFAULT_CONFIRMATIONS_PREFS: ConfirmationsPrefs = {
   deleteAction: true,
   closeDirtyTab: true,
   resetClicker: true,
+  confirmSensitiveActions: true,
 };
 
 export const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
@@ -117,6 +123,8 @@ export const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
   fontScale: 1,
   accent: "lavender",
   highContrast: false,
+  visibleColumns: ["index", "command", "value", "code", "comment"],
+  bottomTabs: ["journal", "variables", "timeline", "compare", "tests", "errors", "perf"],
 };
 
 export function mergeAccueilPrefs(
@@ -198,5 +206,17 @@ export function mergeAppearancePrefs(
   ) {
     merged.accent = "lavender";
   }
+  const cols = DEFAULT_APPEARANCE_PREFS.visibleColumns ?? [];
+  const incomingCols = Array.isArray(merged.visibleColumns)
+    ? merged.visibleColumns.filter((c): c is ActionListColumn =>
+        cols.includes(c),
+      )
+    : cols;
+  merged.visibleColumns = incomingCols.length > 0 ? incomingCols : cols;
+  const tabs = DEFAULT_APPEARANCE_PREFS.bottomTabs ?? [];
+  const incomingTabs = Array.isArray(merged.bottomTabs)
+    ? merged.bottomTabs.filter((t) => tabs.includes(t))
+    : tabs;
+  merged.bottomTabs = incomingTabs.length > 0 ? incomingTabs : tabs;
   return merged;
 }

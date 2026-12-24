@@ -2,6 +2,8 @@
 
 Vérifications manuelles rapides après une build ou un gros changement.
 
+**P40** : smoke native `caster.exe` encore incomplète (contrôle bureau interrompu). Vérifié hors native : CI verte, paramètres (colonnes, onglets bas dont Tests, confirmation actions sensibles), profils (clickers, vars initiales, activation FG). Les cases ci-dessous restent à cocher dans la fenêtre native au premier plan.
+
 ## Boot & shell
 
 - [ ] Fenêtre principale : `visible: false` au lancement, affichage via `show_main_when_frontend_ready` (show-when-ready, pas de délai artificiel)
@@ -60,11 +62,16 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] Clavier : modificateur Win, maintien `key.tap`, intervalle `text.type`
 - [ ] `onError` par action + ignorer une étape en session
 - [ ] Déclencheurs pixel / image / fermeture process / événement interne
-- [ ] Capture : coords relatives fenêtre, seuil mouvement, confirmation avant insertion
+- [ ] Capture : coords relatives fenêtre / point de référence, arrondi, délais courts, dialogue d’édition avant insertion
 - [ ] Multi-clic (≥ 2 points) et `window.click` / `window.key` (titre + exe optionnel)
 - [ ] Mode test : aucune injection réelle, lab ouvert
 - [ ] Debugger : pas à pas, point d’arrêt conditionnel, exécuter jusqu’à la sélection, journal avec durée
-- [ ] `onError` réessayer / réessayer avec délai
+- [ ] `onError` réessayer / réessayer avec délai / aller au label ; confirmation actions sensibles
+- [ ] Panneau bas : Journal, Variables, Chronologie, Comparer, Tests, Erreurs, Performances (run A/B, moyenne, écarts)
+- [ ] Profils : créer, dupliquer, activer, clickers, variables initiales, auto-activation FG, export/import JSON
+- [ ] Lab : modes Logique / Visuelle / Test réel, scrub Bézier, durée, pas à pas
+- [ ] Variables : copy / reset / convert / append ; fonction avec défauts et returnVars
+- [ ] Import AHK : aperçu, warnings des lignes non supportées, insertion dans l’éditeur
 
 ## Bibliothèque + éditeur
 

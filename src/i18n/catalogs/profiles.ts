@@ -21,7 +21,10 @@ export const profiles = defineCatalog({
     initialVars: "Variables initiales",
     initialVarsPlaceholder: "mode=prod\nretry=3",
     initialVarsHint:
-      "Une variable par ligne (clé=valeur). Appliquées à l’activation du profil.",
+      "Une variable par ligne (clé=valeur). Injectées au lancement d’une macro du profil.",
+    autoActivate: "Activer au premier plan",
+    autoActivateHint:
+      "Active ce profil quand une application cible passe au premier plan.",
     save: "Enregistrer",
     activate: "Activer",
     deactivate: "Désactiver",
@@ -81,7 +84,10 @@ export const profiles = defineCatalog({
     initialVars: "Initial variables",
     initialVarsPlaceholder: "mode=prod\nretry=3",
     initialVarsHint:
-      "One variable per line (key=value). Applied when the profile is activated.",
+      "One variable per line (key=value). Seeded when a profile macro starts.",
+    autoActivate: "Activate on foreground",
+    autoActivateHint:
+      "Activate this profile when a target app comes to the foreground.",
     save: "Save",
     activate: "Activate",
     deactivate: "Deactivate",

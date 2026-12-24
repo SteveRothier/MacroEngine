@@ -9,6 +9,7 @@ export type LabPathSegment = {
   /** Estimated duration for this hop (from optional per-point durations). */
   durationMs: number;
   speedPxPerSec: number;
+  accelPxPerSec2: number;
 };
 
 export type LabPathAnalysis = {
@@ -53,6 +54,18 @@ export function analyzeLabPath(
     const dur = Math.max(0, segmentDurationsMs?.[i] ?? 0);
     distancePx += d;
     durationMs += dur;
+    const speedPxPerSec = dur > 0 ? Math.round((d / dur) * 1000) : 0;
+    const prev = segments[i - 1];
+    const dtSec =
+      prev && (prev.durationMs + dur) > 0
+        ? (prev.durationMs + dur) / 2000
+        : dur > 0
+          ? dur / 1000
+          : 0;
+    const accelPxPerSec2 =
+      prev && dtSec > 0
+        ? Math.round(((speedPxPerSec - prev.speedPxPerSec) / dtSec) * 10) / 10
+        : 0;
     segments.push({
       fromIndex: i,
       toIndex: i + 1,
@@ -60,7 +73,8 @@ export function analyzeLabPath(
       toKey: to.pathKey,
       distancePx: Math.round(d * 10) / 10,
       durationMs: dur,
-      speedPxPerSec: dur > 0 ? Math.round((d / dur) * 1000) : 0,
+      speedPxPerSec,
+      accelPxPerSec2,
     });
   }
   return {

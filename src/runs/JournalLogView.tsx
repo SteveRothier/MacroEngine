@@ -29,6 +29,7 @@ type Props = {
   emptyCta?: { label: string; onClick: () => void };
   preferredFilter?: JournalPreferredFilter;
   highlightNeedle?: string | null;
+  highlightNeedles?: string[];
   /** Compact mode for embedding under editor tabs. */
   embedded?: boolean;
 };
@@ -66,10 +67,16 @@ export function JournalLogView({
   onClear,
   emptyCta,
   preferredFilter,
-  highlightNeedle: _highlightNeedle,
+  highlightNeedle,
+  highlightNeedles,
   embedded = false,
 }: Props) {
-  void _highlightNeedle;
+  const needles = [
+    ...(highlightNeedle ? [highlightNeedle] : []),
+    ...(highlightNeedles ?? []),
+  ]
+    .map((n) => n.trim())
+    .filter(Boolean);
   const t = useT();
   const toast = useToast();
   const initial = applyPreferred(preferredFilter);
@@ -293,6 +300,9 @@ export function JournalLogView({
               className={[
                 "caster-journal-line",
                 `caster-journal-line--${line.level}`,
+                needles.some((n) => line.text.includes(n))
+                  ? "is-compare-diff"
+                  : "",
               ]
                 .filter(Boolean)
                 .join(" ")}

@@ -17,7 +17,19 @@ export type LabTimelineEvent = {
   /** tap | down | up | hold (synthetic span for unpaired down→up). */
   keyPhase?: "tap" | "down" | "up" | "hold";
   mods?: KeyMods | null;
+  curve?: { c1x: number; c1y: number; c2x: number; c2y: number };
 };
+
+function cubic(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+  u: number,
+): number {
+  const v = 1 - u;
+  return v * v * v * p0 + 3 * v * v * u * p1 + 3 * v * u * u * p2 + u * u * u * p3;
+}
 
 export type LabActiveKey = {
   keyLabel: string;
@@ -262,6 +274,10 @@ export function buildLabTimeline(actions: MacroAction[]): {
       label: String(order),
       keyLabel: pt.kind === "key" ? keyLabelOf(a) : undefined,
       keyPhase: pt.kind === "key" ? "tap" : undefined,
+      curve:
+        a.type === "mouse.move" && a.curve
+          ? a.curve
+          : undefined,
     });
     t += hold;
   }
@@ -370,6 +386,20 @@ export function scrubAt(
       : { x: current.x, y: current.y };
     const u = (t - current.t0) / (current.t1 - current.t0);
     const clamped = Math.min(1, Math.max(0, u));
+    if (current.curve) {
+      return {
+        ghost: {
+          x: Math.round(
+            cubic(from.x, current.curve.c1x, current.curve.c2x, current.x, clamped),
+          ),
+          y: Math.round(
+            cubic(from.y, current.curve.c1y, current.curve.c2y, current.y, clamped),
+          ),
+        },
+        pathKey: current.pathKey,
+        path: current.path,
+      };
+    }
     return {
       ghost: {
         x: Math.round(from.x + (current.x - from.x) * clamped),

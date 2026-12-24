@@ -56,6 +56,10 @@ impl MacroEnv {
         self.vars.get(name)
     }
 
+    pub fn remove(&mut self, name: &str) {
+        self.vars.remove(name);
+    }
+
     pub fn snapshot(&self) -> Vec<(String, MacroValue)> {
         self.vars
             .iter()

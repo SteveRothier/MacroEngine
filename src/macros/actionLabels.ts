@@ -102,6 +102,10 @@ const TITLE_KEYS: Record<MacroAction["type"], string> = {
   "timer.read": "macros.action.title.timerRead",
   "log.write": "macros.action.title.logWrite",
   "file.exists": "macros.action.title.fileExists",
+  "var.copy": "macros.action.title.varCopy",
+  "var.reset": "macros.action.title.varReset",
+  "var.convert": "macros.action.title.varConvert",
+  "var.append": "macros.action.title.varAppend",
 };
 
 export function actionTitle(type: MacroAction["type"], t: TFunction): string {
@@ -204,6 +208,10 @@ const LIST_CODES: Record<MacroAction["type"], string> = {
   "timer.read": "TMR",
   "log.write": "LOG",
   "file.exists": "FEX",
+  "var.copy": "VCPY",
+  "var.reset": "VRST",
+  "var.convert": "VCNV",
+  "var.append": "VAPP",
 };
 
 export function actionListCode(type: MacroAction["type"]): string {
@@ -657,6 +665,14 @@ export function actionDetail(action: MacroAction, t: TFunction): string {
       return action.name.trim() || t("macros.action.detail.empty");
     case "var.datetime":
       return action.destVar.trim() || t("macros.action.detail.empty");
+    case "var.copy":
+      return `${action.from} → ${action.to}`;
+    case "var.reset":
+      return action.name.trim() || t("macros.action.detail.empty");
+    case "var.convert":
+      return `${action.name} → ${action.toType}`;
+    case "var.append":
+      return `${action.name} += ${JSON.stringify(action.value)}`;
     case "uia.click":
     case "uia.setValue":
       return action.windowTitle.trim() || t("macros.action.detail.empty");
@@ -714,6 +730,10 @@ export function actionTone(type: MacroAction["type"]): string {
     case "var.set":
     case "var.math":
     case "var.datetime":
+    case "var.copy":
+    case "var.reset":
+    case "var.convert":
+    case "var.append":
     case "clipboard.set":
     case "clipboard.get":
     case "clipboard.clear":
@@ -971,6 +991,14 @@ function actionValueMessage(action: MacroAction, t: TFunction): string {
       return quoteValue(action.body?.trim() || action.title) || t("macros.action.detail.empty");
     case "var.set":
       return `${action.name || "…"} = ${JSON.stringify(action.value)}`;
+    case "var.copy":
+      return `${action.from} → ${action.to}`;
+    case "var.reset":
+      return action.name || t("macros.action.detail.empty");
+    case "var.convert":
+      return `${action.name} → ${action.toType}`;
+    case "var.append":
+      return `${action.name} += ${JSON.stringify(action.value)}`;
     case "clipboard.set":
       return quoteValue(action.text) || t("macros.action.detail.empty");
     case "click.loop": {

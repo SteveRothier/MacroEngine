@@ -311,6 +311,62 @@ export function MacroSettingsPanel({
             </span>
           </label>
         ) : null}
+        {doc.kind === "function" ? (
+          <>
+            <label className="caster-field" style={{ marginTop: 8 }}>
+              <span>{t("macros.settings.paramDefaults")}</span>
+              <textarea
+                className="caster-profiles-vars"
+                rows={3}
+                disabled={locked}
+                value={Object.entries(doc.paramDefaults ?? {})
+                  .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
+                  .join("\n")}
+                onChange={(e) => {
+                  const next: Record<string, string | number | boolean> = {};
+                  for (const line of e.target.value.split("\n")) {
+                    const trimmed = line.trim();
+                    if (!trimmed) continue;
+                    const eq = trimmed.indexOf("=");
+                    if (eq <= 0) continue;
+                    const key = trimmed.slice(0, eq).trim();
+                    const raw = trimmed.slice(eq + 1).trim();
+                    if (!key) continue;
+                    if (raw === "true" || raw === "false") next[key] = raw === "true";
+                    else if (raw !== "" && Number.isFinite(Number(raw)))
+                      next[key] = Number(raw);
+                    else next[key] = raw;
+                  }
+                  onChange({ ...doc, paramDefaults: next });
+                }}
+              />
+              <span className="caster-macro-settings-field-hint">
+                {t("macros.settings.paramDefaultsHint")}
+              </span>
+            </label>
+            <label className="caster-field" style={{ marginTop: 8 }}>
+              <span>{t("macros.settings.returnVars")}</span>
+              <input
+                type="text"
+                className="caster-macro-settings-input"
+                disabled={locked}
+                value={(doc.returnVars ?? []).join(", ")}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    returnVars: e.target.value
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  })
+                }
+              />
+              <span className="caster-macro-settings-field-hint">
+                {t("macros.settings.returnVarsHint")}
+              </span>
+            </label>
+          </>
+        ) : null}
       </InspectorSection>
       ) : null}
 
@@ -994,12 +1050,16 @@ export function MacroSettingsPanel({
                   value: "retryDelay",
                   label: t("macros.settings.onErrorRetryDelay"),
                 },
+                { value: "goto", label: t("macros.settings.onErrorGoto") },
               ]}
               onChange={(v) =>
                 onChange({
                   ...doc,
                   onError:
-                    v === "continue" || v === "retry" || v === "retryDelay"
+                    v === "continue" ||
+                    v === "retry" ||
+                    v === "retryDelay" ||
+                    v === "goto"
                       ? v
                       : "stop",
                 })
@@ -1020,6 +1080,62 @@ export function MacroSettingsPanel({
                   onChange({
                     ...doc,
                     retryDelayMs: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {(doc.onError ?? "stop") === "goto" ? (
+            <label className="caster-field" style={{ marginTop: 10 }}>
+              <span>{t("macros.settings.onErrorGotoLabel")}</span>
+              <input
+                className="caster-input"
+                disabled={locked}
+                value={doc.onErrorGoto ?? ""}
+                aria-label={t("macros.settings.onErrorGotoLabel")}
+                onChange={(e) =>
+                  onChange({ ...doc, onErrorGoto: e.target.value })
+                }
+              />
+            </label>
+          ) : null}
+          {(doc.onError ?? "stop") === "retry" ||
+          (doc.onError ?? "stop") === "retryDelay" ? (
+            <label className="caster-field" style={{ marginTop: 10 }}>
+              <span>{t("macros.settings.maxRetries")}</span>
+              <input
+                className="caster-input"
+                type="number"
+                min={0}
+                disabled={locked}
+                value={doc.maxRetries ?? 3}
+                aria-label={t("macros.settings.maxRetries")}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    maxRetries: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {doc.repeatCount === 0 ? (
+            <label className="caster-field" style={{ marginTop: 10 }}>
+              <span>{t("macros.settings.maxRepeatIterations")}</span>
+              <input
+                className="caster-input"
+                type="number"
+                min={0}
+                disabled={locked}
+                value={doc.maxRepeatIterations ?? 10000}
+                aria-label={t("macros.settings.maxRepeatIterations")}
+                onChange={(e) =>
+                  onChange({
+                    ...doc,
+                    maxRepeatIterations: Math.max(
+                      0,
+                      Number(e.target.value) || 0,
+                    ),
                   })
                 }
               />

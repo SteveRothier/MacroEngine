@@ -74,6 +74,18 @@ pub enum EngineEvent {
         /// Values used + result summary for the debugger journal.
         detail: Option<String>,
     },
+    /// UI must confirm sensitive host actions before start.
+    NeedSensitiveConfirm {
+        name: String,
+    },
+    /// Structured action failure (before onError policy).
+    ActionFailed {
+        action_id: String,
+        path: Vec<usize>,
+        error_kind: String,
+        message: String,
+        timestamp_ms: u64,
+    },
     /// Native breakpoint: VM already paused the gate; shell should transition to Paused.
     BreakpointHit {
         index: usize,
