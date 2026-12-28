@@ -12,7 +12,11 @@
   Cargo profile folder under target/ (default: release)
 
 .PARAMETER RequirePack
-  Fail if MakeAppx.exe is missing (CI / Store builds).
+  Fail if MakeAppx.exe is missing (CI / GitHub Release sideload).
+
+.PARAMETER StoreBuild
+  Fail if the manifest Publisher is still the placeholder CN=SteveRothier.
+  Also enabled when $env:CASTER_STORE_BUILD is 1/true.
 
 .EXAMPLE
   npm run tauri build
@@ -20,7 +24,8 @@
 #>
 param(
   [string]$Configuration = "release",
-  [switch]$RequirePack
+  [switch]$RequirePack,
+  [switch]$StoreBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +51,18 @@ if (-not (Test-Path $manifestSrc)) {
   throw "Missing manifest template $manifestSrc"
 }
 
+$storeBuildRequested = [bool]$StoreBuild
+if ($env:CASTER_STORE_BUILD -match '^(1|true|yes)$') {
+  $storeBuildRequested = $true
+}
+$manifestPreview = Get-Content -Raw -Encoding UTF8 $manifestSrc
+if ($storeBuildRequested -and $manifestPreview -match 'Publisher="CN=SteveRothier"') {
+  throw "Store pack blocked: replace Publisher CN=SteveRothier in scripts/msix/AppxManifest.xml with the Partner Center identity before a Store build."
+}
+if ($manifestPreview -match 'Publisher="CN=SteveRothier"') {
+  Write-Warning "Publisher is still the placeholder CN=SteveRothier. Sideload only - do not upload this MSIX to Partner Center."
+}
+
 Write-Host "Staging MSIX payload -> $stage"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -66,7 +83,8 @@ foreach ($name in @(
     "StoreLogo.png",
     "Square44x44Logo.png",
     "Square150x150Logo.png",
-    "Square310x310Logo.png"
+    "Square310x310Logo.png",
+    "Wide310x150Logo.png"
   )) {
   $src = Join-Path $icons $name
   if (-not (Test-Path $src)) { throw "Missing icon $src" }

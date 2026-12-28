@@ -18,6 +18,9 @@ Caster aide à automatiser des tâches répétitives sur Windows — clics, racc
 
 - **Clicker** : cadence CPS ou intervalle, points multi-cibles, zones Arrêt / Pause / Démarrer, overlay, filtre processus.
 - **Macros** : séquenceur d’actions, capture, déclencheurs raccourci / horaire / processus / titre de fenêtre.
+- **Mode test** : exécute une macro sans injecter clavier ni souris.
+- **Laboratoire** : aperçu des trajectoires et des clics, depuis l’éditeur.
+- **Journal** : historique d’exécution local, filtrable.
 - **Import / export** : JSON, pack ZIP (macros + clickers), AutoHotkey `.ahk`.
 - **Bibliothèque** : panneau latéral (favoris, récents, conversion macro ↔ clicker).
 

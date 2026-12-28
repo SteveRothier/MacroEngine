@@ -28,3 +28,24 @@ jobs:
           workspaces: src-tauri -> target
       - name: cargo test caster-engine
         run: cargo test --manifest-path src-tauri/crates/engine/Cargo.toml
+
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - name: Build frontend for Tauri check
+        run: npm run build
+      - name: cargo check caster
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Check aligned versions
+        shell: pwsh
+        run: powershell -File scripts/check-release-version.ps1

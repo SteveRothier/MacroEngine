@@ -4,14 +4,13 @@ Automatisation Windows locale — **clicker** + **macros** (Tauri 2 + React + Ru
 
 ## Statut
 
-Bibliothèque unifiée (macros / presets clicker / scripts JS·TS) en **sidebar** + éditeur à droite (workspace Linear), verrou bout-en-bout, undo/dirty, tests Vitest + Rust, CI GitHub Actions (`.github/workflows/`).
+Bibliothèque unifiée (macros / presets clicker / scripts JS·TS) en **sidebar** + éditeur à droite, verrou, undo/dirty, tests Vitest + Rust, CI GitHub Actions (`.github/workflows/`).
 
-**Phase 27** (shell bibliothèque + éditeur). Voir [`docs/RELEASE.md`](docs/RELEASE.md).
-
-- Cahier des charges : [`docs/cdc/README.md`](docs/cdc/README.md)
 - Guide utilisateur : [`docs/user-guide.md`](docs/user-guide.md)
 - Checklist smoke : [`docs/smoke-checklist.md`](docs/smoke-checklist.md)
 - Notes de version : [`docs/RELEASE.md`](docs/RELEASE.md)
+- Déploiement : [`docs/DEPLOY.md`](docs/DEPLOY.md)
+- Microsoft Store : [`docs/STORE.md`](docs/STORE.md)
 - Index des notes de jalons : [`docs/README.md`](docs/README.md)
 
 Windows uniquement pour hotkeys globales, capture et injection d’entrée.
@@ -41,6 +40,9 @@ Hotkeys (défaut) : **F6** clicker (combo possible), **F9** macro, **F8** urgenc
 | `npm test` | Vitest (utils front) |
 | `npm run test:rust` | Tests du crate `caster-engine` |
 | `npm run tauri dev` | App desktop |
+| `npm run tauri build` | Installateurs NSIS + MSI |
+| `npm run pack:msix` | Paquet MSIX de sideload |
+| `powershell -File scripts/sign-msix.ps1` | Signature MSIX (certificat local, jamais commité) |
 
 ## Structure
 
@@ -49,7 +51,7 @@ Hotkeys (défaut) : **F6** clicker (combo possible), **F9** macro, **F8** urgenc
 - `src-tauri/` — shell Tauri (tray, IPC, dialog)
 - `src-tauri/crates/engine/` — moteur (clicker + MacroVm + record)
 - `packages/schema/` — JSON Schema macros
-- `docs/` — CDC, guide, smoke, notes M*
+- `docs/` — guide, smoke, Store, déploiement, notes de jalons
 
 ## Licence
 

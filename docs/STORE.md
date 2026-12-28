@@ -51,13 +51,13 @@ Ces URLs sont exposées dans **Paramètres → À propos**.
 ```bash
 npm ci
 npm run tauri build
-powershell -File scripts/pack-msix.ps1 -RequirePack
+powershell -File scripts/pack-msix.ps1 -RequirePack -StoreBuild
 powershell -File scripts/sign-msix.ps1 -MsixPath src-tauri\target\release\bundle\msix\Caster_<version>_x64.msix
 ```
 
-`pack-msix.ps1` injecte `Identity Version` depuis `package.json`. `-RequirePack` échoue si MakeAppx est absent (CI release).
+`pack-msix.ps1` injecte `Identity Version` depuis `package.json`. `-RequirePack` échoue si MakeAppx est absent. `-StoreBuild` (ou `CASTER_STORE_BUILD=1`) échoue tant que le Publisher est encore `CN=SteveRothier`.
 
-Sur tags `v*`, [`.github/workflows/release.yml`](../.github/workflows/release.yml) pack MSIX (`-RequirePack`) et signe si secrets `MSIX_PFX_*` présents.
+Sur tags `v*`, [`.github/workflows/release.yml`](../.github/workflows/release.yml) pack un MSIX de sideload (`-RequirePack`, sans `-StoreBuild`) et le signe **seulement** si les secrets `MSIX_PFX_BASE64` et `MSIX_PFX_PASSWORD` existent. Sinon le MSIX GitHub reste non signé et la release le indique. Runbook complet : [`DEPLOY.md`](DEPLOY.md).
 
 ### Sideload de test (smoke)
 
@@ -86,7 +86,7 @@ Sur tags `v*`, [`.github/workflows/release.yml`](../.github/workflows/release.ym
 - [ ] Compte Partner Center + **Publisher CN** aligné manifeste
 - [ ] Privacy + EULA HTTPS accessibles
 - [ ] `runFullTrust` + texte de justification collé
-- [ ] MSIX packé + signé + smoke sideload OK
+- [ ] MSIX packé avec `-StoreBuild` + signé + smoke sideload OK
 - [ ] Age rating / questionnaire
 - [ ] Descriptions FR/EN collées ([`docs/store/`](store/))
 - [ ] Captures produites ([`CAPTURES.md`](store/CAPTURES.md) — hors repo)

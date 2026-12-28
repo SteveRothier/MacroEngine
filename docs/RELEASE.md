@@ -1,5 +1,11 @@
 # Notes de version — Caster
 
+## Journal, Lab et chrome
+
+- Journal d’exécution structuré : lignes parsées, recherche, suivi, journaux de debug masqués par défaut
+- Laboratoire ouvrable depuis la barre titre (bouton Lab) et depuis la liste d’actions
+- Chrome éditeur : nom seul dans la barre titre, sans pastilles Prêt / nombre d’actions ; hauteur 40 px
+
 ## Phase 46
 
 - Export AutoHotkey (`.ahk`) depuis l’éditeur, avec avertissements pour les actions non traduites

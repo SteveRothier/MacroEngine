@@ -18,6 +18,9 @@ Caster automates repetitive Windows tasks — clicks, shortcuts, and sequences �
 
 - **Clicker**: CPS or interval cadence, multi-target points, Stop / Pause / Start zones, overlay, process filter.
 - **Macros**: action sequencer, capture, hotkey / schedule / process / window-title triggers.
+- **Test mode**: runs a macro without injecting keyboard or mouse input.
+- **Lab**: preview of pointer paths and clicks, from the editor.
+- **Journal**: local run history, with filters.
 - **Import / export**: JSON, ZIP packs (macros + clickers), AutoHotkey `.ahk`.
 - **Library**: side panel (favorites, recents, macro ↔ clicker convert).
 
