@@ -14,10 +14,6 @@ type NameProps = {
   dirty?: boolean;
   onChange: (next: MacroDocument) => void;
   onNameCommit?: (name: string) => void;
-  /** Engine runtime: idle | running | paused | … — chip next to name. */
-  engineState?: string;
-  /** Action count chip next to status (mock: Idle · N actions). */
-  actionCount?: number;
 };
 
 type StripProps = {
@@ -35,37 +31,18 @@ function formatCycle(ms: number): string {
   return `≈ ${s < 10 ? s.toFixed(2) : s.toFixed(1)} s`;
 }
 
-function statusParts(engineState: string) {
-  const statusKey =
-    engineState === "running"
-      ? "shell.exec.running"
-      : engineState === "paused"
-        ? "shell.exec.paused"
-        : "shell.exec.ready";
-  const statusTone =
-    engineState === "running"
-      ? "is-running"
-      : engineState === "paused"
-        ? "is-paused"
-        : "is-idle";
-  return { statusKey, statusTone };
-}
-
-/** Nom + statut dans la titlebar (compact — sans chips L2). */
+/** Nom dans la titlebar (compact — sans chips L2). */
 export function MacroMetaBar({
   doc,
   locked,
   dirty = false,
   onChange,
   onNameCommit,
-  engineState = "idle",
-  actionCount = 0,
 }: NameProps) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const labelRef = useRef<HTMLSpanElement>(null);
   const doneRef = useRef(false);
-  const { statusKey, statusTone } = statusParts(engineState);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -169,20 +146,12 @@ export function MacroMetaBar({
             {t("shell.dirty")}
           </span>
         ) : null}
-        <span
-          className={`caster-macro-meta-plain caster-macro-meta-plain--status ${statusTone}`}
-        >
-          {t(statusKey)}
-        </span>
-        <span className="caster-macro-meta-plain">
-          {t("macros.toolbar.metaActions", { n: actionCount })}
-        </span>
       </div>
     </div>
   );
 }
 
-/** Bande L2 allégée : erreurs · cycle · déclencheur · app (counts = titlebar). */
+/** Bande L2 allégée : erreurs · cycle · déclencheur · app. */
 export function MacroMetaStrip({
   errorCount = 0,
   cycleMs = 0,

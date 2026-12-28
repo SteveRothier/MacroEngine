@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
+  ArrowDownToLine,
+  Bug,
   ClipboardCopy,
   Download,
   Filter,
@@ -12,6 +14,8 @@ import { DropdownMenu, Tooltip, useToast } from "../ui/shell";
 import type { DropdownEntry } from "../ui/shell";
 import { useT } from "../i18n";
 import type { JournalLine } from "./useEngineLog";
+import { journalLineMatches } from "./journalParse";
+import { JournalLogLine } from "./JournalLogLine";
 
 export type JournalPreferredFilter =
   | "all"
@@ -61,6 +65,10 @@ function applyPreferred(
   return { severity: "all", kind: preferred };
 }
 
+function nearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 28;
+}
+
 /** Shared journal filters + dense log list (dock + éditeur bas). */
 export function JournalLogView({
   lines,
@@ -83,6 +91,8 @@ export function JournalLogView({
   const [severity, setSeverity] = useState<SeverityFilter>(initial.severity);
   const [kind, setKind] = useState<KindFilter>(initial.kind);
   const [query, setQuery] = useState("");
+  const [showDebug, setShowDebug] = useState(false);
+  const [follow, setFollow] = useState(true);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -92,27 +102,28 @@ export function JournalLogView({
     setKind(next.kind);
   }, [preferredFilter]);
 
-  /* Toujours collé en bas — pas d’option de désactivation. */
+  const filtered = useMemo(() => {
+    return lines.filter((l) => {
+      if (!showDebug && l.level === "debug" && severity === "all") return false;
+      if (!matchesSeverity(l, severity)) return false;
+      if (!matchesKind(l, kind)) return false;
+      return journalLineMatches(l.text, query);
+    });
+  }, [lines, showDebug, severity, kind, query]);
+
   useEffect(() => {
     const el = bodyRef.current;
-    if (!el) return;
+    if (!el || !follow) return;
     el.scrollTop = el.scrollHeight;
-  }, [lines, severity, kind, query]);
+  }, [filtered, follow]);
 
   const kindLabels: Record<KindFilter, string> = {
     any: t("runs.filterAll"),
     macro: t("runs.filterMacros"),
-    clicker: t("runs.filterMacros"),
+    clicker: t("runs.filterClicker"),
     system: t("runs.filterSystem"),
   };
 
-  const q = query.trim().toLowerCase();
-  const filtered = lines.filter((l) => {
-    if (!matchesSeverity(l, severity)) return false;
-    if (!matchesKind(l, kind)) return false;
-    if (!q) return true;
-    return l.text.toLowerCase().includes(q);
-  });
   const text = filtered.map((l) => l.text).join("\n");
 
   const copyFiltered = () => {
@@ -141,7 +152,7 @@ export function JournalLogView({
   };
 
   const kindMenuItems: DropdownEntry[] = (
-    ["any", "macro", "system"] as KindFilter[]
+    ["any", "macro", "clicker", "system"] as KindFilter[]
   ).map((k) => ({
     id: k,
     label: kind === k ? `✓ ${kindLabels[k]}` : kindLabels[k],
@@ -205,6 +216,23 @@ export function JournalLogView({
         >
           <Filter size={13} aria-hidden />
         </DropdownMenu>
+        <Tooltip content={t("runs.filterDebug")}>
+          <button
+            type="button"
+            className={[
+              "caster-titlebar-btn",
+              "caster-titlebar-icon-btn",
+              showDebug ? "active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-pressed={showDebug}
+            aria-label={t("runs.filterDebug")}
+            onClick={() => setShowDebug((v) => !v)}
+          >
+            <Bug size={13} aria-hidden />
+          </button>
+        </Tooltip>
         <div className="action-insert-search caster-journal-search">
           <label className="action-insert-search-field">
             <Search
@@ -223,7 +251,27 @@ export function JournalLogView({
             />
           </label>
         </div>
+        <span className="caster-journal-count" aria-live="polite">
+          {t("runs.lineCount", { shown: filtered.length, total: lines.length })}
+        </span>
         <span className="caster-journal-toolbar-spacer" />
+        <Tooltip content={t("runs.followTitle")}>
+          <button
+            type="button"
+            className={[
+              "caster-titlebar-btn",
+              "caster-titlebar-icon-btn",
+              follow ? "active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-pressed={follow}
+            aria-label={t("runs.follow")}
+            onClick={() => setFollow((v) => !v)}
+          >
+            <ArrowDownToLine size={13} aria-hidden />
+          </button>
+        </Tooltip>
         <Tooltip content={t("runs.export")}>
           <button
             type="button"
@@ -257,58 +305,67 @@ export function JournalLogView({
           </button>
         </Tooltip>
       </div>
-      <div className="caster-journal-body" ref={bodyRef} role="log">
+      <div
+        className="caster-journal-body"
+        ref={bodyRef}
+        role="log"
+        onScroll={() => {
+          const el = bodyRef.current;
+          if (!el) return;
+          setFollow(nearBottom(el));
+        }}
+      >
         {filtered.length === 0 ? (
-          <p className="caster-journal-empty">
-            {lines.length === 0 ? (
-              <>
-                {t("runs.emptyLead")}
-                {emptyCta ? (
-                  <>
-                    {" "}
-                    <button
-                      type="button"
-                      className="caster-journal-empty-link"
-                      onClick={emptyCta.onClick}
-                    >
-                      {emptyCta.label}
-                    </button>
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <>
-                {t("runs.emptyFilteredLead")}{" "}
-                <button
-                  type="button"
-                  className="caster-journal-empty-link"
-                  onClick={() => {
-                    setSeverity("all");
-                    setKind("any");
-                    setQuery("");
-                  }}
-                >
-                  {t("runs.clearFilters")}
-                </button>
-              </>
-            )}
-          </p>
+          <div className="caster-journal-empty">
+            <p className="caster-journal-empty-title">
+              {lines.length === 0
+                ? t("runs.emptyTitle")
+                : t("runs.emptyFilteredTitle")}
+            </p>
+            <p>
+              {lines.length === 0 ? (
+                <>
+                  {t("runs.emptyLead")}
+                  {emptyCta ? (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        className="caster-journal-empty-link"
+                        onClick={emptyCta.onClick}
+                      >
+                        {emptyCta.label}
+                      </button>
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {t("runs.emptyFilteredLead")}{" "}
+                  <button
+                    type="button"
+                    className="caster-journal-empty-link"
+                    onClick={() => {
+                      setSeverity("all");
+                      setKind("any");
+                      setQuery("");
+                      setShowDebug(true);
+                    }}
+                  >
+                    {t("runs.clearFilters")}
+                  </button>
+                </>
+              )}
+            </p>
+          </div>
         ) : (
           filtered.map((line, i) => (
-            <div
+            <JournalLogLine
               key={`${i}-${line.level}-${line.text.slice(0, 24)}`}
-              className={[
-                "caster-journal-line",
-                `caster-journal-line--${line.level}`,
-                needles.some((n) => line.text.includes(n))
-                  ? "is-compare-diff"
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            >
-              {line.text}
-            </div>
+              line={line}
+              query={query}
+              highlighted={needles.some((n) => line.text.includes(n))}
+            />
           ))
         )}
       </div>

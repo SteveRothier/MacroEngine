@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Play, Settings, Square, Wrench } from "lucide-react";
+import { FlaskConical, Play, Settings, Square, Wrench } from "lucide-react";
 import { useT } from "../../i18n";
 import { EditorToolbar, Tooltip } from "../../ui/shell";
 
@@ -22,6 +22,8 @@ type Props = {
   /** Opens Activation / Scope / Properties / Journal drawer. */
   onOpenSettings?: () => void;
   settingsOpen?: boolean;
+  labOpen?: boolean;
+  onToggleLab?: () => void;
 };
 
 export function MacroTitleBarTools({
@@ -39,6 +41,8 @@ export function MacroTitleBarTools({
   runHotkeyLabel = null,
   onOpenSettings,
   settingsOpen = false,
+  labOpen = false,
+  onToggleLab,
 }: Props) {
   const t = useT();
   const running = engineState === "running" || engineState === "paused";
@@ -81,6 +85,31 @@ export function MacroTitleBarTools({
                   <span>{t("macros.toolbar.dryRun")}</span>
                 </button>
               </Tooltip>
+              {onToggleLab ? (
+                <Tooltip
+                  side="bottom"
+                  content={labOpen ? t("macros.lab.hide") : t("macros.lab.show")}
+                >
+                  <button
+                    type="button"
+                    className={[
+                      "caster-titlebar-btn",
+                      "caster-titlebar-text-btn",
+                      labOpen ? "is-active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    aria-pressed={labOpen}
+                    aria-label={
+                      labOpen ? t("macros.lab.hide") : t("macros.lab.show")
+                    }
+                    onClick={onToggleLab}
+                  >
+                    <FlaskConical size={14} aria-hidden />
+                    <span>{t("macros.lab.short")}</span>
+                  </button>
+                </Tooltip>
+              ) : null}
               {onOpenSettings ? (
                 <Tooltip side="bottom" content={t("macros.settings.title")}>
                   <button

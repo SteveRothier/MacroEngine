@@ -14,6 +14,7 @@ import {
 import { diffRuns } from "./runCompare";
 import type { ActionPath } from "./types";
 import type { JournalLine } from "../runs/useEngineLog";
+import { JournalLogLine } from "../runs/JournalLogLine";
 import type { StatusBarState } from "../ui/shell";
 
 type TabId =
@@ -566,9 +567,14 @@ export function MacroEditorBottomPanel({
                       ))}
                   </ul>
                   {selectedRun.logs && selectedRun.logs.length > 0 ? (
-                    <pre className="macro-editor-bottom-run-logs">
-                      {selectedRun.logs.join("\n")}
-                    </pre>
+                    <div className="macro-editor-bottom-run-logs" role="log">
+                      {selectedRun.logs.map((line, i) => (
+                        <JournalLogLine
+                          key={`${i}-${line.slice(0, 24)}`}
+                          line={{ text: line, level: "info" }}
+                        />
+                      ))}
+                    </div>
                   ) : null}
                   </>
                 )}

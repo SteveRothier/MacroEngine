@@ -87,7 +87,6 @@ import {
   duplicateAtPath,
   duplicateManyAtPaths,
   emptyMacro,
-  flattenTree,
   sanitizeMacroDocument,
   getAtPath,
   insertAtPath,
@@ -1740,10 +1739,6 @@ function MacroEditorViewImpl({
     [doc.actions, screenGeom],
   );
   const blockingValidation = hasBlockingIssues(validationIssues);
-  const actionCount = useMemo(
-    () => flattenTree(doc.actions).length,
-    [doc.actions],
-  );
   const hotkeyLabel = useMemo(() => {
     if (doc.trigger.type !== "hotkey") return null;
     return triggerHotkeyLabel(doc.trigger);
@@ -1942,8 +1937,6 @@ function MacroEditorViewImpl({
           dirty={dirty}
           onChange={updateDoc}
           onNameCommit={(name) => void commitRename(name)}
-          engineState={engineState}
-          actionCount={actionCount}
         />
       }
       loading={loading}
@@ -1964,6 +1957,8 @@ function MacroEditorViewImpl({
       }}
       settingsOpen={settingsOpen}
       onOpenSettings={() => setSettingsOpen((v) => !v)}
+      labOpen={labOpen}
+      onToggleLab={() => setLabOpen((v) => !v)}
     />,
     { active, slotId: "macro-editor" },
   );
@@ -2084,17 +2079,17 @@ function MacroEditorViewImpl({
                     onFilterChange: setListFilter,
                   }}
                 />
-                <OverlayScrollY
-                  scrollRef={seqScrollRef}
-                  className="action-list-workspace-main"
-                >
-                  <MacroValidationBanner
-                    issues={validationIssues}
-                    onSelectIssue={focusIssueRow}
-                    onFixIssue={onFixIssue}
-                    onFixAll={onFixAllIssues}
-                  />
-                  <div className="action-list-workspace-split">
+                <div className="action-list-workspace-split">
+                  <OverlayScrollY
+                    scrollRef={seqScrollRef}
+                    className="action-list-workspace-main"
+                  >
+                    <MacroValidationBanner
+                      issues={validationIssues}
+                      onSelectIssue={focusIssueRow}
+                      onFixIssue={onFixIssue}
+                      onFixAll={onFixAllIssues}
+                    />
                     <div className="action-list-workspace-list">
                       <ActionList
                         actions={doc.actions}
@@ -2227,45 +2222,38 @@ function MacroEditorViewImpl({
                         onAddToBranch={addToBranchAt}
                       />
                     </div>
-                    {labOpen ? (
-                      <Suspense fallback={null}>
-                        <MacroLabPanel
-                          actions={doc.actions}
-                          geom={screenGeom}
-                          macroId={macroId}
-                          activePath={activePath}
-                          selectedPath={selectedPath}
-                          running={
-                            engineState === "running" ||
-                            engineState === "paused"
-                          }
-                          dryRun={dryRun}
-                          onRunSelected={
-                            selectedPath
-                              ? () => void onRunFrom(selectedPath)
-                              : undefined
-                          }
-                          open={labOpen}
-                          onOpenChange={setLabOpen}
-                          onSelectPath={(path) => setSelectedPath(path)}
-                          onChangeAction={
-                            editorLocked
-                              ? undefined
-                              : (path, a) =>
-                                  updateDoc({
-                                    ...doc,
-                                    actions: updateAtPath(
-                                      doc.actions,
-                                      path,
-                                      a,
-                                    ),
-                                  })
-                          }
-                        />
-                      </Suspense>
-                    ) : null}
-                  </div>
-                </OverlayScrollY>
+                  </OverlayScrollY>
+                  <Suspense fallback={null}>
+                    <MacroLabPanel
+                      actions={doc.actions}
+                      geom={screenGeom}
+                      macroId={macroId}
+                      activePath={activePath}
+                      selectedPath={selectedPath}
+                      running={
+                        engineState === "running" || engineState === "paused"
+                      }
+                      dryRun={dryRun}
+                      onRunSelected={
+                        selectedPath
+                          ? () => void onRunFrom(selectedPath)
+                          : undefined
+                      }
+                      open={labOpen}
+                      onOpenChange={setLabOpen}
+                      onSelectPath={(path) => setSelectedPath(path)}
+                      onChangeAction={
+                        editorLocked
+                          ? undefined
+                          : (path, a) =>
+                              updateDoc({
+                                ...doc,
+                                actions: updateAtPath(doc.actions, path, a),
+                              })
+                      }
+                    />
+                  </Suspense>
+                </div>
               </div>
             )}
           </div>
@@ -2509,14 +2497,14 @@ function MacroEditorViewImpl({
                   </EditorPane>
                 </MacroEditorTabPanel>
                 <MacroEditorTabPanel id="journal" active={editorTab}>
-                  <EditorPane narrow>
+                  <div className="caster-macro-journal-tab">
                     <MacroJournalPreview
                       lines={journalLines}
                       onClear={onClearJournal ?? (() => undefined)}
                       highlightNeedle={doc.name || macroId}
                     />
                     <RuntimeVarsPanel actions={doc.actions} live />
-                  </EditorPane>
+                  </div>
                 </MacroEditorTabPanel>
               </div>
             </aside>

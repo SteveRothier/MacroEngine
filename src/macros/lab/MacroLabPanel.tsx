@@ -570,19 +570,24 @@ export function MacroLabPanel({
         <div className="macro-lab-panel-title">
           <FlaskConical size={14} aria-hidden />
           <strong>{t("macros.lab.title")}</strong>
-          <span className="macro-lab-sim-badge">
-            {labMode === "logic"
-              ? t("macros.lab.modeLogic")
-              : labMode === "visual"
-                ? t("macros.lab.modeVisual")
-                : t("macros.lab.modeReal")}
-          </span>
           {scrubbing ? (
             <span className="macro-lab-sim-badge">
               {t("macros.lab.scrubBadge")}
             </span>
           ) : null}
         </div>
+        {liveCursor ? (
+          <p
+            className="macro-lab-live-coords"
+            title={t("macros.lab.liveCursor", {
+              x: liveCursor.x,
+              y: liveCursor.y,
+            })}
+          >
+            <span className="macro-lab-live-dot" aria-hidden />
+            {liveCursor.x}, {liveCursor.y}
+          </p>
+        ) : null}
         <button
           type="button"
           className="caster-btn caster-btn-ghost"
@@ -593,65 +598,16 @@ export function MacroLabPanel({
           ×
         </button>
       </header>
-      {liveCursor ? (
-        <p className="macro-lab-live-coords">
-          {t("macros.lab.liveCursor", {
-            x: liveCursor.x,
-            y: liveCursor.y,
-          })}
-        </p>
-      ) : null}
-      <div className="macro-lab-zone-bar">
-        <button
-          type="button"
-          className="caster-btn caster-btn-ghost"
-          onClick={() => {
-            void (async () => {
-              const a = await pickScreenPointDetailed();
-              if (!a.ok) return;
-              const b = await pickScreenPointDetailed();
-              if (!b.ok) return;
-              const x = Math.min(a.point.x, b.point.x);
-              const y = Math.min(a.point.y, b.point.y);
-              const w = Math.abs(b.point.x - a.point.x);
-              const h = Math.abs(b.point.y - a.point.y);
-              setDetectZones((z) => [...z, { x, y, w, h }]);
-            })();
-          }}
-        >
-          {t("macros.lab.addZone")}
-        </button>
-        <button
-          type="button"
-          className="caster-btn caster-btn-ghost"
-          onClick={() => {
-            const linked = zonesFromMacroActions(actions);
-            setDetectZones((z) => [
-              ...z,
-              ...linked.map(({ x, y, w, h }) => ({ x, y, w, h })),
-            ]);
-          }}
-        >
-          {t("macros.lab.linkedZones")}
-        </button>
-        {detectZones.length > 0 ? (
-          <button
-            type="button"
-            className="caster-btn caster-btn-ghost"
-            onClick={() => setDetectZones([])}
-          >
-            {t("macros.lab.clearZones")}
-          </button>
-        ) : null}
-      </div>
-      <div className="macro-lab-mode-bar" role="tablist">
+      <div className="macro-lab-mode-bar caster-segmented" role="tablist">
         {(["logic", "visual", "real"] as const).map((mode) => (
           <button
             key={mode}
             type="button"
+            role="tab"
+            aria-selected={labMode === mode}
             className={[
-              "caster-btn caster-btn-ghost",
-              labMode === mode ? "is-active" : "",
+              "caster-segmented-btn",
+              labMode === mode ? "active" : "",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -690,151 +646,6 @@ export function MacroLabPanel({
           {t("macros.lab.runSelected")}
         </button>
       ) : null}
-      <div className="macro-lab-train-bar">
-        <button
-          type="button"
-          className={[
-            "caster-btn caster-btn-ghost",
-            trainOn ? "is-active" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          aria-pressed={trainOn}
-          aria-label={t("macros.lab.trainToggle")}
-          title={t("macros.lab.trainToggle")}
-          onClick={() => setTrainOn((v) => !v)}
-        >
-          <Crosshair size={14} aria-hidden />
-          {t("macros.lab.trainToggle")}
-        </button>
-        {trainOn ? (
-          <button
-            type="button"
-            className={[
-              "caster-btn caster-btn-ghost",
-              trainFullscreen ? "is-active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-pressed={trainFullscreen}
-            aria-label={
-              trainFullscreen
-                ? t("macros.lab.trainExitFullscreen")
-                : t("macros.lab.trainFullscreen")
-            }
-            title={
-              trainFullscreen
-                ? t("macros.lab.trainExitFullscreen")
-                : t("macros.lab.trainFullscreen")
-            }
-            onClick={() => setTrainFullscreen((v) => !v)}
-          >
-            {trainFullscreen ? (
-              <Minimize2 size={14} aria-hidden />
-            ) : (
-              <Maximize2 size={14} aria-hidden />
-            )}
-            {trainFullscreen
-              ? t("macros.lab.trainExitFullscreen")
-              : t("macros.lab.trainFullscreen")}
-          </button>
-        ) : null}
-        {trainOn ? (
-          <>
-            <select
-              className="macro-lab-train-drill"
-              value={labScene}
-              aria-label={t("macros.lab.scene")}
-              onChange={(e) => {
-                const id = e.target.value as LabSceneId;
-                setLabScene(id);
-                setTrainDrill(LAB_SCENES[id].defaultDrill);
-                if (macroId) {
-                  setTrainStore(saveLabTrainScene(macroId, id));
-                }
-              }}
-            >
-              {LAB_SCENE_IDS.map((id) => (
-                <option key={id} value={id}>
-                  {t(`macros.lab.sceneLabels.${id}`)}
-                </option>
-              ))}
-            </select>
-            <select
-              className="macro-lab-train-drill"
-              value={trainDrill}
-              aria-label={t("macros.lab.trainDrill")}
-              onChange={(e) =>
-                setTrainDrill(e.target.value as LabTrainDrill)
-              }
-            >
-              <option value="precision">
-                {t("macros.lab.trainPrecision")}
-              </option>
-              <option value="tracking">
-                {t("macros.lab.trainTracking")}
-              </option>
-              <option value="mobile">
-                {t("macros.lab.trainMobile")}
-              </option>
-            </select>
-            {liveResult ? (
-              <span className="macro-lab-train-score">
-                {t("macros.lab.trainScore", { n: liveResult.score })}
-                {liveResult.distPx != null
-                  ? ` · ${t("macros.lab.trainDist", {
-                      n: liveResult.distPx,
-                    })}`
-                  : null}
-                {liveResult.meanPointToRefPx != null
-                  ? ` · ${t("macros.lab.trainMean", {
-                      n: liveResult.meanPointToRefPx,
-                    })}`
-                  : null}
-              </span>
-            ) : null}
-            {macroId && liveResult ? (
-              <button
-                type="button"
-                className="caster-btn caster-btn-ghost"
-                onClick={() => {
-                  const next = saveLabTrainResult(macroId, {
-                    ...liveResult,
-                    sceneId: labScene,
-                  });
-                  setTrainStore(next);
-                }}
-              >
-                {t("macros.lab.trainSave")}
-              </button>
-            ) : null}
-            {trainStore?.bestByScene?.[labScene] ? (
-              <span className="macro-lab-train-best">
-                {t("macros.lab.trainSceneBest", {
-                  n:
-                    trainStore.bestByScene[labScene]?.bestPrecision?.score ??
-                    trainStore.bestByScene[labScene]?.bestMobile?.score ??
-                    trainStore.bestByScene[labScene]?.bestTracking?.score ??
-                    trainStore.last?.score ??
-                    0,
-                })}
-              </span>
-            ) : trainStore?.last ? (
-              <span className="macro-lab-train-best">
-                {t("macros.lab.trainLast", {
-                  n: trainStore.last.score,
-                  drill:
-                    trainStore.last.drill === "precision"
-                      ? t("macros.lab.trainPrecision")
-                      : trainStore.last.drill === "mobile"
-                        ? t("macros.lab.trainMobile")
-                        : t("macros.lab.trainTracking"),
-                })}
-              </span>
-            ) : null}
-          </>
-        ) : null}
-      </div>
       {points.length === 0 && !hasKeyEvents && !trainOn ? (
         <p className="macro-lab-empty">{t("macros.lab.empty")}</p>
       ) : null}
@@ -1016,50 +827,60 @@ export function MacroLabPanel({
             >
               <Monitor size={14} aria-hidden />
             </button>
+          </div>
+          <div className="macro-lab-scrub-track">
+            <input
+              type="range"
+              className="macro-lab-scrubber"
+              min={0}
+              max={total}
+              step={1}
+              value={Math.min(playheadMs, total)}
+              disabled={running}
+              aria-label={t("macros.lab.scrubber")}
+              onChange={(e) => {
+                setPlaying(false);
+                setPlayheadMs(Number(e.target.value));
+              }}
+            />
             <span className="macro-lab-scrub-time">
-              {Math.round(playheadMs)} / {Math.round(timeline.durationMs)} ms
+              {Math.round(playheadMs)}
+              <span aria-hidden>/</span>
+              {Math.round(timeline.durationMs)} ms
             </span>
           </div>
-          <input
-            type="range"
-            className="macro-lab-scrubber"
-            min={0}
-            max={total}
-            step={1}
-            value={Math.min(playheadMs, total)}
-            disabled={running}
-            aria-label={t("macros.lab.scrubber")}
-            onChange={(e) => {
-              setPlaying(false);
-              setPlayheadMs(Number(e.target.value));
-            }}
-          />
         </div>
       ) : null}
 
       {pathAnalysis.pointCount >= 2 ? (
         <div className="macro-lab-traj" aria-label={t("macros.lab.trajStats")}>
-          <span>
-            <strong>{t("macros.lab.trajStats")}</strong>
-            {" · "}
-            {t("macros.lab.trajDistance", {
-              n: Math.round(pathAnalysis.distancePx),
-            })}
-            {" · "}
-            {t("macros.lab.trajDuration", { n: pathAnalysis.durationMs })}
-            {pathAnalysis.speedPxPerSec > 0
-              ? ` · ${t("macros.lab.trajSpeed", {
+          <div className="macro-lab-traj-metrics">
+            <span className="macro-lab-metric">
+              <em>{t("macros.lab.trajStats")}</em>
+              {t("macros.lab.trajDistance", {
+                n: Math.round(pathAnalysis.distancePx),
+              })}
+            </span>
+            <span className="macro-lab-metric">
+              {t("macros.lab.trajDuration", { n: pathAnalysis.durationMs })}
+            </span>
+            {pathAnalysis.speedPxPerSec > 0 ? (
+              <span className="macro-lab-metric">
+                {t("macros.lab.trajSpeed", {
                   n: pathAnalysis.speedPxPerSec,
-                })}`
-              : null}
-            {activeSeg && activeSeg.accelPxPerSec2 !== 0
-              ? ` · ${t("macros.lab.trajAccel", {
+                })}
+              </span>
+            ) : null}
+            {activeSeg && activeSeg.accelPxPerSec2 !== 0 ? (
+              <span className="macro-lab-metric">
+                {t("macros.lab.trajAccel", {
                   n: activeSeg.accelPxPerSec2,
-                })}`
-              : null}
-          </span>
+                })}
+              </span>
+            ) : null}
+          </div>
           {pathAnalysis.segments.length > 0 ? (
-            <span className="macro-lab-traj-segs">
+            <div className="macro-lab-traj-segs">
               {pathAnalysis.segments.map((seg, i) => (
                 <button
                   key={`${seg.fromKey}-${seg.toKey}`}
@@ -1085,15 +906,15 @@ export function MacroLabPanel({
                 >
                   {t("macros.lab.trajSegment")} {i + 1}
                   {segIndex === i
-                    ? ` (${Math.round(seg.distancePx)} px${
+                    ? ` · ${Math.round(seg.distancePx)} px${
                         seg.durationMs
                           ? ` · ${seg.durationMs} ms`
                           : ""
-                      })`
+                      }`
                     : null}
                 </button>
               ))}
-            </span>
+            </div>
           ) : null}
           {activeSeg ? (
             <span className="sr-only">
@@ -1156,6 +977,200 @@ export function MacroLabPanel({
           ) : null}
         </div>
       ) : null}
+
+      <div className="macro-lab-tools">
+        <div className="macro-lab-zone-bar">
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            title={t("macros.lab.addZone")}
+            onClick={() => {
+              void (async () => {
+                const a = await pickScreenPointDetailed();
+                if (!a.ok) return;
+                const b = await pickScreenPointDetailed();
+                if (!b.ok) return;
+                const x = Math.min(a.point.x, b.point.x);
+                const y = Math.min(a.point.y, b.point.y);
+                const w = Math.abs(b.point.x - a.point.x);
+                const h = Math.abs(b.point.y - a.point.y);
+                setDetectZones((z) => [...z, { x, y, w, h }]);
+              })();
+            }}
+          >
+            {t("macros.lab.addZoneShort")}
+          </button>
+          <button
+            type="button"
+            className="caster-btn caster-btn-ghost"
+            title={t("macros.lab.linkedZones")}
+            onClick={() => {
+              const linked = zonesFromMacroActions(actions);
+              setDetectZones((z) => [
+                ...z,
+                ...linked.map(({ x, y, w, h }) => ({ x, y, w, h })),
+              ]);
+            }}
+          >
+            {t("macros.lab.linkedZonesShort")}
+          </button>
+          {detectZones.length > 0 ? (
+            <button
+              type="button"
+              className="caster-btn caster-btn-ghost"
+              title={t("macros.lab.clearZones")}
+              onClick={() => setDetectZones([])}
+            >
+              {t("macros.lab.clearZonesShort")}
+            </button>
+          ) : null}
+        </div>
+        <div className="macro-lab-train-bar">
+          <button
+            type="button"
+            className={[
+              "caster-btn caster-btn-ghost",
+              trainOn ? "is-active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-pressed={trainOn}
+            aria-label={t("macros.lab.trainToggle")}
+            title={t("macros.lab.trainToggle")}
+            onClick={() => setTrainOn((v) => !v)}
+          >
+            <Crosshair size={14} aria-hidden />
+            {t("macros.lab.trainToggle")}
+          </button>
+          {trainOn ? (
+            <button
+              type="button"
+              className={[
+                "caster-btn caster-btn-ghost",
+                trainFullscreen ? "is-active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              aria-pressed={trainFullscreen}
+              aria-label={
+                trainFullscreen
+                  ? t("macros.lab.trainExitFullscreen")
+                  : t("macros.lab.trainFullscreen")
+              }
+              title={
+                trainFullscreen
+                  ? t("macros.lab.trainExitFullscreen")
+                  : t("macros.lab.trainFullscreen")
+              }
+              onClick={() => setTrainFullscreen((v) => !v)}
+            >
+              {trainFullscreen ? (
+                <Minimize2 size={14} aria-hidden />
+              ) : (
+                <Maximize2 size={14} aria-hidden />
+              )}
+              {trainFullscreen
+                ? t("macros.lab.trainExitFullscreen")
+                : t("macros.lab.trainFullscreen")}
+            </button>
+          ) : null}
+          {trainOn ? (
+            <>
+              <select
+                className="macro-lab-train-drill"
+                value={labScene}
+                aria-label={t("macros.lab.scene")}
+                onChange={(e) => {
+                  const id = e.target.value as LabSceneId;
+                  setLabScene(id);
+                  setTrainDrill(LAB_SCENES[id].defaultDrill);
+                  if (macroId) {
+                    setTrainStore(saveLabTrainScene(macroId, id));
+                  }
+                }}
+              >
+                {LAB_SCENE_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {t(`macros.lab.sceneLabels.${id}`)}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="macro-lab-train-drill"
+                value={trainDrill}
+                aria-label={t("macros.lab.trainDrill")}
+                onChange={(e) =>
+                  setTrainDrill(e.target.value as LabTrainDrill)
+                }
+              >
+                <option value="precision">
+                  {t("macros.lab.trainPrecision")}
+                </option>
+                <option value="tracking">
+                  {t("macros.lab.trainTracking")}
+                </option>
+                <option value="mobile">
+                  {t("macros.lab.trainMobile")}
+                </option>
+              </select>
+              {liveResult ? (
+                <span className="macro-lab-train-score">
+                  {t("macros.lab.trainScore", { n: liveResult.score })}
+                  {liveResult.distPx != null
+                    ? ` · ${t("macros.lab.trainDist", {
+                        n: liveResult.distPx,
+                      })}`
+                    : null}
+                  {liveResult.meanPointToRefPx != null
+                    ? ` · ${t("macros.lab.trainMean", {
+                        n: liveResult.meanPointToRefPx,
+                      })}`
+                    : null}
+                </span>
+              ) : null}
+              {macroId && liveResult ? (
+                <button
+                  type="button"
+                  className="caster-btn caster-btn-ghost"
+                  onClick={() => {
+                    const next = saveLabTrainResult(macroId, {
+                      ...liveResult,
+                      sceneId: labScene,
+                    });
+                    setTrainStore(next);
+                  }}
+                >
+                  {t("macros.lab.trainSave")}
+                </button>
+              ) : null}
+              {trainStore?.bestByScene?.[labScene] ? (
+                <span className="macro-lab-train-best">
+                  {t("macros.lab.trainSceneBest", {
+                    n:
+                      trainStore.bestByScene[labScene]?.bestPrecision?.score ??
+                      trainStore.bestByScene[labScene]?.bestMobile?.score ??
+                      trainStore.bestByScene[labScene]?.bestTracking?.score ??
+                      trainStore.last?.score ??
+                      0,
+                  })}
+                </span>
+              ) : trainStore?.last ? (
+                <span className="macro-lab-train-best">
+                  {t("macros.lab.trainLast", {
+                    n: trainStore.last.score,
+                    drill:
+                      trainStore.last.drill === "precision"
+                        ? t("macros.lab.trainPrecision")
+                        : trainStore.last.drill === "mobile"
+                          ? t("macros.lab.trainMobile")
+                          : t("macros.lab.trainTracking"),
+                  })}
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </div>
 
       <footer className="macro-lab-meta">
         {t("macros.lab.pointCount", { count: points.length })}

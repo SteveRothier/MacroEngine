@@ -41,8 +41,8 @@ type Props = {
 };
 
 const JOURNAL_H_KEY = "caster-journal-h";
-const JOURNAL_H_DEFAULT = 200;
-const JOURNAL_H_MIN = 120;
+const JOURNAL_H_DEFAULT = 220;
+const JOURNAL_H_MIN = 160;
 
 function journalHMax(): number {
   if (typeof window === "undefined") return 320;

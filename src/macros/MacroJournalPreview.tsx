@@ -8,7 +8,7 @@ type Props = {
   highlightNeedles?: string[];
 };
 
-/** Journal onglet — mêmes filtres / lignes que le dock (fusionné). */
+/** Journal onglet / panneau bas — mêmes filtres et lignes que le dock. */
 export function MacroJournalPreview({
   lines,
   onClear,
@@ -16,13 +16,15 @@ export function MacroJournalPreview({
   highlightNeedles,
 }: Props) {
   return (
-    <JournalLogView
-      lines={lines}
-      onClear={onClear}
-      preferredFilter="macro"
-      highlightNeedle={highlightNeedle}
-      highlightNeedles={highlightNeedles}
-      embedded
-    />
+    <div className="caster-macro-journal-preview">
+      <JournalLogView
+        lines={lines}
+        onClear={onClear}
+        preferredFilter="macro"
+        highlightNeedle={highlightNeedle}
+        highlightNeedles={highlightNeedles}
+        embedded
+      />
+    </div>
   );
 }
