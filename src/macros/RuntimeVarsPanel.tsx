@@ -69,10 +69,16 @@ type Props = {
   actions: MacroAction[];
   /** When true, subscribe to engine://env snapshots during playback. */
   live?: boolean;
+  /** Console pane already shows the lead in its header. */
+  hideLead?: boolean;
 };
 
 /** Inspecteur des variables déclarées (+ valeurs live pendant un run). */
-export function RuntimeVarsPanel({ actions, live = false }: Props) {
+export function RuntimeVarsPanel({
+  actions,
+  live = false,
+  hideLead = false,
+}: Props) {
   const t = useT();
   const { activeVars, activeProfile } = useProfiles();
   const names = useMemo(() => {
@@ -116,10 +122,12 @@ export function RuntimeVarsPanel({ actions, live = false }: Props) {
 
   return (
     <div className="caster-runtime-vars">
-      <p className="caster-runtime-vars-lead">
-        {t("macros.editorTabs.variablesLead")}
-        {activeProfile ? ` · ${activeProfile.name}` : null}
-      </p>
+      {hideLead ? null : (
+        <p className="caster-runtime-vars-lead">
+          {t("macros.editorTabs.variablesLead")}
+          {activeProfile ? ` · ${activeProfile.name}` : null}
+        </p>
+      )}
       {live && lastCondition ? (
         <p className="caster-runtime-vars-lead">
           {t("macros.bottomPanel.lastCondition")} · {lastCondition}

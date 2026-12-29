@@ -22,6 +22,7 @@ import "./ui/ui.css";
 import "./ui/shell/shell.css";
 import "./ui/shell/motion.css";
 import "./library/workspaceLibrary.css";
+import "./ui/shell/da-studio.css";
 
 applyTheme(readStoredTheme());
 

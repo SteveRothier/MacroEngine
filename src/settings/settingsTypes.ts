@@ -121,7 +121,7 @@ export const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
   density: "compact",
   reduceMotion: false,
   fontScale: 1,
-  accent: "lavender",
+  accent: "blue",
   highContrast: false,
   visibleColumns: ["index", "command", "value", "code", "comment"],
   bottomTabs: ["journal", "variables", "timeline", "compare", "tests", "errors", "perf"],
@@ -199,12 +199,13 @@ export function mergeAppearancePrefs(
   const merged = { ...DEFAULT_APPEARANCE_PREFS, ...partial };
   const accent = merged.accent as string;
   if (
+    accent !== "copper" &&
     accent !== "lavender" &&
     accent !== "default" &&
     accent !== "blue" &&
     accent !== "teal"
   ) {
-    merged.accent = "lavender";
+    merged.accent = "blue";
   }
   const cols = DEFAULT_APPEARANCE_PREFS.visibleColumns ?? [];
   const incomingCols = Array.isArray(merged.visibleColumns)

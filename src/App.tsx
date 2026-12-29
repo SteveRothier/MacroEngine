@@ -19,6 +19,8 @@ import "./ui/shell/motion.css";
 import "./styles/v2/editor-jitbit.css";
 /* VALEUR column packing — after jitbit so list cells stay compact. */
 import "./macros/actionListValueAlign.css";
+/* DA studio after jitbit: App re-imports shell/jitbit and would otherwise crush these overrides. */
+import "./ui/shell/da-studio.css";
 
 function OverlayView() {
   const prefs = mergeShellPrefs();

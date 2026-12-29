@@ -27,7 +27,7 @@
   box-sizing: border-box;
   background: var(--caster-bg-canvas);
   border: 1px solid var(--caster-border-subtle);
-  border-radius: var(--caster-radius-md, 5px);
+  border-radius: var(--caster-radius-panel, 12px);
 }
 
 /*
@@ -46,7 +46,7 @@
   overflow: hidden;
   background: var(--caster-bg-canvas);
   border: 1px solid var(--caster-border-subtle);
-  border-radius: var(--caster-radius-md, 5px);
+  border-radius: var(--caster-radius-panel, 12px);
   box-sizing: border-box;
 }
 
@@ -213,7 +213,7 @@ body.action-list-is-marquee {
   padding: 0 6px;
   overflow-x: auto;
   border-bottom: 1px solid color-mix(in srgb, var(--caster-border-subtle) 70%, transparent);
-  background: var(--caster-bg-active, #303030);
+  background: var(--caster-bg-canvas);
 }
 
 .caster-root .action-insert-palette--tworow .action-insert-cat-tab {
@@ -240,8 +240,8 @@ body.action-list-is-marquee {
 }
 
 .caster-root .action-insert-palette--tworow .action-insert-cat-tab.is-active {
-  color: var(--caster-accent, #C47B4A);
-  border-bottom-color: var(--caster-accent, #C47B4A);
+  color: var(--caster-accent, #3B82F6);
+  border-bottom-color: var(--caster-accent, #3B82F6);
 }
 
 .caster-root .action-insert-palette--tworow .action-insert-cat-tab:disabled {
@@ -259,7 +259,7 @@ body.action-list-is-marquee {
   min-height: 34px;
   padding: 0 6px;
   overflow-x: auto;
-  background: color-mix(in srgb, var(--caster-bg-elevated) 90%, #171717);
+  background: var(--caster-bg-canvas);
 }
 
 .caster-root .action-insert-palette--tworow .action-insert-tile {
@@ -314,7 +314,7 @@ body.action-list-is-marquee {
   flex: 0 0 auto;
   padding: 0 4px;
   border-left: 1px solid var(--caster-border-subtle);
-  background: color-mix(in srgb, var(--caster-bg-elevated) 90%, #171717);
+  background: var(--caster-bg-canvas);
 }
 
 .caster-root .action-insert-palette--tworow .action-insert-tool-group {

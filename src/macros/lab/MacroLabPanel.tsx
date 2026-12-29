@@ -540,18 +540,7 @@ export function MacroLabPanel({
       : null;
 
   if (!open) {
-    return (
-      <button
-        type="button"
-        className="macro-lab-fab"
-        onClick={() => onOpenChange(true)}
-        title={t("macros.lab.show")}
-        aria-label={t("macros.lab.show")}
-      >
-        <FlaskConical size={14} aria-hidden />
-        <span>{t("macros.lab.short")}</span>
-      </button>
-    );
+    return null;
   }
 
   const total = Math.max(1, timeline.durationMs);

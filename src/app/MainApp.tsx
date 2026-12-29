@@ -808,7 +808,7 @@ function MainAppInner({
         accent={
           appearancePrefs.accent === "default" ||
           appearancePrefs.accent === "lavender"
-            ? "copper"
+            ? "blue"
             : appearancePrefs.accent
         }
         fontScale={appearancePrefs.fontScale}

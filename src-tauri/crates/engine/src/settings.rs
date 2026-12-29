@@ -386,8 +386,10 @@ pub enum UiDensity {
 #[serde(rename_all = "camelCase")]
 pub enum AccentTheme {
     #[default]
-    Default,
+    #[serde(alias = "lavender")]
     Blue,
+    Default,
+    Copper,
     Teal,
 }
 
@@ -410,7 +412,7 @@ impl Default for AppearancePrefs {
             density: UiDensity::Comfortable,
             reduce_motion: false,
             font_scale: 1.0,
-            accent: AccentTheme::Default,
+            accent: AccentTheme::Blue,
         }
     }
 }

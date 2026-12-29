@@ -7,6 +7,7 @@ import {
   ClipboardCopy,
   Download,
   Filter,
+  MoreHorizontal,
   Search,
   Trash2,
 } from "lucide-react";
@@ -75,14 +76,10 @@ export function JournalLogView({
   onClear,
   emptyCta,
   preferredFilter,
-  highlightNeedle,
   highlightNeedles,
   embedded = false,
 }: Props) {
-  const needles = [
-    ...(highlightNeedle ? [highlightNeedle] : []),
-    ...(highlightNeedles ?? []),
-  ]
+  const needles = (highlightNeedles ?? [])
     .map((n) => n.trim())
     .filter(Boolean);
   const t = useT();
@@ -159,6 +156,44 @@ export function JournalLogView({
     onSelect: () => setKind(k),
   }));
 
+  const moreItems: DropdownEntry[] = [
+    {
+      id: "kind",
+      label: t("runs.filterKindAria"),
+      submenu: (["any", "macro", "clicker", "system"] as KindFilter[]).map(
+        (k) => ({
+          id: k,
+          label: kind === k ? `✓ ${kindLabels[k]}` : kindLabels[k],
+          onSelect: () => setKind(k),
+        }),
+      ),
+    },
+    {
+      id: "debug",
+      label: showDebug ? `✓ ${t("runs.filterDebug")}` : t("runs.filterDebug"),
+      onSelect: () => setShowDebug((v) => !v),
+    },
+    {
+      id: "follow",
+      label: follow ? `✓ ${t("runs.follow")}` : t("runs.follow"),
+      onSelect: () => setFollow((v) => !v),
+    },
+    {
+      id: "copy",
+      label: t("runs.export"),
+      disabled: filtered.length === 0,
+      onSelect: copyFiltered,
+    },
+    {
+      id: "save",
+      label: t("runs.exportFile"),
+      disabled: filtered.length === 0,
+      onSelect: () => {
+        void saveFiltered();
+      },
+    },
+  ];
+
   return (
     <div
       className={[
@@ -200,39 +235,43 @@ export function JournalLogView({
             {t("runs.filterErrorsShort")}
           </button>
         </div>
-        <DropdownMenu
-          label={t("runs.filterKindAria")}
-          ariaLabel={t("runs.filterKindAria")}
-          align="start"
-          triggerClassName={[
-            "caster-titlebar-btn",
-            "caster-titlebar-icon-btn",
-            "caster-journal-kind-btn",
-            kind !== "any" ? "active" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          items={kindMenuItems}
-        >
-          <Filter size={13} aria-hidden />
-        </DropdownMenu>
-        <Tooltip content={t("runs.filterDebug")}>
-          <button
-            type="button"
-            className={[
-              "caster-titlebar-btn",
-              "caster-titlebar-icon-btn",
-              showDebug ? "active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-pressed={showDebug}
-            aria-label={t("runs.filterDebug")}
-            onClick={() => setShowDebug((v) => !v)}
-          >
-            <Bug size={13} aria-hidden />
-          </button>
-        </Tooltip>
+        {embedded ? null : (
+          <>
+            <DropdownMenu
+              label={t("runs.filterKindAria")}
+              ariaLabel={t("runs.filterKindAria")}
+              align="start"
+              triggerClassName={[
+                "caster-titlebar-btn",
+                "caster-titlebar-icon-btn",
+                "caster-journal-kind-btn",
+                kind !== "any" ? "active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              items={kindMenuItems}
+            >
+              <Filter size={13} aria-hidden />
+            </DropdownMenu>
+            <Tooltip content={t("runs.filterDebug")}>
+              <button
+                type="button"
+                className={[
+                  "caster-titlebar-btn",
+                  "caster-titlebar-icon-btn",
+                  showDebug ? "active" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                aria-pressed={showDebug}
+                aria-label={t("runs.filterDebug")}
+                onClick={() => setShowDebug((v) => !v)}
+              >
+                <Bug size={13} aria-hidden />
+              </button>
+            </Tooltip>
+          </>
+        )}
         <div className="action-insert-search caster-journal-search">
           <label className="action-insert-search-field">
             <Search
@@ -255,45 +294,59 @@ export function JournalLogView({
           {t("runs.lineCount", { shown: filtered.length, total: lines.length })}
         </span>
         <span className="caster-journal-toolbar-spacer" />
-        <Tooltip content={t("runs.followTitle")}>
-          <button
-            type="button"
-            className={[
-              "caster-titlebar-btn",
-              "caster-titlebar-icon-btn",
-              follow ? "active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-pressed={follow}
-            aria-label={t("runs.follow")}
-            onClick={() => setFollow((v) => !v)}
+        {embedded ? (
+          <DropdownMenu
+            label={t("runs.moreActions")}
+            ariaLabel={t("runs.moreActions")}
+            align="end"
+            triggerClassName="caster-titlebar-btn caster-titlebar-icon-btn"
+            items={moreItems}
           >
-            <ArrowDownToLine size={13} aria-hidden />
-          </button>
-        </Tooltip>
-        <Tooltip content={t("runs.export")}>
-          <button
-            type="button"
-            className="caster-titlebar-btn caster-titlebar-icon-btn"
-            aria-label={t("runs.export")}
-            disabled={filtered.length === 0}
-            onClick={copyFiltered}
-          >
-            <ClipboardCopy size={13} aria-hidden />
-          </button>
-        </Tooltip>
-        <Tooltip content={t("runs.exportFile")}>
-          <button
-            type="button"
-            className="caster-titlebar-btn caster-titlebar-icon-btn"
-            aria-label={t("runs.exportFile")}
-            disabled={filtered.length === 0}
-            onClick={saveFiltered}
-          >
-            <Download size={13} aria-hidden />
-          </button>
-        </Tooltip>
+            <MoreHorizontal size={13} aria-hidden />
+          </DropdownMenu>
+        ) : (
+          <>
+            <Tooltip content={t("runs.followTitle")}>
+              <button
+                type="button"
+                className={[
+                  "caster-titlebar-btn",
+                  "caster-titlebar-icon-btn",
+                  follow ? "active" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                aria-pressed={follow}
+                aria-label={t("runs.follow")}
+                onClick={() => setFollow((v) => !v)}
+              >
+                <ArrowDownToLine size={13} aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("runs.export")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                aria-label={t("runs.export")}
+                disabled={filtered.length === 0}
+                onClick={copyFiltered}
+              >
+                <ClipboardCopy size={13} aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("runs.exportFile")}>
+              <button
+                type="button"
+                className="caster-titlebar-btn caster-titlebar-icon-btn"
+                aria-label={t("runs.exportFile")}
+                disabled={filtered.length === 0}
+                onClick={saveFiltered}
+              >
+                <Download size={13} aria-hidden />
+              </button>
+            </Tooltip>
+          </>
+        )}
         <Tooltip content={t("runs.clear")}>
           <button
             type="button"

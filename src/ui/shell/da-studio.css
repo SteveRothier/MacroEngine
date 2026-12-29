@@ -1,0 +1,797 @@
+/* Studio sombre — overrides after shell.css */
+
+.caster-root .caster-btn,
+.caster-root .caster-btn-primary,
+.caster-root .caster-titlebar-btn,
+.caster-root .caster-titlebar-text-btn {
+  border-radius: var(--caster-radius-sm);
+}
+
+.caster-root .caster-btn-primary {
+  border-color: transparent;
+  color: var(--caster-accent-contrast);
+}
+
+.caster-root .caster-titlebar-btn.caster-btn-run,
+.caster-root .caster-titlebar-run-group {
+  border-radius: var(--caster-radius-sm);
+}
+
+.caster-root .caster-titlebar-run-group .caster-btn-run {
+  border-radius: var(--caster-radius-sm) 0 0 var(--caster-radius-sm);
+}
+
+.caster-root .caster-titlebar-run-group .caster-btn-run-chevron {
+  border-radius: 0 var(--caster-radius-sm) var(--caster-radius-sm) 0;
+}
+
+.caster-root .caster-titlebar-run-group.is-solo .caster-btn-run,
+.caster-root .caster-titlebar-run-group .caster-btn-run.caster-btn-run--solo {
+  border-radius: var(--caster-radius-sm);
+}
+
+button.caster-titlebar-icon-btn,
+.caster-root .caster-titlebar-icon-btn {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  border-radius: var(--caster-radius-sm);
+  background: transparent;
+}
+
+button.caster-titlebar-icon-btn:hover:not(:disabled),
+.caster-root .caster-titlebar-icon-btn:hover:not(:disabled),
+button.caster-titlebar-text-btn:hover,
+.caster-root .caster-titlebar-text-btn:hover {
+  background: var(--caster-bg-active);
+  color: var(--caster-text-primary);
+}
+
+button.caster-titlebar-icon-btn.active:not(:disabled),
+.caster-root .caster-titlebar-icon-btn.active:not(:disabled),
+.caster-root .caster-titlebar-text-btn.is-active,
+.caster-root .caster-titlebar-text-btn.active {
+  background: var(--caster-accent-soft);
+  color: var(--caster-text-primary);
+}
+
+.caster-menu-popover,
+.caster-context-menu,
+.caster-menu-submenu {
+  border-radius: var(--caster-radius-menu, 14px);
+  border-color: var(--caster-border-subtle);
+  background: var(--caster-bg-elevated);
+  box-shadow: var(--caster-shadow-float);
+  padding: 6px;
+}
+
+.caster-action-picker.caster-menu-popover {
+  padding: 0;
+  border-radius: var(--caster-radius-menu, 14px);
+  box-shadow: var(--caster-shadow-float);
+  background: var(--caster-bg-elevated);
+}
+
+.caster-menu-item,
+.caster-select-menu .caster-menu-item {
+  border-radius: var(--caster-radius-sm);
+  min-height: 30px;
+}
+
+.caster-menu-item:hover,
+.caster-menu-item:focus-visible,
+.caster-select-menu .caster-menu-item.is-active,
+.caster-select-menu .caster-menu-item.is-active:hover,
+.caster-select-menu .caster-menu-item.is-active:focus-visible {
+  background: var(--caster-bg-hover);
+}
+
+.caster-menu-item.is-active {
+  background: var(--caster-accent-selection);
+}
+
+.caster-menu-separator {
+  background: color-mix(in srgb, var(--caster-border-subtle) 70%, transparent);
+}
+
+.caster-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.caster-root textarea,
+.caster-root .caster-select-trigger {
+  border-radius: var(--caster-radius-sm);
+  background: var(--caster-bg-input);
+  border-color: var(--caster-border-subtle);
+}
+
+.caster-root .caster-workspace-library .caster-lib-search input[type="search"] {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.caster-root input:focus-visible,
+.caster-root textarea:focus-visible,
+.caster-root .caster-select-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--caster-focus-ring);
+}
+
+.caster-root input[type="checkbox"] {
+  border-radius: 4px;
+  accent-color: var(--caster-accent);
+}
+
+.caster-root .caster-lib-search {
+  background: var(--caster-bg-input);
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-sm);
+}
+
+.caster-root .caster-lib-search:focus-within {
+  border-color: color-mix(in srgb, var(--caster-accent) 55%, var(--caster-border-subtle));
+  box-shadow: var(--caster-focus-ring);
+}
+
+.caster-root .caster-segmented {
+  border-radius: var(--caster-radius-md);
+  background: var(--caster-bg-secondary);
+  border-color: var(--caster-border-subtle);
+}
+
+.caster-root .caster-segmented-btn {
+  border-radius: calc(var(--caster-radius-md) - 2px);
+}
+
+.caster-root .caster-segmented-btn.active {
+  background: var(--caster-bg-hover);
+  color: var(--caster-text-primary);
+  box-shadow: none;
+}
+
+.caster-root .caster-doc-tabbar .caster-segmented-btn.active,
+.caster-root .caster-settings-nav .caster-segmented-btn.active,
+.caster-root .caster-clicker-scene-chrome .caster-segmented-btn.active {
+  background: var(--caster-accent);
+  color: var(--caster-accent-contrast);
+}
+
+.caster-root .action-insert-rail,
+.caster-root .action-insert-palette {
+  border-radius: var(--caster-radius-panel);
+  border: 1px solid var(--caster-border-subtle);
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .action-list-workspace-main,
+.caster-root .caster-overlay-scroll-host.action-list-workspace-main {
+  border-radius: var(--caster-radius-panel);
+  border: 1px solid var(--caster-border-subtle);
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .action-list-workspace {
+  gap: 8px;
+}
+
+.caster-root .action-list--listview,
+.caster-root .action-list--listview > .action-list-head,
+.caster-root .action-list.action-list--listview > li.action-list-head,
+.caster-root .caster-overlay-scroll-host,
+.caster-root .caster-overlay-scroll-host.action-list-workspace-main,
+.caster-root .caster-overlay-scroll-host.action-list-workspace-main .caster-overlay-scroll-clip,
+.caster-root .caster-overlay-scroll-host.action-list-workspace-main .caster-overlay-scroll,
+.caster-root .action-list-workspace-list {
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .action-insert-palette,
+.caster-root .action-insert-palette--tworow .action-insert-cat-row,
+.caster-root .action-insert-palette--tworow .action-insert-tile-row,
+.caster-root .action-insert-palette--tworow .action-insert-toolstrip-side,
+.caster-root .action-insert-palette--tworow .action-insert-toolstrip-body {
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .action-list--listview .action-list-item.selected,
+.caster-root .action-list--listview .action-list-item.nested.selected,
+.caster-root .action-list li.action-list-item.selected {
+  background: color-mix(in srgb, var(--caster-accent) 16%, var(--caster-bg-active)) !important;
+  box-shadow: none !important;
+}
+
+.caster-root .macro-lab-panel {
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--caster-border-subtle);
+  border-left: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-panel);
+  background: var(--caster-bg-elevated);
+}
+
+.caster-root .macro-lab-panel-head {
+  background: var(--caster-bg-elevated);
+}
+
+.caster-root .macro-lab-panel-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--caster-text-muted);
+}
+
+.caster-root .macro-lab-fab {
+  border-radius: var(--caster-radius-sm);
+}
+
+.caster-root .caster-journal-dock {
+  margin: 0 8px 8px;
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-panel);
+  background: var(--caster-bg-canvas);
+  overflow: hidden;
+}
+
+.caster-root .caster-console-host {
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .caster-journal-panel,
+.caster-root .caster-journal-footer,
+.caster-root .caster-journal-toolbar,
+.caster-root .caster-journal-body {
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .macro-editor-bottom-panel,
+.caster-root .caster-seq-panel--list-first > .macro-editor-bottom-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  margin: 0 var(--caster-space-3) var(--caster-space-2);
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-panel);
+  background: var(--caster-bg-canvas);
+  overflow: hidden;
+}
+
+.caster-root .macro-editor-bottom-panel-bar,
+.caster-root .macro-editor-bottom-panel-body,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-body,
+.caster-root .macro-editor-bottom-panel-body .caster-macro-journal-preview {
+  background: var(--caster-bg-canvas);
+}
+
+/* Barre unique : hauteur fixe, une ligne, pas de retour qui décale onglets et méta. */
+.caster-root .macro-editor-bottom-panel.is-collapsed {
+  height: 30px;
+  min-height: 30px;
+}
+
+.caster-root .macro-editor-bottom-panel {
+  transition: height 180ms var(--caster-ease, ease);
+}
+
+.caster-root .macro-editor-bottom-panel.is-resizing {
+  transition: none;
+}
+
+/* Le contenu garde sa hauteur ouverte : seule la carte se clippe. */
+.caster-root .macro-editor-bottom-panel-inner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--macro-console-open-h, 180px) - 2px);
+  background: var(--caster-bg-canvas);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.caster-root .macro-editor-bottom-resize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  flex: none;
+  height: 8px;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.caster-root .macro-editor-bottom-panel.is-collapsed .macro-editor-bottom-resize {
+  display: none;
+}
+
+.caster-root .macro-editor-bottom-panel .macro-editor-bottom-panel-body,
+.caster-root .macro-editor-bottom-panel.is-open .macro-editor-bottom-panel-body,
+.caster-root .macro-editor-bottom-panel.is-collapsed .macro-editor-bottom-panel-body {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding-top: 8px;
+}
+
+.caster-root .macro-editor-bottom-panel.is-collapsed .macro-editor-bottom-panel-body {
+  pointer-events: none;
+}
+
+.caster-root .macro-editor-bottom-panel .macro-editor-bottom-panel-bar {
+  position: relative;
+  flex: 0 0 28px;
+  margin-top: 0;
+}
+
+body.is-console-resizing {
+  user-select: none !important;
+  cursor: ns-resize;
+}
+
+.macro-editor-bottom-resize-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 14000;
+  cursor: ns-resize;
+  background: color-mix(in srgb, #0e0e10 18%, transparent);
+  touch-action: none;
+}
+
+.macro-editor-bottom-resize-overlay::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--resize-y, 0px);
+  height: 2px;
+  margin-top: -1px;
+  background: var(--caster-accent, #3b82f6);
+  pointer-events: none;
+}
+
+html[data-theme="light"] .macro-editor-bottom-resize-overlay {
+  background: color-mix(in srgb, #f4f5f7 28%, transparent);
+}
+
+.caster-root .macro-editor-bottom-panel-bar {
+  flex-wrap: nowrap;
+  align-items: center;
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  overflow: hidden;
+  border-top: 1px solid transparent;
+}
+
+.caster-root .macro-editor-bottom-panel-bar {
+  border-top-color: var(--caster-border-subtle);
+}
+
+.caster-root .macro-editor-bottom-toggle,
+.caster-root .macro-editor-bottom-status,
+.caster-root .macro-editor-bottom-meta-group {
+  flex: 0 0 auto;
+}
+
+.caster-root .macro-editor-bottom-status {
+  min-width: 88px;
+  max-width: 10rem;
+}
+
+.caster-root .macro-editor-bottom-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+}
+
+.caster-root .macro-editor-bottom-debug {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: max-content;
+}
+
+.caster-root .macro-editor-bottom-debug-btn {
+  appearance: none;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--caster-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.caster-root .macro-editor-bottom-debug-btn:hover {
+  color: var(--caster-text-primary);
+}
+
+.caster-root .caster-journal-body {
+  background: var(--caster-bg-canvas);
+  color: var(--caster-text-secondary);
+}
+
+.caster-root .caster-journal-line,
+.caster-root .caster-journal-line.is-compare-diff,
+.caster-root .caster-journal-line.is-highlight {
+  margin: 0;
+  padding: 1px 0;
+  border: none;
+  outline: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.caster-root .caster-journal-line:hover {
+  background: color-mix(in srgb, var(--caster-text-primary) 4%, transparent);
+}
+
+.caster-root .caster-journal-line.is-compare-diff {
+  background: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
+}
+
+.caster-root .caster-journal-line--warn,
+.caster-root .caster-journal-line-level--warn {
+  color: #d4a017;
+}
+
+.caster-root .caster-journal-line--error,
+.caster-root .caster-journal-line-level--error {
+  color: var(--caster-status-failed);
+}
+
+.caster-root .macro-editor-bottom-panel-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.caster-root button.macro-editor-bottom-tab,
+.caster-root .macro-editor-bottom-tab {
+  font-family: inherit;
+  padding: 0 5px;
+}
+
+.caster-root .macro-editor-bottom-panel-tabs::-webkit-scrollbar {
+  display: none;
+  height: 0;
+}
+
+@supports (scrollbar-width: none) {
+  .caster-root .macro-editor-bottom-panel-tabs {
+    scrollbar-width: none;
+  }
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar {
+  box-sizing: border-box;
+  min-height: 30px;
+  padding: 0 12px 0 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-body {
+  padding-left: 8px;
+  padding-right: 12px;
+  scrollbar-gutter: stable;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-empty {
+  padding: 12px 0 0;
+}
+
+/* Même cadre pour chaque onglet : barre 30 px, corps aligné, pas de saut. */
+.caster-root .macro-editor-bottom-panel-body > .macro-editor-bottom-pane,
+.caster-root .macro-editor-bottom-panel-body > .caster-macro-journal-preview,
+.caster-root .macro-editor-bottom-panel.is-open .macro-editor-bottom-panel-body > .macro-editor-bottom-pane,
+.caster-root .macro-editor-bottom-panel-body .caster-macro-journal-preview,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  max-height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+.caster-root .macro-editor-bottom-pane-bar,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar {
+  flex: 0 0 30px;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 8px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--caster-border-subtle);
+  overflow: hidden;
+}
+
+.caster-root .macro-editor-bottom-pane-body,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 12px 8px 8px;
+  box-sizing: border-box;
+  scrollbar-gutter: stable;
+}
+
+/* Contrôles de barre : même hauteur, même fond plat, d’un onglet à l’autre. */
+.caster-root .macro-editor-bottom-pane-bar,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar {
+  background: var(--caster-bg-canvas);
+  color: var(--caster-text-muted);
+  font-size: 11px;
+  line-height: 22px;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar {
+  gap: 8px;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar .caster-segmented-btn,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar .caster-titlebar-icon-btn,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar button.caster-titlebar-icon-btn {
+  height: 22px;
+  min-height: 22px;
+  width: auto;
+  min-width: 22px;
+  font-size: 11px;
+  line-height: 22px;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-severity .caster-segmented-btn:first-child,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-severity button.caster-segmented-btn:first-child {
+  padding-left: 0;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar .caster-titlebar-icon-btn,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-toolbar button.caster-titlebar-icon-btn {
+  width: 22px;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-count {
+  font-size: 11px;
+  line-height: 22px;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-search.action-insert-search,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-search .action-insert-search-field,
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-search .action-insert-search-input {
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.caster-root .macro-editor-bottom-panel-body .caster-journal-log-view.is-embedded .caster-journal-search .action-insert-search-input {
+  font-size: 11px;
+  line-height: 22px;
+}
+
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-run-select,
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-compare-picks label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  height: 22px;
+  margin: 0;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 22px;
+  color: var(--caster-text-muted);
+}
+
+.caster-root .macro-editor-bottom-pane-bar select {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 16px 0 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238e8e96' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 2px center;
+  background-size: 10px 6px;
+  box-shadow: none;
+  color: var(--caster-text-primary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 22px;
+}
+
+.caster-root .macro-editor-bottom-pane-bar select:hover:not(:disabled),
+.caster-root .macro-editor-bottom-pane-bar select:focus,
+.caster-root .macro-editor-bottom-pane-bar select:focus-visible {
+  border: none;
+  background-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.caster-root .macro-editor-bottom-pane-label {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 22px;
+  color: var(--caster-text-muted);
+}
+
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-run-select {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-run-select select,
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-compare-picks select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 12.5rem;
+  max-width: 100%;
+  height: 22px;
+  font-size: 11px;
+}
+
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-compare-picks {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.caster-root .macro-editor-bottom-pane-bar .macro-editor-bottom-compare-picks label {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.caster-root .macro-editor-bottom-pane .caster-runtime-vars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.caster-root .macro-editor-bottom-pane .caster-runtime-vars-list {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.caster-root .macro-editor-bottom-pane .caster-runtime-vars-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 18px;
+  padding: 1px 0;
+}
+
+.caster-root .macro-editor-bottom-pane .caster-runtime-vars-list code {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.caster-root .macro-editor-bottom-pane .macro-editor-bottom-timeline-list li,
+.caster-root .macro-editor-bottom-pane .macro-editor-bottom-compare-row {
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 0;
+}
+
+.caster-root .macro-editor-bottom-pane .macro-editor-bottom-compare-list {
+  max-height: none;
+  margin-top: 6px;
+}
+
+.caster-root .macro-editor-bottom-pane .macro-editor-bottom-perf-grid div {
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 0;
+}
+
+.caster-root .macro-editor-bottom-pane .macro-editor-bottom-error-btn {
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 0;
+}
+
+.caster-root .macro-editor-bottom-pane .macro-editor-bottom-stub,
+.caster-root .macro-editor-bottom-pane .caster-runtime-vars-empty,
+.caster-root .macro-editor-bottom-pane .caster-runtime-vars-lead {
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--caster-text-muted);
+}
+
+.caster-root .caster-status-bar-host {
+  background: var(--caster-bg-app);
+}
+
+.caster-root .caster-settings-pane {
+  background: var(--caster-bg-canvas);
+  padding: 16px 20px;
+}
+
+.caster-root .caster-settings-group {
+  margin: 0 0 12px;
+  padding: 12px 14px 8px;
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-panel);
+  background: var(--caster-bg-elevated);
+  border-bottom: 1px solid var(--caster-border-subtle);
+}
+
+.caster-root .caster-clicker-scene,
+.caster-root .caster-clicker-body,
+.caster-root .caster-clicker-canvas,
+.caster-root .caster-clicker-center {
+  background: var(--caster-bg-canvas);
+}
+
+.caster-root .caster-clicker-scene-stage,
+.caster-root .caster-clicker-canvas-map {
+  border-radius: var(--caster-radius-panel);
+  background: var(--caster-bg-elevated);
+}
+
+.caster-root .caster-stage,
+.caster-root .caster-page {
+  background: var(--caster-bg-canvas);
+}
+
+/* Fond de regroupement barre d’actions + tableau : canvas, pas le fond du tableau. */
+.caster-root .caster-stage:has(.caster-macro-editor),
+.caster-root .caster-page.caster-macro-editor,
+.caster-root .caster-macro-editor .caster-seq-panel,
+.caster-root .caster-macro-editor .caster-seq-scroll,
+.caster-root .caster-seq-panel--list-first > .caster-seq-scroll {
+  background: var(--caster-bg-canvas);
+}
+
+[data-theme="light"] .caster-workspace-library,
+.caster-root[data-theme="light"] .caster-workspace-library {
+  box-shadow: 0 8px 20px rgba(16, 18, 24, 0.08);
+}

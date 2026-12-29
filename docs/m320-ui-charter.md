@@ -1,22 +1,23 @@
 # M3.20 — Charte UI pro
 
-Mini-charte inspirée **Raycast** (densité), **Fluent 2** (contrôles), **Notion Settings** (lignes de réglage) — sans clone.
+Charte courante : [`DA.md`](DA.md) — studio sombre, accent bleu, panneaux flottants.
 
 ## Principes
 
-- Un accent : steel blue `#2F6FED`
-- Peu de chrome : pas de glow, pas de multi-ombres, pas de pills empilées
+- Un accent par défaut : bleu `#3B82F6` (cuivre optionnel)
+- Peu de chrome : pas de glow, pas de multi-ombres
+- Bibliothèque, barre d’actions et éditeur en panneaux inset
 - 1 card = 1 groupe interactif ; Apparence / Général en **lignes** (`.settings-row`)
-- Titlebar dense (40px), icônes actives soft sans bordure saturée
+- Titlebar dense (32px), icônes actives soft sans bordure saturée
 - Motion : `--dur-fast` seulement
 
 ## Tokens
 
 | Token | Valeur |
 |-------|--------|
-| `--radius-sm` | 6px (contrôles) |
-| `--radius-md` | 8px (cards) |
-| `--titlebar-h` | 40px |
+| `--caster-radius-sm` | 8px (contrôles) |
+| `--caster-radius-panel` | 12px (panneaux) |
+| `--titlebar-h` | 32px |
 | Titres section | `0.72rem` uppercase / letter-spacing |
 | Stack réglages | `0.65rem` |
 | Cards padding | `0.65rem 0.8rem` |

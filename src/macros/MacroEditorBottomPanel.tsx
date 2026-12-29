@@ -1,7 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Pause, Play, TriangleAlert } from "lucide-react";
 import { useRunSessionTimer } from "../app/RunSessionTimerContext";
 import { useT } from "../i18n";
+import { DropdownMenu } from "../ui/shell";
+import type { DropdownEntry } from "../ui/shell";
 import type { ActionIssue } from "./validateMacroActions";
 import { MacroJournalPreview } from "./MacroJournalPreview";
 import { RuntimeVarsPanel } from "./RuntimeVarsPanel";
@@ -27,8 +38,15 @@ type TabId =
   | "perf";
 
 const STORAGE_KEY = "caster.macro.bottomPanel";
+const COLLAPSED_H = 30;
+const MIN_H = 120;
+const MAX_H = 420;
 
 type Stored = { open: boolean; height: number; tab: TabId };
+
+function clampPanelHeight(value: number): number {
+  return Math.max(MIN_H, Math.min(MAX_H, value));
+}
 
 function loadStored(): Stored {
   try {
@@ -44,6 +62,21 @@ function loadStored(): Stored {
   } catch {
     return { open: false, height: 180, tab: "journal" };
   }
+}
+
+function ConsolePane({
+  bar,
+  children,
+}: {
+  bar?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="macro-editor-bottom-pane">
+      <div className="macro-editor-bottom-pane-bar">{bar}</div>
+      <div className="macro-editor-bottom-pane-body">{children}</div>
+    </div>
+  );
 }
 
 function formatTime(ts: number): string {
@@ -116,6 +149,12 @@ export function MacroEditorBottomPanel({
   const timerLabel = useRunSessionTimer();
   const [stored, setStored] = useState<Stored>(() => loadStored());
   const { open, height, tab } = stored;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const heightRef = useRef(height);
+  const dragRef = useRef<{ startY: number; startH: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
+  heightRef.current = resizing ? heightRef.current : height;
   const runLabel =
     statusLabel?.trim() ||
     (statusState === "running"
@@ -145,6 +184,72 @@ export function MacroEditorBottomPanel({
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   }, [stored]);
+
+  const syncOverlayLine = () => {
+    const panel = panelRef.current;
+    const overlay = overlayRef.current;
+    if (!panel || !overlay) return;
+    overlay.style.setProperty(
+      "--resize-y",
+      `${Math.round(panel.getBoundingClientRect().top)}px`,
+    );
+  };
+
+  useLayoutEffect(() => {
+    if (!resizing) return;
+    syncOverlayLine();
+  }, [resizing]);
+
+  const applyDragHeight = (next: number) => {
+    const clamped = clampPanelHeight(next);
+    heightRef.current = clamped;
+    if (panelRef.current) {
+      panelRef.current.style.height = `${clamped}px`;
+      panelRef.current.style.setProperty("--macro-console-open-h", `${clamped}px`);
+    }
+    syncOverlayLine();
+  };
+
+  const endResize = () => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    document.body.classList.remove("is-console-resizing");
+    setResizing(false);
+    setStored((s) => ({ ...s, height: heightRef.current }));
+  };
+
+  const onResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !open) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { startY: e.clientY, startH: heightRef.current };
+    document.body.classList.add("is-console-resizing");
+    setResizing(true);
+  };
+
+  const onResizePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    applyDragHeight(drag.startH + (drag.startY - e.clientY));
+  };
+
+  useEffect(() => {
+    if (!resizing) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      applyDragHeight(drag.startH + (drag.startY - e.clientY));
+    };
+    const onUp = () => endResize();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [resizing]);
 
   const history = useMemo(
     () => listRunHistory(macroId),
@@ -250,40 +355,43 @@ export function MacroEditorBottomPanel({
     </label>
   );
 
+  const panelHeight = open
+    ? resizing
+      ? heightRef.current
+      : height
+    : COLLAPSED_H;
+
   return (
+    <>
     <div
+      ref={panelRef}
       className={[
         "macro-editor-bottom-panel",
         open ? "is-open" : "is-collapsed",
+        resizing ? "is-resizing" : "",
       ]
         .filter(Boolean)
         .join(" ")}
-      style={open ? { height } : undefined}
+      style={{
+        height: panelHeight,
+        ["--macro-console-open-h" as string]: `${
+          resizing ? heightRef.current : height
+        }px`,
+      }}
     >
-      {open ? (
-        <>
+      <div className="macro-editor-bottom-panel-inner">
           <div
             className="macro-editor-bottom-resize"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              const startY = e.clientY;
-              const startH = height;
-              const onMove = (ev: PointerEvent) => {
-                const next = Math.max(
-                  120,
-                  Math.min(420, startH + (startY - ev.clientY)),
-                );
-                setStored((s) => ({ ...s, height: next }));
-              };
-              const onUp = () => {
-                window.removeEventListener("pointermove", onMove);
-                window.removeEventListener("pointerup", onUp);
-              };
-              window.addEventListener("pointermove", onMove);
-              window.addEventListener("pointerup", onUp);
-            }}
+            onPointerDown={onResizePointerDown}
+            onPointerMove={onResizePointerMove}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
           />
-          <div className="macro-editor-bottom-panel-body" role="tabpanel">
+          <div
+            className="macro-editor-bottom-panel-body"
+            role="tabpanel"
+            aria-hidden={!open}
+          >
             {tab === "journal" ? (
               <MacroJournalPreview
                 lines={journalLines}
@@ -293,11 +401,18 @@ export function MacroEditorBottomPanel({
               />
             ) : null}
             {tab === "variables" ? (
-              <RuntimeVarsPanel actions={actions} live={running} />
+              <ConsolePane
+                bar={
+                  <span className="macro-editor-bottom-pane-label">
+                    {t("macros.bottomPanel.variables")}
+                  </span>
+                }
+              >
+                <RuntimeVarsPanel actions={actions} live={running} hideLead />
+              </ConsolePane>
             ) : null}
             {tab === "timeline" ? (
-              <div className="macro-editor-bottom-timeline">
-                {runSelect}
+              <ConsolePane bar={runSelect}>
                 {!selectedRun || selectedRun.steps.length === 0 ? (
                   <p className="macro-editor-bottom-stub">
                     {t("macros.bottomPanel.timelineEmpty")}
@@ -340,16 +455,16 @@ export function MacroEditorBottomPanel({
                     ))}
                   </ul>
                 )}
-              </div>
+              </ConsolePane>
             ) : null}
             {tab === "compare" ? (
-              <div className="macro-editor-bottom-compare">
-                {history.length < 2 ? (
-                  <p className="macro-editor-bottom-stub">
-                    {t("macros.bottomPanel.compareNeedTwo")}
-                  </p>
-                ) : (
-                  <>
+              <ConsolePane
+                bar={
+                  history.length < 2 ? (
+                    <span className="macro-editor-bottom-pane-label">
+                      {t("macros.bottomPanel.compare")}
+                    </span>
+                  ) : (
                     <div className="macro-editor-bottom-compare-picks">
                       <label>
                         <span>A</span>
@@ -384,8 +499,15 @@ export function MacroEditorBottomPanel({
                         </select>
                       </label>
                     </div>
-                    {compareDiff ? (
-                      <>
+                  )
+                }
+              >
+                {history.length < 2 ? (
+                  <p className="macro-editor-bottom-stub">
+                    {t("macros.bottomPanel.compareNeedTwo")}
+                  </p>
+                ) : compareDiff ? (
+                  <>
                         <dl className="macro-editor-bottom-perf-grid">
                           <div>
                             <dt>{t("macros.bottomPanel.compareDelta")}</dt>
@@ -473,14 +595,18 @@ export function MacroEditorBottomPanel({
                             );
                           })}
                         </ul>
-                      </>
-                    ) : null}
                   </>
-                )}
-              </div>
+                ) : null}
+              </ConsolePane>
             ) : null}
             {tab === "tests" ? (
-              <div className="macro-editor-bottom-tests">
+              <ConsolePane
+                bar={
+                  <span className="macro-editor-bottom-pane-label">
+                    {t("macros.bottomPanel.tests")}
+                  </span>
+                }
+              >
                 {testsRuns.length === 0 ? (
                   <p className="macro-editor-bottom-stub">
                     {t("macros.bottomPanel.testsEmpty")}
@@ -508,11 +634,10 @@ export function MacroEditorBottomPanel({
                     ))}
                   </ul>
                 )}
-              </div>
+              </ConsolePane>
             ) : null}
             {tab === "perf" ? (
-              <div className="macro-editor-bottom-perf">
-                {runSelect}
+              <ConsolePane bar={runSelect}>
                 {!selectedRun ? (
                   <p className="macro-editor-bottom-stub">
                     {t("macros.bottomPanel.perfEmpty")}
@@ -578,16 +703,25 @@ export function MacroEditorBottomPanel({
                   ) : null}
                   </>
                 )}
-              </div>
+              </ConsolePane>
             ) : null}
             {tab === "errors" ? (
-              errorIssues.length === 0 && runFailures.length === 0 ? (
+              <ConsolePane
+                bar={
+                  runFailures.length > 0 ? (
+                    runSelect
+                  ) : (
+                    <span className="macro-editor-bottom-pane-label">
+                      {t("macros.bottomPanel.errors")}
+                    </span>
+                  )
+                }
+              >
+              {errorIssues.length === 0 && runFailures.length === 0 ? (
                 <p className="macro-editor-bottom-stub">
                   {t("macros.bottomPanel.errorsEmpty")}
                 </p>
               ) : (
-                <>
-                  {runSelect}
                   <ul className="macro-editor-bottom-errors">
                     {runFailures.map((fail, i) => (
                       <li key={`${fail.actionId}-${i}`}>
@@ -633,12 +767,10 @@ export function MacroEditorBottomPanel({
                       </li>
                     ))}
                   </ul>
-                </>
-              )
+              )}
+              </ConsolePane>
             ) : null}
           </div>
-        </>
-      ) : null}
 
       <div className="macro-editor-bottom-panel-bar">
         <button
@@ -669,104 +801,67 @@ export function MacroEditorBottomPanel({
             className={`caster-status-bar-dot ${statusDotClass}`}
             aria-hidden
           />
-          {statusState === "running" ? (
-            <Play
-              className={`caster-status-bar-icon ${statusDotClass}`}
-              size={12}
-              aria-hidden
-            />
-          ) : statusState === "paused" ? (
-            <Pause
-              className={`caster-status-bar-icon ${statusDotClass}`}
-              size={12}
-              aria-hidden
-            />
-          ) : statusState === "error" ? (
-            <TriangleAlert
-              className={`caster-status-bar-icon ${statusDotClass}`}
-              size={12}
-              aria-hidden
-            />
-          ) : null}
+          <span className="macro-editor-bottom-status-icon" aria-hidden>
+            {statusState === "running" ? (
+              <Play
+                className={`caster-status-bar-icon ${statusDotClass}`}
+                size={12}
+              />
+            ) : statusState === "paused" ? (
+              <Pause
+                className={`caster-status-bar-icon ${statusDotClass}`}
+                size={12}
+              />
+            ) : statusState === "error" ? (
+              <TriangleAlert
+                className={`caster-status-bar-icon ${statusDotClass}`}
+                size={12}
+              />
+            ) : null}
+          </span>
           <span className="macro-editor-bottom-status-label">{runLabel}</span>
         </div>
-        {running || paused ? (
-          <div className="macro-editor-bottom-debug">
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              onClick={() => onDebugStep?.()}
-            >
-              {t("macros.bottomPanel.debugStep")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!paused}
-              onClick={() => onDebugResume?.()}
-            >
-              {t("macros.bottomPanel.debugResume")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!selectedPath || !onDebugUntil}
-              onClick={() => onDebugUntil?.()}
-            >
-              {t("macros.bottomPanel.debugUntil")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!selectedPath || !onDebugGroup}
-              onClick={() => onDebugGroup?.()}
-            >
-              {t("macros.bottomPanel.debugGroup")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!selectedPath || !onDebugSkip}
-              onClick={() => onDebugSkip?.()}
-            >
-              {t("macros.bottomPanel.debugSkip")}
-            </button>
-          </div>
-        ) : (
-          <div className="macro-editor-bottom-debug">
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              onClick={() => onDebugStep?.()}
-            >
-              {t("macros.bottomPanel.debugStep")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!selectedPath || !onDebugUntil}
-              onClick={() => onDebugUntil?.()}
-            >
-              {t("macros.bottomPanel.debugUntil")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!selectedPath || !onDebugGroup}
-              onClick={() => onDebugGroup?.()}
-            >
-              {t("macros.bottomPanel.debugGroup")}
-            </button>
-            <button
-              type="button"
-              className="caster-btn caster-btn-ghost"
-              disabled={!selectedPath || !onDebugSkip}
-              onClick={() => onDebugSkip?.()}
-            >
-              {t("macros.bottomPanel.debugSkip")}
-            </button>
-          </div>
-        )}
+        <div className="macro-editor-bottom-debug">
+          <DropdownMenu
+            label={t("macros.bottomPanel.debugMenu")}
+            ariaLabel={t("macros.bottomPanel.debugMenu")}
+            align="start"
+            triggerClassName="macro-editor-bottom-debug-btn"
+            items={
+              [
+                {
+                  id: "step",
+                  label: t("macros.bottomPanel.debugStep"),
+                  onSelect: () => onDebugStep?.(),
+                },
+                {
+                  id: "resume",
+                  label: t("macros.bottomPanel.debugResume"),
+                  disabled: !paused,
+                  onSelect: () => onDebugResume?.(),
+                },
+                {
+                  id: "until",
+                  label: t("macros.bottomPanel.debugUntilTitle"),
+                  disabled: !selectedPath || !onDebugUntil,
+                  onSelect: () => onDebugUntil?.(),
+                },
+                {
+                  id: "group",
+                  label: t("macros.bottomPanel.debugGroupTitle"),
+                  disabled: !selectedPath || !onDebugGroup,
+                  onSelect: () => onDebugGroup?.(),
+                },
+                {
+                  id: "skip",
+                  label: t("macros.bottomPanel.debugSkipTitle"),
+                  disabled: !selectedPath || !onDebugSkip,
+                  onSelect: () => onDebugSkip?.(),
+                },
+              ] satisfies DropdownEntry[]
+            }
+          />
+        </div>
         <div className="macro-editor-bottom-panel-tabs" role="tablist">
           {tabs.map((item) => (
             <button
@@ -810,6 +905,20 @@ export function MacroEditorBottomPanel({
           </div>
         )}
       </div>
+      </div>
     </div>
+    {resizing
+      ? createPortal(
+          <div
+            ref={overlayRef}
+            className="macro-editor-bottom-resize-overlay"
+            onPointerMove={onResizePointerMove}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+          />,
+          document.body,
+        )
+      : null}
+    </>
   );
 }

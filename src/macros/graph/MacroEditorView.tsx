@@ -35,7 +35,6 @@ import {
   type MacroEditorTabId,
   type MacroSettingsTabId,
 } from "../MacroEditorTabs";
-import { MacroMetaBar } from "../MacroMetaBar";
 import { MacroJournalPreview } from "../MacroJournalPreview";
 import { MacroEditorBottomPanel } from "../MacroEditorBottomPanel";
 import {
@@ -206,7 +205,7 @@ function MacroEditorViewImpl({
   macroId,
   onBack: _onBack,
   onDirtyChange,
-  onRenamed,
+  onRenamed: _onRenamed,
   onOpenMacro,
   onStatus,
   engineState,
@@ -979,35 +978,6 @@ function MacroEditorViewImpl({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active, recording, redo, undo]);
-
-  const commitRename = useCallback(
-    async (rawName: string) => {
-      if (lockedRef.current || recording) return;
-      const from = macroIdRef.current;
-      const trimmed = rawName.trim();
-      if (!trimmed || trimmed === from) {
-        updateDoc({ ...docRef.current, name: from });
-        return;
-      }
-      try {
-        if (dirtyRef.current) {
-          await persistNow({ ...docRef.current, name: from }, from);
-        }
-        const renamed = await invoke<MacroDocument>("rename_saved_macro", {
-          from,
-          to: trimmed,
-        });
-        setDoc(renamed);
-        baselineRef.current = JSON.stringify(renamed);
-        setDirty(false);
-        onRenamed?.(from, renamed.name);
-      } catch (e) {
-        updateDoc({ ...docRef.current, name: from });
-        toast.error(errMessage(e, t("shell.renameFailed")));
-      }
-    },
-    [onRenamed, persistNow, recording, t, toast, updateDoc],
-  );
 
   const applyRecordedDoc = useCallback(
     (next: MacroDocument) => {
@@ -1930,15 +1900,6 @@ function MacroEditorViewImpl({
   const titleBarPortal = useTitleBarSlot(
     doc.name || macroId,
     <MacroTitleBarTools
-      meta={
-        <MacroMetaBar
-          doc={doc}
-          locked={editorLocked || loading}
-          dirty={dirty}
-          onChange={updateDoc}
-          onNameCommit={(name) => void commitRename(name)}
-        />
-      }
       loading={loading}
       engineState={engineState}
       recording={recording}

@@ -43,7 +43,7 @@ export function AppShell({
   rootClassName,
   density = "comfortable",
   fontScale = 1,
-  accent = "copper",
+  accent = "blue",
   reduceMotion = false,
   highContrast = false,
   libraryWidth,

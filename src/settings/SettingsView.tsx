@@ -621,7 +621,7 @@ export function SettingsView({
                         value={
                           appearance.accent === "default" ||
                           appearance.accent === "lavender"
-                            ? "copper"
+                            ? "blue"
                             : appearance.accent
                         }
                         ariaLabel={t("settings.application.accent")}

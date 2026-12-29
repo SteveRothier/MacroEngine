@@ -5,11 +5,11 @@
   --lib-pad-x: 8px;
   --lib-inset: 6px;
   --lib-gap: 1px;
-  --lib-radius: 6px;
+  --lib-radius: 8px;
   --lib-nest: 22px;
   --lib-hover: color-mix(in srgb, var(--caster-text-primary) 6%, transparent);
   --lib-active: color-mix(in srgb, var(--caster-text-primary) 10%, transparent);
-  --lib-selected: color-mix(in srgb, var(--caster-text-primary) 8%, transparent);
+  --lib-selected: var(--caster-accent-selection);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -18,7 +18,9 @@
   overflow: hidden;
   background: var(--caster-bg-library);
   color: var(--caster-text-secondary);
-  border-right: none;
+  border: 1px solid var(--caster-border-subtle);
+  border-radius: var(--caster-radius-panel, 12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 /* —— Chips —— */
@@ -374,7 +376,7 @@ body.is-lib-dragging .caster-lib-nav-row.is-selected:hover:not(.is-drop-target) 
 }
 
 .caster-lib-nav-row.is-selected.is-active {
-  background: var(--lib-active);
+  background: var(--caster-accent-selection);
   box-shadow: none;
 }
 
