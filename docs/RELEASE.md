@@ -1,10 +1,18 @@
 # Notes de version — Caster
 
+## 0.1.0 — Studio sombre
+
+- DA studio sombre : canvas `#0E0E10`, panneaux flottants, accent bleu, thème clair assorti
+- Chrome éditeur compact : 32 px, sans nom de macro dans la barre, Lab dans la titlebar
+- Console bas d’éditeur : Journal, Variables, Chronologie, Comparer, Tests, Erreurs, Performances
+- Journal : les lignes de run `« nom » · …` restent visibles avec le filtre Macros
+- Resize console sans latence, indicateur collé au bord de la carte
+
 ## Journal, Lab et chrome
 
 - Journal d’exécution structuré : lignes parsées, recherche, suivi, journaux de debug masqués par défaut
-- Laboratoire ouvrable depuis la barre titre (bouton Lab) et depuis la liste d’actions
-- Chrome éditeur : nom seul dans la barre titre, sans pastilles Prêt / nombre d’actions ; hauteur 40 px
+- Laboratoire ouvrable depuis la barre titre (bouton Lab)
+- Chrome éditeur : hauteur 32 px, sans pastilles Prêt / nombre d’actions
 
 ## Phase 46
 

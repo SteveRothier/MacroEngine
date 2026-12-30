@@ -4,6 +4,8 @@ Vérifications manuelles rapides après une build ou un gros changement.
 
 **P40–P46** : smoke native `caster.exe` partielle (24/12/2026). Observé : bibliothèque + éditeur, titlebar Tester/Réglages/Exécuter, colonnes, lab ouvert, journal Mode test, Arrêter. Le Mode test restait « En cours » tant que le filtre processus local attendait un exe hors liste (corrigé : dry-run ignore le filtre). Lab plein écran, export AHK, F6/F8/F9 et recorder restent à rejouer après rebuild.
 
+**Studio 0.1.0** (30/12/2026, `caster.exe` dev) : DA sombre et claire, console fermer/ouvrir avec journal visible, filtre Macros `29 / 80` après dry-run « Nouvelle macro 3 » (`Fin « Nouvelle macro 3 » · 39 étapes`, aucune injection). Resize par glisser, F6/F8/F9 live, lab plein écran et export AHK restent à rejouer.
+
 ## Boot & shell
 
 - [ ] Fenêtre principale : `visible: false` au lancement, affichage via `show_main_when_frontend_ready` (show-when-ready, pas de délai artificiel)
@@ -86,7 +88,9 @@ Vérifications manuelles rapides après une build ou un gros changement.
 - [ ] Supprimer depuis le menu contextuel → suppression définitive + fermeture de l’onglet ouvert
 - [ ] Onglets docs (macro / clicker) sans bouton « retour Accueil »
 - [ ] Fermer dernier onglet → empty state (pas Accueil)
-- [ ] Densité compacte / tokens Linear (IBM Plex, accent bleu)
+- [ ] Densité compacte / tokens studio (IBM Plex, accent bleu, canvas `#0E0E10`)
+- [ ] Console bas : ouvrir / fermer sans frame vide ; resize sans trait détaché ; dernière ligne du journal visible
+- [ ] Journal éditeur : filtre Macros affiche les lignes `« nom » · passe …` d’un run en cours
 
 ## Données
 

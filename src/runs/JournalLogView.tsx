@@ -15,7 +15,11 @@ import { DropdownMenu, Tooltip, useToast } from "../ui/shell";
 import type { DropdownEntry } from "../ui/shell";
 import { useT } from "../i18n";
 import type { JournalLine } from "./useEngineLog";
-import { journalLineMatches } from "./journalParse";
+import {
+  journalLineIsClicker,
+  journalLineIsMacro,
+  journalLineMatches,
+} from "./journalParse";
 import { JournalLogLine } from "./JournalLogLine";
 
 export type JournalPreferredFilter =
@@ -41,9 +45,8 @@ type Props = {
 
 function matchesKind(line: JournalLine, kind: KindFilter): boolean {
   if (kind === "any") return true;
-  const text = line.text;
-  const isMacro = /\bmacros?\b|Macro\s*[«"]/i.test(text);
-  const isClicker = /\bclickers?\b|Clicker\s*[«"]/i.test(text);
+  const isMacro = journalLineIsMacro(line.text);
+  const isClicker = journalLineIsClicker(line.text);
   if (kind === "macro") return isMacro;
   if (kind === "clicker") return isClicker;
   return !isMacro && !isClicker;
@@ -111,7 +114,13 @@ export function JournalLogView({
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || !follow) return;
-    el.scrollTop = el.scrollHeight;
+    const stick = () => {
+      el.scrollTop = el.scrollHeight;
+    };
+    stick();
+    const observer = new ResizeObserver(stick);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [filtered, follow]);
 
   const kindLabels: Record<KindFilter, string> = {

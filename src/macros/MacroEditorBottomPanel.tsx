@@ -154,7 +154,7 @@ export function MacroEditorBottomPanel({
   const heightRef = useRef(height);
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
   const [resizing, setResizing] = useState(false);
-  heightRef.current = resizing ? heightRef.current : height;
+  if (!dragRef.current) heightRef.current = height;
   const runLabel =
     statusLabel?.trim() ||
     (statusState === "running"
@@ -203,9 +203,14 @@ export function MacroEditorBottomPanel({
   const applyDragHeight = (next: number) => {
     const clamped = clampPanelHeight(next);
     heightRef.current = clamped;
-    if (panelRef.current) {
-      panelRef.current.style.height = `${clamped}px`;
-      panelRef.current.style.setProperty("--macro-console-open-h", `${clamped}px`);
+    const panel = panelRef.current;
+    if (panel) {
+      panel.style.height = `${clamped}px`;
+      panel.style.setProperty("--macro-console-open-h", `${clamped}px`);
+      const inner = panel.querySelector<HTMLElement>(
+        ".macro-editor-bottom-panel-inner",
+      );
+      if (inner) inner.style.height = `${Math.max(0, clamped - 2)}px`;
     }
     syncOverlayLine();
   };
@@ -214,6 +219,15 @@ export function MacroEditorBottomPanel({
     if (!dragRef.current) return;
     dragRef.current = null;
     document.body.classList.remove("is-console-resizing");
+    const panel = panelRef.current;
+    if (panel) {
+      panel.classList.remove("is-resizing");
+      panel.style.transition = "";
+      const inner = panel.querySelector<HTMLElement>(
+        ".macro-editor-bottom-panel-inner",
+      );
+      if (inner) inner.style.height = "";
+    }
     setResizing(false);
     setStored((s) => ({ ...s, height: heightRef.current }));
   };
@@ -224,6 +238,11 @@ export function MacroEditorBottomPanel({
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { startY: e.clientY, startH: heightRef.current };
     document.body.classList.add("is-console-resizing");
+    const panel = panelRef.current;
+    if (panel) {
+      panel.classList.add("is-resizing");
+      panel.style.transition = "none";
+    }
     setResizing(true);
   };
 
@@ -355,11 +374,8 @@ export function MacroEditorBottomPanel({
     </label>
   );
 
-  const panelHeight = open
-    ? resizing
-      ? heightRef.current
-      : height
-    : COLLAPSED_H;
+  const liveHeight = dragRef.current ? heightRef.current : height;
+  const panelHeight = open ? liveHeight : COLLAPSED_H;
 
   return (
     <>
@@ -368,15 +384,13 @@ export function MacroEditorBottomPanel({
       className={[
         "macro-editor-bottom-panel",
         open ? "is-open" : "is-collapsed",
-        resizing ? "is-resizing" : "",
+        resizing || dragRef.current ? "is-resizing" : "",
       ]
         .filter(Boolean)
         .join(" ")}
       style={{
         height: panelHeight,
-        ["--macro-console-open-h" as string]: `${
-          resizing ? heightRef.current : height
-        }px`,
+        ["--macro-console-open-h" as string]: `${liveHeight}px`,
       }}
     >
       <div className="macro-editor-bottom-panel-inner">
