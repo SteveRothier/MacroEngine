@@ -7,6 +7,7 @@
 - Console bas d’éditeur : Journal, Variables, Chronologie, Comparer, Tests, Erreurs, Performances
 - Journal : les lignes de run `« nom » · …` restent visibles avec le filtre Macros
 - Resize console sans latence, indicateur collé au bord de la carte
+- Bibliothèque : le boot release attend le dossier de config, plus d’Accueil vide au premier lancement
 
 ## Journal, Lab et chrome
 

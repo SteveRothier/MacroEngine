@@ -3269,6 +3269,11 @@ pub fn run() {
                 .app_config_dir()
                 .map_err(|e| format!("config dir: {e}"))?;
             std::fs::create_dir_all(&config_dir)?;
+            // Manage before the webview can invoke: release assets load fast enough
+            // to race setup, and a missing SettingsDir made the library look empty.
+            app.manage(SettingsDir(config_dir.clone()));
+            std::env::set_var("CASTER_CONFIG_DIR", &config_dir);
+            engine.set_macros_config_dir(config_dir.clone());
             let settings = load_settings(&config_dir).unwrap_or_default();
             engine.set_clicker_config(settings.clicker.clone());
             engine.set_hotkey_bindings(settings.hotkeys.clone());
@@ -3288,10 +3293,6 @@ pub fn run() {
                 is_autostart_launch(),
                 true,
             );
-            app.manage(SettingsDir(config_dir.clone()));
-                        std::env::set_var("CASTER_CONFIG_DIR", &config_dir);
-            engine.set_macros_config_dir(config_dir);
-
             if let Ok(display) = resolve_display(app.handle(), settings.display_id.as_deref()) {
                 apply_display(&engine, &display);
                 let prefs = app.state::<Mutex<UiPrefs>>();

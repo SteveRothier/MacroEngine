@@ -159,6 +159,36 @@ function macroTriggerLabel(m: MacroSummary, t: TFunction): string {
   return key;
 }
 
+type AutomationsHomePayload = {
+  macros: LibraryIndexDto;
+  clickers: LibraryIndexDto;
+  macroSummaries: MacroSummary[];
+  clickerSummaries: ClickerSummary[];
+  quickAccess: QuickAccess;
+  hotkeys: HotkeyBindings;
+};
+
+function isStateNotManaged(err: unknown): boolean {
+  return String(err).includes("state not managed");
+}
+
+/** Release boot can invoke before SettingsDir is managed. */
+async function invokeHomeWhenReady(): Promise<AutomationsHomePayload> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 25; attempt++) {
+    try {
+      return await invoke<AutomationsHomePayload>("get_automations_home_cmd");
+    } catch (err) {
+      last = err;
+      if (!isStateNotManaged(err) || attempt === 24) throw err;
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, 40);
+      });
+    }
+  }
+  throw last;
+}
+
 /** Survives AutomationsTable remount within the same JS session. */
 type HomeSnapshot = {
   rows: AutomationRow[];
@@ -327,9 +357,7 @@ export function useUnifiedAutomations(options: {
       items: [] as LibraryIndexDto["items"],
     };
     const [macros, macroSummaries, quickAccess, hotkeys] = await Promise.all([
-      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "macro" }).catch(
-        () => emptyIndex,
-      ),
+      invoke<LibraryIndexDto>("get_library_index_cmd", { kind: "macro" }),
       invoke<MacroSummary[]>("list_macro_library").catch(() => []),
       invoke<QuickAccess>("get_quick_access").catch(() => ({
         favorites: { macros: [], clickerPresets: [] },
@@ -355,14 +383,7 @@ export function useUnifiedAutomations(options: {
     let timeoutId: number | undefined;
     try {
       const home = await Promise.race([
-        invoke<{
-          macros: LibraryIndexDto;
-          clickers: LibraryIndexDto;
-          macroSummaries: MacroSummary[];
-          clickerSummaries: ClickerSummary[];
-          quickAccess: QuickAccess;
-          hotkeys: HotkeyBindings;
-        }>("get_automations_home_cmd"),
+        invokeHomeWhenReady(),
         new Promise<never>((_, reject) => {
           timeoutId = window.setTimeout(
             () => reject(new Error("home_timeout")),
